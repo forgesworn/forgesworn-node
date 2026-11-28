@@ -19,6 +19,34 @@ def bech32_npub(key):
 
 
 class BundleTest(unittest.TestCase):
+    def test_certify_installs_the_active_lineage_before_restarting(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "bin").mkdir()
+            command = root / "bin" / "forgesworn-node"
+            command.write_bytes((ROOT / "bin" / "forgesworn-node").read_bytes())
+            (root / ".env").write_text(
+                "PUBLIC_HOST=node.example.org\nADMIN_HOST=admin.example.org\n"
+                "ACME_EMAIL=owner@example.org\n"
+            )
+            (root / "state" / "tls").mkdir(parents=True)
+            for name in ("spry-turn-secret", "tls/fullchain.pem", "tls/privkey.pem",
+                         "tls/turn-fullchain.pem", "tls/turn-privkey.pem"):
+                (root / "state" / name).write_text("bootstrap fixture\n")
+            docker = root / "docker"
+            docker.write_text('#!/bin/sh\nprintf \"%s\\n\" \"$*\"\n')
+            docker.chmod(0o700)
+            acquire, install, restart = subprocess.check_output(
+                ["sh", str(command), "certify"], env={"PATH": f"{root}:/usr/bin:/bin"}, text=True
+            ).splitlines()
+
+        self.assertIn("certbot certonly", acquire)
+        self.assertIn("--cert-name node.example.org --keep-until-expiring", acquire)
+        self.assertEqual(install, "compose --env-file .env run --rm --entrypoint "
+                         "/etc/letsencrypt/renewal-hooks/deploy/forgesworn-node.sh "
+                         "-e RENEWED_LINEAGE=/etc/letsencrypt/live/node.example.org certbot")
+        self.assertEqual(restart, "compose --env-file .env restart spry gateway")
+
     def test_dedicated_gateway_routes_to_the_configured_turn_listener(self):
         stream = (ROOT / "gateway" / "stream.conf.template").read_text()
         compose = (ROOT / "compose.yaml").read_text()

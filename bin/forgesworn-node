@@ -110,8 +110,12 @@ case "${1:-}" in
             sync_certs
         else
             $COMPOSE run --rm certbot certonly --webroot -w /var/www/certbot \
+                --cert-name "$PUBLIC_HOST" --keep-until-expiring \
                 -d "$PUBLIC_HOST" -d "turn.$PUBLIC_HOST" -d "$ADMIN_HOST" \
                 --agree-tos --email "$ACME_EMAIL" --non-interactive
+            # Install the certificate even when Certbot reuses a valid lineage.
+            $COMPOSE run --rm --entrypoint /etc/letsencrypt/renewal-hooks/deploy/forgesworn-node.sh \
+                -e "RENEWED_LINEAGE=/etc/letsencrypt/live/$PUBLIC_HOST" certbot
             $COMPOSE restart spry gateway
         fi
         ;;
