@@ -10,6 +10,7 @@ import re
 import shutil
 import socket
 import ssl
+import struct
 import subprocess
 import sys
 import urllib.request
@@ -237,6 +238,30 @@ def request(host, port, path, ca_file, method="GET", body=None, headers=None, co
     return status
 
 
+def verify_turn_tls(host, ca_file):
+    header = struct.Struct("!HHI12s")
+    cookie = 0x2112A442
+    transaction = os.urandom(12)
+    context = ssl.create_default_context(cafile=str(ca_file))
+    with socket.create_connection((host, 443), timeout=10) as raw:
+        with context.wrap_socket(raw, server_hostname=host) as tls:
+            tls.sendall(header.pack(0x0001, 0, cookie, transaction))
+            with tls.makefile("rb") as reply:
+                data = reply.read(header.size)
+                if len(data) == header.size:
+                    kind, length, magic, reply_transaction = header.unpack(data)
+                    if (
+                        kind == 0x0101
+                        and magic == cookie
+                        and reply_transaction == transaction
+                        and length > 0
+                        and length % 4 == 0
+                        and len(reply.read(length)) == length
+                    ):
+                        return
+    raise RuntimeError(f"{host}:443 did not return a matching STUN Binding response over TLS")
+
+
 def verify(values):
     host = values["PUBLIC_HOST"]
     ca_file = ROOT / "state" / "tls" / "fullchain.pem"
@@ -257,10 +282,7 @@ def verify(values):
     if request(host, 8443, "/", ca_file, connect_host=admin_bind) != 200:
         raise RuntimeError("private owner UI did not answer")
     turn_ca_file = ROOT / "state" / "tls" / "turn-fullchain.pem"
-    context = ssl.create_default_context(cafile=str(turn_ca_file))
-    with socket.create_connection((host, 443), timeout=10) as raw:
-        with context.wrap_socket(raw, server_hostname="turn." + host):
-            pass
+    verify_turn_tls("turn." + host, turn_ca_file)
     print("Verified public API restrictions, Wok relay information, Wildbloom health, private owner UI and trusted TURNS on 443.")
 
 

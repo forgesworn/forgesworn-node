@@ -5,7 +5,7 @@ map $ssl_preread_server_name $forgesworn_upstream {
 }
 
 upstream spry_turn_tls {
-    server 127.0.0.1:5349;
+    server ${PUBLIC_IP}:${SPRY_TLS_PORT};
 }
 
 upstream spry_https {

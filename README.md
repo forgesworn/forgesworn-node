@@ -12,13 +12,14 @@ steps.
 
 ## Requirements
 
-- Linux x86-64 or ARM64 with Docker and the Compose plugin.
-- A public IPv4 address and ports available on the host. The current profile
-  uses host networking for native TURN sockets and is not a macOS/Windows
-  deployment recipe.
-- `relay.example.org` and `turn.relay.example.org` in DNS, replaced with names
-  you control. TCP 80 and 443, UDP/TCP 3478, TCP 5349 and UDP 49160–49191 must
-  reach the host. Outbound UDP is still required when clients use TCP or TLS.
+- Linux x86-64 with Docker and the Compose plugin. For native ARM64 operation,
+  supply an ARM64 build of Wildbloom via `WILDBLOOM_IMAGE`.
+- A public IPv4 address assigned to a host interface and free ports. The profile
+  uses Linux host networking for the native TURN sockets.
+- DNS A records for `relay.example.org` and `turn.relay.example.org` pointing to
+  the host's public IPv4, using names you control. TCP 80 and 443, UDP/TCP
+  3478, TCP 5349 and UDP 49160–49191 must reach the host. Outbound UDP is still
+  required when clients use TCP or TLS.
 - An owner Nostr public key and the Nostr relays the owner deliberately uses.
 - OpenSSL for the local bootstrap certificate.
 - Python 3, which the `setup`, `verify` and `init` commands run on the host.
@@ -51,7 +52,9 @@ to edit allocation limits, origins or image settings. Do not use
 
 For unattended setup, the same command accepts `--public-host`, `--public-ip`,
 `--owner-key`, `--control-relays`, `--acme-email` and `--non-interactive`.
-Use `./bin/forgesworn-node verify` to repeat the external checks.
+Use `./bin/forgesworn-node verify` to repeat the endpoint checks. The TLS/443
+probe requests a STUN Binding response using the TURN hostname. Prove media
+relay with an authenticated call from a separate network.
 
 ## Existing Caddy host
 
@@ -129,6 +132,11 @@ gateway after every renewal attempt. The shared profile instead uses its Caddy
 certificate timer and restarts only when certificate bytes change. Every restart
 closes active allocations. A hot certificate reload and seamless call migration
 are not implemented.
+
+The default Spry image is pinned to the 0.5.0 prerelease. To adopt this default on an
+existing installation, copy `SPRY_IMAGE` from `.env.example` into `.env` and run
+`./bin/forgesworn-node up` to recreate the service. Schedule the upgrade between
+calls.
 
 `state/` contains the TURN root secret, private TLS material and ACME state,
 plus the non-secret generated Wok configuration. Pairing state is in
