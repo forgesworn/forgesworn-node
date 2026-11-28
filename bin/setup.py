@@ -204,6 +204,15 @@ def run(command):
     subprocess.run([str(COMMAND), command], cwd=ROOT, check=True)
 
 
+def build_room_image(bundle, manifest_digest):
+    subprocess.run([
+        "docker", "buildx", "build", "--load", "--network=none",
+        "--build-context", f"room-bundle={bundle}",
+        "--build-arg", f"ROOM_BUNDLE_SHA256={manifest_digest}",
+        "--tag", f"forgesworn-managed-rooms:{manifest_digest}", str(ROOT / "rooms"),
+    ], cwd=ROOT, check=True)
+
+
 def preflight():
     if platform.system() != "Linux":
         raise RuntimeError("this deployment profile needs Linux with host networking; use a Linux host or VPS")
@@ -221,7 +230,8 @@ def check_dns(host, address):
             raise RuntimeError(f"{name} resolves to {sorted(addresses) or 'no IPv4 address'}, not {address}")
 
 
-def request(host, port, path, ca_file, method="GET", body=None, headers=None, connect_host=None):
+def request(host, port, path, ca_file, method="GET", body=None, headers=None,
+            connect_host=None, expected_json=None):
     context = ssl.create_default_context(cafile=str(ca_file))
     if connect_host:
         connection = http.client.HTTPConnection(host, port, timeout=10)
@@ -230,12 +240,22 @@ def request(host, port, path, ca_file, method="GET", body=None, headers=None, co
     else:
         connection = http.client.HTTPSConnection(host, port, timeout=10, context=context)
     headers = {"Content-Type": "application/json"} if body is not None else (headers or {})
-    connection.request(method, path, body=body, headers=headers)
-    response = connection.getresponse()
-    response.read(1024)
-    status = response.status
-    connection.close()
-    return status
+    try:
+        connection.request(method, path, body=body, headers=headers)
+        response = connection.getresponse()
+        data = response.read(1024)
+        if expected_json is not None:
+            try:
+                value = json.loads(data)
+            except ValueError:
+                raise RuntimeError(f"{path} did not return the expected JSON") from None
+            if response.status != 200 or not isinstance(value, dict) or any(
+                value.get(key) != expected for key, expected in expected_json.items()
+            ):
+                raise RuntimeError(f"{path} did not return the expected room profile or readiness")
+        return response.status
+    finally:
+        connection.close()
 
 
 def verify_turn_tls(host, ca_file):
@@ -262,28 +282,50 @@ def verify_turn_tls(host, ca_file):
     raise RuntimeError(f"{host}:443 did not return a matching STUN Binding response over TLS")
 
 
-def verify(values):
+def verify(values, tls_dir=None):
     host = values["PUBLIC_HOST"]
-    ca_file = ROOT / "state" / "tls" / "fullchain.pem"
+    managed = bool(values.get("ROOM_BUNDLE_SHA256"))
+    if tls_dir is None:
+        tls_dir = ROOT / "state" / "tls"
+    ca_file = tls_dir / "fullchain.pem"
     for path in ("/", "/v1/status", "/v1/public/credentials", "/v1/owner/stats"):
         if request(host, 443, path, ca_file) != 404:
             raise RuntimeError(f"public gateway did not hide {path}")
-    if request(host, 443, "/v1/pairings/claim", ca_file, "POST", "{}") != 401:
-        raise RuntimeError("unsigned pairing was not refused")
-    if request(host, 443, "/v1/pairings", ca_file, "POST", "{}") != 404:
-        raise RuntimeError("owner pairing creation is publicly reachable")
-    if request(host, 443, "/events", ca_file, headers={"Accept": "application/nostr+json"}) != 200:
-        raise RuntimeError("authenticated Wok relay information is unavailable")
     if request(host, 443, "/healthz", ca_file) != 200:
         raise RuntimeError("Wildbloom health is unavailable")
     if request(host, 443, "/" + "0" * 64, ca_file) != 404:
         raise RuntimeError("an unknown blob was not refused")
-    admin_bind = values.get("ADMIN_BIND", "127.0.0.1")
-    if request(host, 8443, "/", ca_file, connect_host=admin_bind) != 200:
-        raise RuntimeError("private owner UI did not answer")
-    turn_ca_file = ROOT / "state" / "tls" / "turn-fullchain.pem"
+    if managed:
+        request(host, 443, "/node/v1/info", ca_file, expected_json={
+            "profile": "kithmoot-node/1", "origin": f"https://{host}",
+            "relay": f"wss://{host}/events", "calls": "relay-only", "files": "off",
+        })
+        request(host, 443, "/node/v1/status", ca_file, expected_json={"ready": True})
+        if request(host, 443, "/node/v1/claim", ca_file, "POST", "{}") != 401:
+            raise RuntimeError("unsigned room pairing was not refused")
+        if request(host, 443, "/v1/pairings/claim", ca_file, "POST", "{}") != 404:
+            raise RuntimeError("legacy pairing is publicly reachable in managed rooms")
+        if request(host, 443, "/events", ca_file, headers={
+            "Upgrade": "websocket", "Connection": "Upgrade", "Sec-WebSocket-Version": "13",
+            "Sec-WebSocket-Key": "dGhlIHNhbXBsZSBub25jZQ==",
+        }) != 101:
+            raise RuntimeError("managed Wok WebSocket is unavailable")
+    else:
+        if request(host, 443, "/v1/pairings/claim", ca_file, "POST", "{}") != 401:
+            raise RuntimeError("unsigned pairing was not refused")
+        if request(host, 443, "/v1/pairings", ca_file, "POST", "{}") != 404:
+            raise RuntimeError("owner pairing creation is publicly reachable")
+        if request(host, 443, "/events", ca_file, headers={"Accept": "application/nostr+json"}) != 200:
+            raise RuntimeError("authenticated Wok relay information is unavailable")
+        admin_bind = values.get("ADMIN_BIND", "127.0.0.1")
+        if request(host, 8443, "/", ca_file, connect_host=admin_bind) != 200:
+            raise RuntimeError("private owner UI did not answer")
+    turn_ca_file = tls_dir / "turn-fullchain.pem"
     verify_turn_tls("turn." + host, turn_ca_file)
-    print("Verified public API restrictions, Wok relay information, Wildbloom health, private owner UI and trusted TURNS on 443.")
+    if managed:
+        print("Verified managed room readiness, restricted public API, Wok WebSocket, Wildbloom health and trusted TURNS on 443.")
+    else:
+        print("Verified public API restrictions, Wok relay information, Wildbloom health, private owner UI and trusted TURNS on 443.")
 
 
 def main():
@@ -294,6 +336,9 @@ def main():
     parser.add_argument("--owner-key")
     parser.add_argument("--control-relays")
     parser.add_argument("--acme-email")
+    parser.add_argument("--room-bundle", type=Path,
+                        help="build the managed room service from a verified Linux KithMoot node bundle")
+    parser.add_argument("--room-bundle-sha256", help="the expected SHA-256 of the bundle's release.json")
     parser.add_argument("--shared-proxy", action="store_true", help="use an existing Caddy HTTPS and SNI proxy")
     parser.add_argument("--self-signed", action="store_true")
     parser.add_argument("--skip-dns-check", action="store_true")
@@ -310,19 +355,30 @@ def main():
         parser.exit(1, f"Setup cannot continue: {error}\n")
     local_test = args.self_signed or current.get("SPRY_LOCAL_TEST") == "true"
     shared = args.shared_proxy or current.get("SHARED_PROXY") == "true"
+    manifest_digest = args.room_bundle_sha256 or current.get("ROOM_BUNDLE_SHA256", "")
+    managed = bool(manifest_digest)
+    if bool(args.room_bundle) != bool(args.room_bundle_sha256):
+        parser.error("provide --room-bundle and --room-bundle-sha256 together")
+    if managed and not re.fullmatch(r"[a-f0-9]{64}", manifest_digest):
+        parser.error("use the lowercase SHA-256 printed when building the KithMoot node bundle")
+    if managed and shared:
+        parser.error("managed rooms require the dedicated gateway and a certificate covering both node names")
+    if managed and (ROOT / "state" / "wokd.toml").exists():
+        parser.error("use a separate install for managed rooms: the existing Wok state has a different room profile")
     interactive = not args.non_interactive
     host = args.public_host or (ask("Public hostname", current.get("PUBLIC_HOST", "")) if interactive else current.get("PUBLIC_HOST", ""))
     address = args.public_ip or current.get("PUBLIC_IP", "")
     if not address and interactive:
         address = detect_ip() or ask("Public IPv4 address")
     owner = args.owner_key or (ask("Owner npub or hex public key", current.get("OWNER_KEYS", "")) if interactive else current.get("OWNER_KEYS", ""))
-    relays = args.control_relays or (ask("Your Nostr relays, comma-separated", current.get("CONTROL_RELAYS", "")) if interactive else current.get("CONTROL_RELAYS", ""))
+    relays = "[]" if managed else args.control_relays or (ask("Your Nostr relays, comma-separated", current.get("CONTROL_RELAYS", "")) if interactive else current.get("CONTROL_RELAYS", ""))
     contact = args.acme_email or ("" if shared else (ask("Email for certificate notices", current.get("ACME_EMAIL", "")) if interactive else current.get("ACME_EMAIL", "")))
     try:
         host = hostname(host)
         address = public_ip(address, local_test)
         owner = owner_keys(owner)
-        relays = control_relays(relays)
+        if not managed:
+            relays = control_relays(relays)
         contact = "" if shared and not contact else email(contact)
         if not args.skip_dns_check and not local_test:
             check_dns(host, address)
@@ -333,8 +389,13 @@ def main():
                    ADMIN_BIND=current.get("ADMIN_BIND", "127.0.0.1"),
                    SPRY_LOCAL_TEST="true" if local_test else "false")
     configure_proxy(current, shared)
-    write_env(current)
     try:
+        if args.room_bundle:
+            build_room_image(args.room_bundle.expanduser().resolve(strict=True), manifest_digest)
+        if managed:
+            current["ROOM_BUNDLE_SHA256"] = manifest_digest
+            current.setdefault("ALLOWED_ORIGINS", "https://kithmoot.app,https://kithmoot.forgesworn.dev")
+        write_env(current)
         run("init")
         run("up")
         if not args.self_signed:
@@ -345,6 +406,10 @@ def main():
         print(f"Setup has not completed: {error}", file=sys.stderr)
         print("Configuration and private state are retained. Correct the problem and run setup again.", file=sys.stderr)
         raise SystemExit(1)
+    if managed:
+        print("\nYour managed KithMoot room node and Wildbloom are running.")
+        print("Run ./bin/forgesworn-node pair from your terminal and open the one-use link with your owner signer.")
+        return
     print("\nYour standalone Spry node is running.")
     print(f"Owner URL: https://{host}:8443")
     if current["ADMIN_BIND"] == "127.0.0.1":

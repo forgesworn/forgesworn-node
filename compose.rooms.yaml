@@ -1,0 +1,38 @@
+# Applied by forgesworn-node for a standalone managed-room install. Keeping
+# the service name and data volume lets the existing certificate and backup
+# commands operate on the supervised Spry, Wok and room state together.
+services:
+  spry:
+    image: forgesworn-managed-rooms:${ROOM_BUNDLE_SHA256:?Expected a verified KithMoot node bundle}
+    pull_policy: never
+    init: true
+    stop_grace_period: 25s
+    environment: !override
+      PUBLIC_HOST: ${PUBLIC_HOST}
+      PUBLIC_IP: ${PUBLIC_IP}
+      ALLOWED_ORIGINS: ${ALLOWED_ORIGINS:-https://kithmoot.app,https://kithmoot.forgesworn.dev}
+      SPRY_TURN_PORT: ${SPRY_TURN_PORT:-3478}
+      SPRY_TLS_PORT: ${SPRY_TLS_PORT:-5349}
+      SPRY_RELAY_PORTS: ${SPRY_RELAY_PORTS:-49160:49191}
+      AGGREGATE_BYTES_PER_SECOND: ${AGGREGATE_BYTES_PER_SECOND:-8000000}
+      ROOM_STORAGE_BYTES: ${ROOM_STORAGE_BYTES:-1073741824}
+      ROOM_MIN_FREE_BYTES: ${ROOM_MIN_FREE_BYTES:-268435456}
+      ROOM_MAX_ROOMS: ${ROOM_MAX_ROOMS:-16}
+    secrets: !override [turn_fullchain, turn_privkey]
+    healthcheck:
+      test: [CMD, /opt/kithmoot-node/kithmoot-node, status, --state, /data/managed]
+
+  wok:
+    profiles: [standalone-relay]
+
+  gateway:
+    volumes:
+      - ./gateway/http.rooms.conf.template:/etc/nginx/templates/http.conf.template:ro
+      - ./gateway/stream.rooms.conf.template:/etc/nginx/templates/stream.conf.template:ro
+      - ./gateway/public_rooms.conf.template:/etc/nginx/templates/public_routes.conf.template:ro
+      - ./gateway/room_proxy_params:/etc/nginx/room_proxy_params:ro
+    depends_on: !override
+      spry:
+        condition: service_healthy
+      wildbloom:
+        condition: service_healthy

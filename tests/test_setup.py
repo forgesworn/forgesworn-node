@@ -219,11 +219,43 @@ class ValidationTest(unittest.TestCase):
         for template in (dedicated, shared):
             self.assertIn("include /etc/nginx/conf.d/public_routes.conf;", template)
             self.assertNotIn("location = /v1/credentials", template)
-        for path in ("/events", "/upload", "/mirror", "/v1/pairings/claim", "/v1/credentials", "/v1/peers"):
+        for path in ("/events", "/v1/pairings/claim", "/v1/credentials", "/v1/peers"):
             self.assertIn(f"location = {path}", routes)
+        storage = (ROOT / "gateway" / "wildbloom_routes.conf.template").read_text()
+        for path in ("/upload", "/mirror", "/healthz"):
+            self.assertIn(f"location = {path}", storage)
+        self.assertIn("include /etc/nginx/conf.d/wildbloom_routes.conf;", routes)
         self.assertIn('return 404;', routes)
         self.assertNotIn("/v1/public/credentials", routes)
         self.assertNotIn("/v1/owner/stats", routes)
+
+    def test_managed_routes_use_the_socket_address_and_keep_owner_control_private(self):
+        front = (ROOT / "gateway" / "http.rooms.conf.template").read_text()
+        routes = (ROOT / "gateway" / "public_rooms.conf.template").read_text()
+        proxy = (ROOT / "gateway" / "room_proxy_params").read_text()
+        self.assertIn("listen 127.0.0.1:9443 ssl proxy_protocol;", front)
+        self.assertNotIn(":8443", front)
+        self.assertIn("proxy_set_header X-Forwarded-For $proxy_protocol_addr;", proxy)
+        self.assertNotIn("$http_x_forwarded_for", proxy)
+        self.assertIn("include /etc/nginx/conf.d/wildbloom_routes.conf;", routes)
+        self.assertNotIn("location /node/v1", routes)
+        self.assertNotIn("/v1/pairings", routes)
+
+    def test_a_rejected_bundle_keeps_the_current_node_configuration(self):
+        with tempfile.TemporaryDirectory() as directory:
+            argv = ["setup.py", "setup", "--room-bundle", directory,
+                    "--room-bundle-sha256", "ab" * 32, "--public-host", "node.example.org",
+                    "--public-ip", "8.8.8.8", "--owner-key", "ab" * 32,
+                    "--acme-email", "operator@example.org", "--skip-dns-check", "--non-interactive"]
+            with mock.patch.object(sys, "argv", argv), mock.patch.object(setup, "preflight"), \
+                 mock.patch.object(setup, "read_env", return_value={}), \
+                 mock.patch.object(setup, "build_room_image", side_effect=subprocess.CalledProcessError(1, "docker")), \
+                 mock.patch.object(setup, "write_env") as write_env, mock.patch.object(setup, "run") as run, \
+                 mock.patch.object(sys, "stderr", new_callable=io.StringIO):
+                with self.assertRaises(SystemExit):
+                    setup.main()
+                write_env.assert_not_called()
+                run.assert_not_called()
 
     def test_shared_caddy_keeps_turn_tls_on_public_443(self):
         site = (ROOT / "caddy" / "forgesworn-node.Caddyfile.template").read_text()

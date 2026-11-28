@@ -143,6 +143,7 @@ services:
       - ./gateway/stream.conf.template:/etc/nginx/templates/stream.conf.template:ro
       - ./gateway/${HTTP_TEMPLATE:-http.conf.template}:/etc/nginx/templates/http.conf.template:ro
       - ./gateway/public_routes.conf.template:/etc/nginx/templates/public_routes.conf.template:ro
+      - ./gateway/wildbloom_routes.conf.template:/etc/nginx/templates/wildbloom_routes.conf.template:ro
       - ./gateway/proxy_params:/etc/nginx/proxy_params:ro
       - certbot-webroot:/var/www/certbot:ro
       - ./state/tls/fullchain.pem:/etc/nginx/tls/fullchain.pem:ro
