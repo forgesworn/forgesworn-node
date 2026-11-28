@@ -1,0 +1,149 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Node operator · ForgeSworn</title>
+  <link rel="stylesheet" href="/style.css">
+  <script type="module" src="/app.js"></script>
+</head>
+<body>
+  <header class="bar">
+    <div class="bar-content">
+      <div class="brand"><span class="mark" aria-hidden="true"></span>ForgeSworn Node</div>
+      <div class="local">Local access</div>
+    </div>
+  </header>
+  <main>
+    <div class="heading">
+      <div>
+        <h1>Node operator</h1>
+        <p id="node-host">Managed rooms</p>
+      </div>
+      <div class="refresh">
+        <button id="refresh" type="button" disabled>Refresh</button>
+        <label id="auto-refresh-control"><input id="auto-refresh" type="checkbox" checked> Auto-refresh</label>
+      </div>
+    </div>
+    <nav class="views" aria-label="Node services">
+      <a href="/">Overview</a>
+      <a href="/?service=node">Room manager</a>
+      <a href="/?service=spry">Spry</a>
+      <a href="/?service=wok">Wok</a>
+      <a href="/?service=wildbloom">Wildbloom</a>
+      <a href="/?service=gateway">Gateway</a>
+      <a href="/?service=network">Network &amp; privacy</a>
+    </nav>
+    <div class="summary" role="status">
+      <span id="summary" data-tone="neutral">Connecting to node</span>
+      <time id="checked"></time>
+    </div>
+
+    <div id="overview">
+      <div id="components" class="cards" aria-label="Service statistics"></div>
+
+      <section class="panel runtime" aria-labelledby="runtime-heading">
+        <div class="panel-heading">
+          <h2 id="runtime-heading">Containers</h2>
+          <p>Room manager, Spry and Wok run in the same container.</p>
+        </div>
+        <div class="table-wrap" tabindex="0" role="region" aria-label="Container statistics and controls">
+          <table>
+            <thead>
+              <tr>
+                <th scope="col">Service</th>
+                <th scope="col">Health</th>
+                <th scope="col">CPU</th>
+                <th scope="col">Memory</th>
+                <th scope="col">Uptime</th>
+                <th scope="col">Restarts</th>
+                <th scope="col">Action</th>
+              </tr>
+            </thead>
+            <tbody id="containers"></tbody>
+          </table>
+        </div>
+      </section>
+
+      <section class="panel listeners" aria-labelledby="listeners-heading">
+        <div class="panel-heading">
+          <h2 id="listeners-heading">Published ports</h2>
+          <p id="network-note">Waiting for Docker network information.</p>
+        </div>
+        <ul id="ports"></ul>
+      </section>
+    </div>
+
+    <section id="service-detail" hidden aria-labelledby="detail-heading">
+      <div class="detail-heading">
+        <div>
+          <h2 id="detail-heading"></h2>
+          <p id="detail-description"></p>
+        </div>
+        <button id="detail-restart" type="button" disabled>Restart container</button>
+        <span id="detail-blocked" class="muted" hidden>Restart with the stack · shared network</span>
+      </div>
+      <div id="detail-fields" class="detail-grid"></div>
+      <section id="diagnostics" class="panel diagnostics" aria-labelledby="diagnostics-heading" hidden>
+        <div class="diagnostics-heading">
+          <div>
+            <h3 id="diagnostics-heading">Diagnostics</h3>
+            <p>Checks run from the managed-room container.</p>
+          </div>
+          <button id="run-checks" type="button" disabled>Run checks</button>
+        </div>
+        <p id="check-note" class="muted" role="status"></p>
+        <ul id="check-results"></ul>
+      </section>
+    </section>
+
+    <section id="network-view" hidden aria-labelledby="network-heading">
+      <div class="detail-heading">
+        <div>
+          <h2 id="network-heading">Network &amp; privacy</h2>
+          <p>Route tables, local Tor and the gateway’s unsigned responses. <a href="/?service=spry">Local STUN checks</a></p>
+        </div>
+      </div>
+      <div id="network-fields" class="detail-grid"></div>
+      <p class="network-caption">Tor uses TCP streams. Spry’s UDP listeners use their own network path.</p>
+
+      <section class="panel runtime exposure" aria-labelledby="exposure-heading">
+        <div class="panel-heading">
+          <h3 id="exposure-heading">Gateway exposure</h3>
+          <p id="exposure-scope"></p>
+          <p id="exposure-note"></p>
+          <ul id="binding-list" class="network-bindings"></ul>
+        </div>
+        <div class="table-wrap" id="exposure-table" tabindex="0" role="region" aria-label="Unsigned gateway responses" hidden>
+          <table>
+            <thead><tr><th scope="col">Request</th><th scope="col">HTTP</th><th scope="col">What the response reveals</th></tr></thead>
+            <tbody id="exposure-rows"></tbody>
+          </table>
+        </div>
+      </section>
+
+      <div class="detail-grid privacy-details">
+        <section class="panel detail-panel" aria-labelledby="metadata-heading">
+          <h3 id="metadata-heading">Connection metadata</h3>
+          <dl>
+            <dt>Gateway and network path</dt><dd>Peer addresses, port, timing and traffic volume. The gateway routes by TLS hostname.</dd>
+            <dt>Spry</dt><dd>Relay addresses, TURN credentials in use and allocation lifetime.</dd>
+            <dt>Wok and room manager</dt><dd>Room and device public keys, grants, event metadata and the stored events.</dd>
+            <dt>Wildbloom</dt><dd>Upload signer, blob sizes and hashes. A hash holder can fetch its blob. File encryption happens in the client.</dd>
+          </dl>
+        </section>
+        <div id="network-logs"></div>
+      </div>
+    </section>
+
+    <dialog id="restart-dialog" aria-labelledby="restart-title" aria-describedby="restart-description">
+      <h2 id="restart-title"></h2>
+      <p id="restart-description"></p>
+      <div class="dialog-actions">
+        <button id="cancel-restart" type="button" autofocus>Cancel</button>
+        <button id="confirm-restart" type="button" class="danger">Restart</button>
+      </div>
+    </dialog>
+  </main>
+</body>
+</html>

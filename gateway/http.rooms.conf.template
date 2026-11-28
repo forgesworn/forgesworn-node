@@ -1,0 +1,25 @@
+server {
+    listen 80;
+    server_name _;
+
+    location /.well-known/acme-challenge/ {
+        root /var/www/certbot;
+    }
+
+    location / {
+        return 404;
+    }
+}
+
+server {
+    listen 127.0.0.1:9443 ssl proxy_protocol;
+    server_name ${PUBLIC_HOST};
+
+    ssl_certificate /etc/nginx/tls/fullchain.pem;
+    ssl_certificate_key /etc/nginx/tls/privkey.pem;
+    ssl_protocols TLSv1.2 TLSv1.3;
+
+    if ($host != ${PUBLIC_HOST}) { return 421; }
+
+    include /etc/nginx/conf.d/public_routes.conf;
+}

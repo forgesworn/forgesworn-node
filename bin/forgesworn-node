@@ -4,6 +4,14 @@ set -eu
 ROOT=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 cd "$ROOT"
 COMPOSE="docker compose --env-file .env"
+ROOM_MANIFEST=""
+if [ -f .env ]; then
+    ROOM_MANIFEST=$(sed -n 's/^ROOM_BUNDLE_SHA256=//p' .env)
+fi
+if [ -n "$ROOM_MANIFEST" ]; then
+    export ROOM_BUNDLE_SHA256="$ROOM_MANIFEST"
+    COMPOSE="$COMPOSE -f compose.yaml -f compose.rooms.yaml"
+fi
 
 need_config() {
     if [ ! -f .env ]; then
@@ -14,13 +22,19 @@ need_config() {
 
 need_state() {
     need_config
-    if [ ! -s state/spry-turn-secret ] || [ ! -s state/tls/fullchain.pem ] || [ ! -s state/tls/privkey.pem ] || [ ! -s state/tls/turn-fullchain.pem ] || [ ! -s state/tls/turn-privkey.pem ]; then
+    if [ ! -s state/tls/fullchain.pem ] || [ ! -s state/tls/privkey.pem ] ||
+       [ ! -s state/tls/turn-fullchain.pem ] || [ ! -s state/tls/turn-privkey.pem ] ||
+       { [ -z "$ROOM_MANIFEST" ] && [ ! -s state/spry-turn-secret ]; }; then
         echo "Run $0 init first." >&2
         exit 1
     fi
 }
 
 sync_certs() {
+    if [ -n "$ROOM_MANIFEST" ]; then
+        echo 'Use certify or renew with the dedicated gateway for managed rooms.' >&2
+        exit 1
+    fi
     if [ "$(id -u)" = 0 ]; then
         "$ROOT/caddy/sync-certs.sh"
     else
@@ -53,14 +67,20 @@ case "${1:-}" in
             echo "Set PUBLIC_IP to this host's actual public IPv4 address." >&2
             exit 1
         fi
+        if [ -n "$ROOM_MANIFEST" ] && { [ -e state/wokd.toml ] || [ "${SHARED_PROXY:-false}" = "true" ]; }; then
+            echo 'Managed rooms need a separate install with the dedicated gateway.' >&2
+            exit 1
+        fi
         umask 077
         mkdir -p state/tls state/letsencrypt state/certbot-work state/certbot-log
-        python3 "$ROOT/bin/wok-config.py" "$PUBLIC_HOST" "$OWNER_KEYS" > state/wokd.toml
-        chmod 644 state/wokd.toml
-        if [ ! -s state/spry-turn-secret ]; then
-            openssl rand -hex 32 > state/spry-turn-secret
+        if [ -z "$ROOM_MANIFEST" ]; then
+            python3 "$ROOT/bin/wok-config.py" "$PUBLIC_HOST" "$OWNER_KEYS" > state/wokd.toml
+            chmod 644 state/wokd.toml
+            if [ ! -s state/spry-turn-secret ]; then
+                openssl rand -hex 32 > state/spry-turn-secret
+            fi
+            chmod 644 state/spry-turn-secret
         fi
-        chmod 644 state/spry-turn-secret
         if [ ! -s state/tls/fullchain.pem ]; then
             openssl req -x509 -newkey rsa:3072 -nodes -days 2 \
                 -keyout state/tls/privkey.pem \
@@ -93,6 +113,27 @@ case "${1:-}" in
         need_config
         $COMPOSE ps
         ;;
+    admin)
+        need_config
+        if [ -z "$ROOM_MANIFEST" ]; then
+            echo 'The node dashboard requires the managed-room profile.' >&2
+            exit 1
+        fi
+        shift
+        exec python3 "$ROOT/bin/node-admin.py" --state-dir "$ROOT/state/admin" "$@" -- $COMPOSE
+        ;;
+    pair)
+        need_state
+        if [ -z "$ROOM_MANIFEST" ]; then
+            echo 'Open the private owner page and choose Pair with KithMoot.' >&2
+            exit 1
+        fi
+        if [ ! -t 0 ] || [ ! -t 1 ]; then
+            echo 'Run pairing in a local or SSH terminal.' >&2
+            exit 1
+        fi
+        $COMPOSE exec spry /opt/kithmoot-node/kithmoot-node pair --state /data/managed
+        ;;
     restart)
         need_state
         $COMPOSE restart spry gateway
@@ -110,8 +151,12 @@ case "${1:-}" in
             sync_certs
         else
             $COMPOSE run --rm certbot certonly --webroot -w /var/www/certbot \
+                --cert-name "$PUBLIC_HOST" --keep-until-expiring \
                 -d "$PUBLIC_HOST" -d "turn.$PUBLIC_HOST" -d "$ADMIN_HOST" \
                 --agree-tos --email "$ACME_EMAIL" --non-interactive
+            # Install the certificate even when Certbot reuses a valid lineage.
+            $COMPOSE run --rm --entrypoint /etc/letsencrypt/renewal-hooks/deploy/forgesworn-node.sh \
+                -e "RENEWED_LINEAGE=/etc/letsencrypt/live/$PUBLIC_HOST" certbot
             $COMPOSE restart spry gateway
         fi
         ;;
@@ -138,7 +183,7 @@ case "${1:-}" in
         backup_restore "${2:-}"
         ;;
     *)
-        echo "Usage: $0 {setup|verify|init|up|down|status|restart|certify|sync-certs|renew|backup|restore}" >&2
+        echo "Usage: $0 {setup|verify|init|up|down|status|admin|pair|restart|certify|sync-certs|renew|backup|restore}" >&2
         exit 2
         ;;
 esac

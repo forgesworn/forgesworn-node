@@ -10,15 +10,21 @@ Wildbloom default to pinned public GHCR image digests. A live public host,
 cross-network TURN and physical-device acceptance are separate qualification
 steps.
 
+The [private community architecture and setup recipe](docs/private-kithmoot-between-nodes.md)
+covers independently owned nodes, overlapping KithMoot rooms, browser guests,
+Wildbloom and Vennel, and the work toward encrypted rooms that can survive
+losing a host or provider.
+
 ## Requirements
 
-- Linux x86-64 or ARM64 with Docker and the Compose plugin.
-- A public IPv4 address and ports available on the host. The current profile
-  uses host networking for native TURN sockets and is not a macOS/Windows
-  deployment recipe.
-- `relay.example.org` and `turn.relay.example.org` in DNS, replaced with names
-  you control. TCP 80 and 443, UDP/TCP 3478, TCP 5349 and UDP 49160–49191 must
-  reach the host. Outbound UDP is still required when clients use TCP or TLS.
+- Linux x86-64 with Docker and the Compose plugin. For native ARM64 operation,
+  supply an ARM64 build of Wildbloom via `WILDBLOOM_IMAGE`.
+- A public IPv4 address assigned to a host interface and free ports. The profile
+  uses Linux host networking for the native TURN sockets.
+- DNS A records for `relay.example.org` and `turn.relay.example.org` pointing to
+  the host's public IPv4, using names you control. TCP 80 and 443, UDP/TCP
+  3478, TCP 5349 and UDP 49160–49191 must reach the host. Outbound UDP is still
+  required when clients use TCP or TLS.
 - An owner Nostr public key and the Nostr relays the owner deliberately uses.
 - OpenSSL for the local bootstrap certificate.
 - Python 3, which the `setup`, `verify` and `init` commands run on the host.
@@ -51,7 +57,48 @@ to edit allocation limits, origins or image settings. Do not use
 
 For unattended setup, the same command accepts `--public-host`, `--public-ip`,
 `--owner-key`, `--control-relays`, `--acme-email` and `--non-interactive`.
-Use `./bin/forgesworn-node verify` to repeat the external checks.
+Use `./bin/forgesworn-node verify` to repeat the endpoint checks. The TLS/443
+probe requests a STUN Binding response using the TURN hostname. Prove media
+relay with an authenticated call from a separate network.
+
+## Managed KithMoot rooms
+
+On a fresh Linux host, the private managed-room option runs the KithMoot room
+supervisor, `wok-roomd`, Spry and Wildbloom through the standalone gateway.
+Use Docker Buildx and Compose 2.24.4 or later. Build a private bundle for the
+host architecture using the KithMoot release builder, then use the bundle path
+and the `manifestSha256` value it prints. The local image build checks the
+manifest and every copied file before running the bundle. Verify the bundle's
+provenance before choosing its digest. [KithMoot bundle builder](https://github.com/forgesworn/kithmoot/blob/main/docs/kithmoot-node-install.md#build-and-verify-a-private-candidate)
+
+```sh
+./bin/forgesworn-node setup --room-bundle /path/to/bundle --room-bundle-sha256 MANIFEST_SHA256
+./bin/forgesworn-node verify
+./bin/forgesworn-node pair
+```
+
+Open the one-use pairing link with the owner signer in KithMoot. `OWNER_KEYS`
+authorises Wildbloom uploads, while the local pairing establishes the room
+owner. The managed route uses the node's own relay and prompts for no public
+Nostr control relays. `verify` checks the room API's public readiness, the Wok
+WebSocket and TURNS on 443. Use an admitted call to verify media.
+
+Use the dedicated gateway so the certificate covers both the room hostname
+and the TURN hostname. Managed Spry advertises both the direct TLS listener
+and TURNS on 443. Set `SPRY_RELAY_PORTS` in `.env` before setup based on expected
+call size and open that UDP range on the host and provider firewalls. The
+managed supervisor derives its allocation capacity from that range. Settings
+include `ROOM_MAX_ROOMS`, `ROOM_STORAGE_BYTES` and `ROOM_MIN_FREE_BYTES`. The
+supervisor records them at initialisation along with the node identity. Resume
+a failed setup with the same settings. After installation, `up`, `restart`, `renew`
+and `backup` select the saved profile. Backups include the managed room ledger,
+Wok room data and Wildbloom. For recovery, retain the matching verified bundle
+and a private copy of `.env` with the original hostname, IPv4 and room settings.
+
+Managed rooms use their own device grants and room stores. KithMoot's
+existing-room move flow is a separate client operation. Wildbloom is owner
+storage in this profile. Managed room attachments and Vennel protected rooms
+are separate integrations. [Private community setup recipe](docs/private-kithmoot-between-nodes.md)
 
 ## Existing Caddy host
 
@@ -92,7 +139,9 @@ host kernel, network, firewall and capacity with every other tenant. Host
 networking remains in use. Keep the owner UI on loopback or a restricted VPN
 address and review host/provider logging separately.
 
-Then open the owner URL through the private administration path and choose
+## Default profile public and private paths
+
+Open the owner URL through the private administration path and choose
 **Pair with KithMoot**. Public TCP 443 routes `turn.PUBLIC_HOST` to Spry's TURN
 TLS listener and `PUBLIC_HOST` only to these signed API paths:
 
@@ -117,6 +166,44 @@ anonymous public-credential path. `SPRY_PUBLIC` remains off.
 
 ## Operate
 
+For a managed-room node, run `./bin/forgesworn-node admin` from the node
+operator's terminal and open the printed link. The dashboard listens on
+`127.0.0.1:8788`. For a remote Linux node, forward the same port with
+`ssh -L 8788:127.0.0.1:8788 <node>` and start the dashboard in that SSH
+terminal. The link grants operator access for the life of the dashboard.
+
+The service pages show room and device counts, Spry allocations and transport
+settings, Wok relay connections and storage, Wildbloom quota and upload limits,
+and the gateway's installed HTTPS certificate. **Run checks** runs the node
+doctor from the managed-room container and reports the relevant results for
+that service, including STUN bindings and the relay authentication challenge.
+Public reachability requires a check from a separate network.
+
+The **Network & privacy** page takes a local snapshot of host routes and the
+default DNS interface, Tor process and SOCKS handshake, node network mode and
+published bindings. It shows the fields in unsigned gateway responses and the
+configured log limits. The gateway check uses the node's loopback HTTPS
+listener and records field names only. On the managed profile, the unsigned
+room status can reveal pairing and room, device and pending-operation counts.
+Wildbloom health can reveal blob counts, stored bytes and quota.
+
+Host route lookups identify the interfaces selected for those sample
+destinations. Measuring actual Docker Internet egress, client DNS and WebRTC
+routing, upstream NAT filtering, and public reachability requires an
+independent observation point. The page uses no public IP lookup service.
+[Docker Desktop networking](https://docs.docker.com/desktop/features/networking/) ·
+[NAT behaviour discovery](https://www.rfc-editor.org/rfc/rfc5780.html) ·
+[WebRTC IP handling](https://www.rfc-editor.org/rfc/rfc8828.html)
+
+The local Tor check reports process and SOCKS availability. Tor circuit
+bootstrap needs separate evidence. Spry's UDP paths are separate from Tor.
+[Tor transport overview](https://support.torproject.org/about-tor/how-tor-works/overview/)
+
+Each service page shows container health, uptime and resource use. A restart requires
+confirmation. Room management, Spry and Wok restart together. On the local
+Docker Desktop stack, Wildbloom supplies the shared network, so restart it
+with the stack.
+
 ```sh
 ./bin/forgesworn-node status
 ./bin/forgesworn-node restart
@@ -129,6 +216,11 @@ gateway after every renewal attempt. The shared profile instead uses its Caddy
 certificate timer and restarts only when certificate bytes change. Every restart
 closes active allocations. A hot certificate reload and seamless call migration
 are not implemented.
+
+The default Spry image is pinned to the 0.5.0 prerelease. To adopt this default on an
+existing installation, copy `SPRY_IMAGE` from `.env.example` into `.env` and run
+`./bin/forgesworn-node up` to recreate the service. Schedule the upgrade between
+calls.
 
 `state/` contains the TURN root secret, private TLS material and ACME state,
 plus the non-secret generated Wok configuration. Pairing state is in
@@ -170,13 +262,12 @@ This is metadata minimisation, not a claim of no metadata or no applicable law.
 ./bin/forgesworn-node restore [backup/forgesworn-node-YYYYMMDDTHHMMSSZ.tar.enc]
 ```
 
-Backup stops the writers, archives `state/` and all three Docker volumes, then
-encrypts and authenticates the result with an operator passphrase. Restore
-verifies that passphrase and the archive before replacing current state. Keep
-the passphrase separately; losing it makes the backup unusable. Restore prompts
+Backup stops the writers, archives `state/` and the selected profile's data
+volumes, then encrypts and authenticates the result with an operator passphrase.
+Restore checks the passphrase and archive profile before replacing current state.
+Keep the passphrase separately so you can recover the archive. Restore prompts
 before replacing anything (`FORGESWORN_RESTORE_YES=1` skips that prompt for
-automation). There is no scheduled backup or off-host copy: put the encrypted
-file somewhere durable and test recovery yourself.
+automation). Configure your own off-host copies and test recovery.
 
 ## NixOS
 

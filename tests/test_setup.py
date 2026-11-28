@@ -1,4 +1,5 @@
 import importlib.util
+import io
 from pathlib import Path
 import re
 import tempfile
@@ -18,6 +19,43 @@ def bech32_npub(key):
 
 
 class BundleTest(unittest.TestCase):
+    def test_certify_installs_the_active_lineage_before_restarting(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "bin").mkdir()
+            command = root / "bin" / "forgesworn-node"
+            command.write_bytes((ROOT / "bin" / "forgesworn-node").read_bytes())
+            (root / ".env").write_text(
+                "PUBLIC_HOST=node.example.org\nADMIN_HOST=admin.example.org\n"
+                "ACME_EMAIL=owner@example.org\n"
+            )
+            (root / "state" / "tls").mkdir(parents=True)
+            for name in ("spry-turn-secret", "tls/fullchain.pem", "tls/privkey.pem",
+                         "tls/turn-fullchain.pem", "tls/turn-privkey.pem"):
+                (root / "state" / name).write_text("bootstrap fixture\n")
+            docker = root / "docker"
+            docker.write_text('#!/bin/sh\nprintf \"%s\\n\" \"$*\"\n')
+            docker.chmod(0o700)
+            acquire, install, restart = subprocess.check_output(
+                ["sh", str(command), "certify"], env={"PATH": f"{root}:/usr/bin:/bin"}, text=True
+            ).splitlines()
+
+        self.assertIn("certbot certonly", acquire)
+        self.assertIn("--cert-name node.example.org --keep-until-expiring", acquire)
+        self.assertEqual(install, "compose --env-file .env run --rm --entrypoint "
+                         "/etc/letsencrypt/renewal-hooks/deploy/forgesworn-node.sh "
+                         "-e RENEWED_LINEAGE=/etc/letsencrypt/live/node.example.org certbot")
+        self.assertEqual(restart, "compose --env-file .env restart spry gateway")
+
+    def test_dedicated_gateway_routes_to_the_configured_turn_listener(self):
+        stream = (ROOT / "gateway" / "stream.conf.template").read_text()
+        compose = (ROOT / "compose.yaml").read_text()
+        gateway = compose.split("\n  gateway:\n", 1)[1].split("\n  certbot:\n", 1)[0]
+        self.assertIn("server ${PUBLIC_IP}:${SPRY_TLS_PORT};", stream)
+        self.assertIn("PUBLIC_IP: ${PUBLIC_IP}", gateway)
+        self.assertIn("SPRY_TLS_PORT: ${SPRY_TLS_PORT:-5349}", gateway)
+        self.assertRegex(gateway, r"NGINX_ENVSUBST_FILTER: .*PUBLIC_IP.*SPRY_TLS_PORT")
+
     def test_every_service_caps_its_container_log(self):
         text = (ROOT / "compose.yaml").read_text()
         self.assertIn(
@@ -37,6 +75,26 @@ class BundleTest(unittest.TestCase):
 
 
 class ValidationTest(unittest.TestCase):
+    def test_turn_verification_checks_stun_over_the_tls_connection(self):
+        host = "turn.relay.example.org"
+        transaction = bytes(range(12))
+        request = bytes.fromhex("000100002112a442") + transaction
+        success = bytes.fromhex("0101000c2112a442") + transaction + bytes.fromhex("00200008000198215e12a443")
+        with mock.patch.object(setup.os, "urandom", return_value=transaction), \
+             mock.patch.object(setup.socket, "create_connection") as connect, \
+             mock.patch.object(setup.ssl, "create_default_context") as context:
+            tls = context.return_value.wrap_socket.return_value.__enter__.return_value
+            tls.makefile.return_value = io.BytesIO(success)
+            setup.verify_turn_tls(host, "ca.pem")
+            connect.assert_called_once_with((host, 443), timeout=10)
+            tls.sendall.assert_called_once_with(request)
+
+            for response in (b"HTTP/1.1 400 Bad Request\r\n", success[:-1]):
+                with self.subTest(response=response):
+                    tls.makefile.return_value = io.BytesIO(response)
+                    with self.assertRaisesRegex(RuntimeError, "STUN Binding"):
+                        setup.verify_turn_tls(host, "ca.pem")
+
     def test_owner_accepts_hex_and_rejects_unknown_keys(self):
         key = "ab" * 32
         self.assertEqual(setup.owner_keys(key), key)
@@ -161,11 +219,43 @@ class ValidationTest(unittest.TestCase):
         for template in (dedicated, shared):
             self.assertIn("include /etc/nginx/conf.d/public_routes.conf;", template)
             self.assertNotIn("location = /v1/credentials", template)
-        for path in ("/events", "/upload", "/mirror", "/v1/pairings/claim", "/v1/credentials", "/v1/peers"):
+        for path in ("/events", "/v1/pairings/claim", "/v1/credentials", "/v1/peers"):
             self.assertIn(f"location = {path}", routes)
+        storage = (ROOT / "gateway" / "wildbloom_routes.conf.template").read_text()
+        for path in ("/upload", "/mirror", "/healthz"):
+            self.assertIn(f"location = {path}", storage)
+        self.assertIn("include /etc/nginx/conf.d/wildbloom_routes.conf;", routes)
         self.assertIn('return 404;', routes)
         self.assertNotIn("/v1/public/credentials", routes)
         self.assertNotIn("/v1/owner/stats", routes)
+
+    def test_managed_routes_use_the_socket_address_and_keep_owner_control_private(self):
+        front = (ROOT / "gateway" / "http.rooms.conf.template").read_text()
+        routes = (ROOT / "gateway" / "public_rooms.conf.template").read_text()
+        proxy = (ROOT / "gateway" / "room_proxy_params").read_text()
+        self.assertIn("listen 127.0.0.1:9443 ssl proxy_protocol;", front)
+        self.assertNotIn(":8443", front)
+        self.assertIn("proxy_set_header X-Forwarded-For $proxy_protocol_addr;", proxy)
+        self.assertNotIn("$http_x_forwarded_for", proxy)
+        self.assertIn("include /etc/nginx/conf.d/wildbloom_routes.conf;", routes)
+        self.assertNotIn("location /node/v1", routes)
+        self.assertNotIn("/v1/pairings", routes)
+
+    def test_a_rejected_bundle_keeps_the_current_node_configuration(self):
+        with tempfile.TemporaryDirectory() as directory:
+            argv = ["setup.py", "setup", "--room-bundle", directory,
+                    "--room-bundle-sha256", "ab" * 32, "--public-host", "node.example.org",
+                    "--public-ip", "8.8.8.8", "--owner-key", "ab" * 32,
+                    "--acme-email", "operator@example.org", "--skip-dns-check", "--non-interactive"]
+            with mock.patch.object(sys, "argv", argv), mock.patch.object(setup, "preflight"), \
+                 mock.patch.object(setup, "read_env", return_value={}), \
+                 mock.patch.object(setup, "build_room_image", side_effect=subprocess.CalledProcessError(1, "docker")), \
+                 mock.patch.object(setup, "write_env") as write_env, mock.patch.object(setup, "run") as run, \
+                 mock.patch.object(sys, "stderr", new_callable=io.StringIO):
+                with self.assertRaises(SystemExit):
+                    setup.main()
+                write_env.assert_not_called()
+                run.assert_not_called()
 
     def test_shared_caddy_keeps_turn_tls_on_public_443(self):
         site = (ROOT / "caddy" / "forgesworn-node.Caddyfile.template").read_text()

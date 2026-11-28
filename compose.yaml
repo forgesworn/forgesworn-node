@@ -12,7 +12,7 @@ x-logging: &logging
 
 services:
   spry:
-    image: ${SPRY_IMAGE:-ghcr.io/forgesworn/spry-standalone@sha256:5e51b88000946555d659953803228f996b90c41de50648f2114383a99eff7eab}
+    image: ${SPRY_IMAGE:-ghcr.io/forgesworn/spry-standalone@sha256:ee85fe0a70eb28a1cbb2b5d06f1aa93357ea2baa0690d664bb0a02850c4c68c1}
     network_mode: host
     logging: *logging
     restart: unless-stopped
@@ -50,7 +50,15 @@ services:
       - turn_fullchain
       - turn_privkey
     healthcheck:
-      test: ["CMD", "curl", "-fsS", "--max-time", "5", "http://127.0.0.1:3744/v1/status"]
+      test:
+        - CMD
+        - bash
+        - -ec
+        - |
+          exec 3<>/dev/tcp/127.0.0.1/3744
+          printf 'GET /v1/status HTTP/1.0\r\nHost: localhost\r\n\r\n' >&3
+          read -r protocol status reason <&3
+          test "$$status" = 200
       interval: 15s
       timeout: 6s
       retries: 10
@@ -124,15 +132,18 @@ services:
       - no-new-privileges:true
     environment:
       PUBLIC_HOST: ${PUBLIC_HOST}
+      PUBLIC_IP: ${PUBLIC_IP}
       ADMIN_HOST: ${ADMIN_HOST}
       ADMIN_BIND: ${ADMIN_BIND:-127.0.0.1}
+      SPRY_TLS_PORT: ${SPRY_TLS_PORT:-5349}
       WILDBLOOM_UPSTREAM: ${WILDBLOOM_BIND:-127.0.0.1:3742}
-      NGINX_ENVSUBST_FILTER: "^(PUBLIC_HOST|ADMIN_HOST|ADMIN_BIND|WILDBLOOM_UPSTREAM)$"
+      NGINX_ENVSUBST_FILTER: "^(PUBLIC_HOST|PUBLIC_IP|ADMIN_HOST|ADMIN_BIND|SPRY_TLS_PORT|WILDBLOOM_UPSTREAM)$"
     volumes:
       - ./gateway/${NGINX_CONFIG:-nginx.conf}:/etc/nginx/nginx.conf:ro
       - ./gateway/stream.conf.template:/etc/nginx/templates/stream.conf.template:ro
       - ./gateway/${HTTP_TEMPLATE:-http.conf.template}:/etc/nginx/templates/http.conf.template:ro
       - ./gateway/public_routes.conf.template:/etc/nginx/templates/public_routes.conf.template:ro
+      - ./gateway/wildbloom_routes.conf.template:/etc/nginx/templates/wildbloom_routes.conf.template:ro
       - ./gateway/proxy_params:/etc/nginx/proxy_params:ro
       - certbot-webroot:/var/www/certbot:ro
       - ./state/tls/fullchain.pem:/etc/nginx/tls/fullchain.pem:ro

@@ -1,0 +1,27 @@
+map $ssl_preread_server_name $forgesworn_upstream {
+    turn.${PUBLIC_HOST} room_turn;
+    ${PUBLIC_HOST} room_https;
+    default closed;
+}
+
+upstream room_turn { server 127.0.0.1:9444; }
+upstream room_https { server 127.0.0.1:9443; }
+upstream closed { server 127.0.0.1:1; }
+
+server {
+    listen 443;
+    ssl_preread on;
+    proxy_protocol on;
+    proxy_pass $forgesworn_upstream;
+    proxy_connect_timeout 3s;
+    proxy_timeout 3600s;
+}
+
+# The room API needs the original peer address for per-source rate limits.
+# Spry's TURN listener takes raw TLS. Strip the PROXY header on this leg.
+server {
+    listen 127.0.0.1:9444 proxy_protocol;
+    proxy_pass ${PUBLIC_IP}:${SPRY_TLS_PORT};
+    proxy_connect_timeout 3s;
+    proxy_timeout 300s;
+}
