@@ -35,6 +35,8 @@ def main():
     parser.add_argument("--m4", help="SSH host alias for the emulator Mac")
     parser.add_argument("--android-port", type=int, default=5592)
     parser.add_argument("--kithmoot", required=True, type=Path, help="KithMoot checkout containing tag v0.1.194")
+    parser.add_argument("--kithmoot-revision", default="v0.1.194",
+                        help="Client tag or commit to build (default: v0.1.194)")
     parser.add_argument("--relay", required=True, type=Path, help="e589d449 Link relay ELF for Linux ARM64")
     parser.add_argument("--adapter-package", required=True, type=Path)
     parser.add_argument("--apk", type=Path)
@@ -47,6 +49,10 @@ def main():
         apk = verified(args.apk, APK)
     adapter = verified(args.adapter_package, ADAPTER)
     kith = args.kithmoot.resolve()
+    revision = subprocess.check_output(
+        ["git", "-C", str(kith), "rev-parse", "--verify", "--end-of-options", args.kithmoot_revision + "^{commit}"],
+        text=True).strip()
+    print(f"Building KithMoot client {revision}", flush=True)
     relay = args.relay.resolve(strict=True)
     token = "fsn-mixed-" + uuid.uuid4().hex[:12]
     remote = "/tmp/" + token
@@ -97,7 +103,7 @@ def main():
             checkout = lab / "kithmoot"
             checkout.mkdir()
             with tempfile.TemporaryFile() as archive:
-                run("git", "-C", str(kith), "archive", "v0.1.194", stdout=archive)
+                run("git", "-C", str(kith), "archive", revision, stdout=archive)
                 archive.seek(0)
                 run("tar", "-x", "-C", str(checkout), stdin=archive)
             env["KITHMOOT_CHECKOUT"] = str(checkout)
