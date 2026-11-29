@@ -105,6 +105,39 @@ Monitor home uplink and downlink, Spry allocations and refusals, and Link
 stream occupancy during active calls. Per-room device counts alone give
 no picture of current media demand.
 
+### Choose the Link connection budget
+
+Keep the adapter's 128-connection default for a home node intended to handle
+two simultaneous five-device calls. Set `SPRY_RELAY_PORTS=49160:49287` in
+`.env` before initialising that node. The two-room probe passed three times
+with those settings and the standard gateway. Each run held 40 original and
+40 replacement Spry allocations, plus Wok and HTTPS. A fresh room API
+connection and a fresh authenticated Wok connection brought the observed
+total to 102, leaving 26 Link slots. The managed 32-port default accepted the
+20 steady allocations in a single five-device room, then refused eight of
+the 20 replacements with TURN error 486.
+
+The probe used the `0.1.0-rc.1` managed bundle and pinned Link `e589d449` on
+Linux ARM64 in Docker with two CPUs. Temporary adapter builds varied the
+limits on both sides of the same authenticated WSS route. Every device had
+one authenticated Wok WebSocket and one HTTPS connection. Each peer pair
+had two TURN/TLS allocations. The probe checked bidirectional datagrams on
+the original paths while opening replacements, repeated the check on both
+sets, then released the old connections. The comparison used 512 Spry relay
+ports to leave room for both sets of allocations.
+
+| Workload | Link cap | Result during connection replacement |
+| --- | ---: | --- |
+| One five-device room | 48, 64 | 48 refused replacement allocations and fresh HTTPS and Wok. 64 passed three times at 52 established connections. |
+| Two five-device rooms | 64, 96, 128 | 64 and 96 passed steady media. Both refused replacement allocations and new connections at peak. 128 passed with 102 established connections. |
+| One eight-device room | 128, 160 | With the standard gateway, 128 failed and 160 was inconsistent. Nginx logged exhaustion of its 256 connections per worker. With 512 connections per worker, 160 passed at 130 established Link connections. |
+| One ten-device room | 192, 256 | With 512 connections per Nginx worker, 192 refused replacements and fresh HTTPS and Wok. 256 passed at 202 established Link connections. |
+
+Nginx counts both sides of each proxy hop against its per-worker limit. Plan
+Link slots, Spry allocation ports and Nginx capacity together for a larger
+profile. The eight- and ten-device passes used short synthetic datagrams.
+Sustained media quality and recovery on a carrier network need field testing.
+
 ## First-party path to larger rooms
 
 - **Small private rooms.** Use KithMoot with ForgeSworn Node as the primary

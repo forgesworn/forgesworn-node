@@ -42,10 +42,14 @@ session starts without recording individual guest requests or connections.
 2. **Prepare the home node.** On a fresh managed install, assign the edge
    address to home loopback with a `/32` so both of the room's Spry allocations
    can exchange packets locally. Keep the alias in the home machine's network
-   configuration for reboots. Issue a room certificate for both names using
-   your DNS-01 client. The certificate and private key stay in the home node's
-   `state/tls` directory. For example, with `EDGE_IP`, `ROOM_HOST`, `OWNER_NPUB`,
-   `BUNDLE`, `MANIFEST_SHA256`, `CERT_CHAIN` and `CERT_KEY` set locally:
+   configuration for reboots. For two concurrent five-device calls, set
+   `SPRY_RELAY_PORTS=49160:49287` in `.env` before setup. This leaves room for
+   replacement allocations during reconnection. [Room and call capacity](room-capacity.md#choose-the-link-connection-budget)
+
+   Issue a room certificate for both names using your DNS-01 client. The
+   certificate and private key stay in the home node's `state/tls` directory.
+   The commands below use `EDGE_IP`, `ROOM_HOST`, `OWNER_NPUB`,
+   `BUNDLE`, `MANIFEST_SHA256`, `CERT_CHAIN` and `CERT_KEY` from your shell.
 
    ```sh
    sudo ip -4 addr add "$EDGE_IP/32" dev lo
