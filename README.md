@@ -133,7 +133,7 @@ email and does not run Certbot.
 Install `caddy/forgesworn-node-certs.service` and `.timer`, adjust the unit's
 `/opt/forgesworn-node` path if needed, then enable the timer. The service runs
 `caddy/sync-certs.sh` as root to copy both certificate pairs out of Caddy's
-private store and restarts Spry and the gateway only when a certificate changes.
+private store and restarts Spry and the gateway after copying changed files.
 Run `./bin/forgesworn-node sync-certs` once after Caddy has issued both
 certificates, then `./bin/forgesworn-node verify`. `setup --shared-proxy` also
 runs this certificate step. Certificate replacement closes active TURN
@@ -216,11 +216,13 @@ with the stack.
 ./bin/forgesworn-node down
 ```
 
-Run `renew` from a host timer in the dedicated profile. It restarts Spry and the
-gateway after every renewal attempt. The shared profile instead uses its Caddy
-certificate timer and restarts only when certificate bytes change. Every restart
-closes active allocations. A hot certificate reload and seamless call migration
-are not implemented.
+Run `renew` from a host timer in the dedicated profile. The shared profile uses
+its Caddy certificate timer. Both leave active TURN allocations running when
+the installed certificate and key bytes match. A changed pair is installed and
+Spry and the gateway restart to load it, closing active allocations. If the
+restart command fails, rerun `renew` or `sync-certs` for the applicable profile
+to retry the pending restart. A hot certificate reload and seamless call
+migration are not implemented.
 
 The default Spry image is pinned to the 0.5.0 prerelease. To adopt this default on an
 existing installation, copy `SPRY_IMAGE` from `.env.example` into `.env` and run
@@ -269,10 +271,27 @@ This is metadata minimisation, not a claim of no metadata or no applicable law.
 
 Backup stops the writers, archives `state/` and the selected profile's data
 volumes, then encrypts and authenticates the result with an operator passphrase.
-Restore checks the passphrase and archive profile before replacing current state.
-Keep the passphrase separately so you can recover the archive. Restore prompts
-before replacing anything (`FORGESWORN_RESTORE_YES=1` skips that prompt for
-automation). Configure your own off-host copies and test recovery.
+Keep the encrypted archive, its `.meta` file and a separately stored passphrase
+for off-host recovery. Restore uses the profile selected by the installation's
+`.env`. It authenticates and stages the archive before it prompts to stop the
+node (`FORGESWORN_RESTORE_YES=1` confirms unattended restores).
+
+Allow spare space in Docker for the extracted candidate and in `backup/` for
+the decrypted archive or an uncompressed copy of the original data, whichever
+is larger. With writers stopped, restore saves and checks the original host and
+volume data. It keeps that copy until Compose reports the replacement healthy.
+A failed restore rolls back and restarts the previously running services.
+
+After a power cut or a failed rollback, keep the installation, its Docker
+volumes and `backup/.restore/` together. Run the following command with the
+same Compose project and profile before starting the node or taking another
+backup. Recovery can be retried after freeing space or restoring Docker access.
+
+```sh
+./bin/forgesworn-node restore --recover
+```
+
+Test recovery with your room and storage clients after restoring.
 
 ## NixOS
 

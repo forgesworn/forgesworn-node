@@ -1,5 +1,6 @@
 import importlib.util
 import io
+import os
 from pathlib import Path
 import re
 import tempfile
@@ -36,34 +37,154 @@ class BundleTest(unittest.TestCase):
         self.assertEqual(args.strip(), "compose --env-file .env "
                          "-f compose.yaml -f compose.rooms.yaml -f compose.link-home.yaml ps")
 
-    def test_certify_installs_the_active_lineage_before_restarting(self):
+    def test_unfinished_restore_blocks_commands_that_can_change_the_node(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             (root / "bin").mkdir()
             command = root / "bin" / "forgesworn-node"
             command.write_bytes((ROOT / "bin" / "forgesworn-node").read_bytes())
-            (root / ".env").write_text(
-                "PUBLIC_HOST=node.example.org\nADMIN_HOST=admin.example.org\n"
-                "ACME_EMAIL=owner@example.org\n"
-            )
-            (root / "state" / "tls").mkdir(parents=True)
-            for name in ("spry-turn-secret", "tls/fullchain.pem", "tls/privkey.pem",
-                         "tls/turn-fullchain.pem", "tls/turn-privkey.pem"):
-                (root / "state" / name).write_text("bootstrap fixture\n")
+            (root / "bin" / "setup.py").write_text('import sys\nprint(sys.argv[1])\n')
+            (root / "bin" / "backup.sh").write_text('backup_restore() { printf "%s\\n" "$1"; }\n')
+            (root / ".env").touch()
+            (root / "backup" / ".restore").mkdir(parents=True)
             docker = root / "docker"
-            docker.write_text('#!/bin/sh\nprintf \"%s\\n\" \"$*\"\n')
+            docker.write_text('#!/bin/sh\nprintf "%s\\n" "$*"\n')
             docker.chmod(0o700)
-            acquire, install, restart = subprocess.check_output(
-                ["sh", str(command), "certify"], env={"PATH": f"{root}:/usr/bin:/bin"}, text=True
-            ).splitlines()
+            env = {**os.environ, "PATH": f"{root}:{os.environ['PATH']}"}
+            for subcommand in ("setup", "init", "up", "down", "admin", "pair", "restart",
+                               "backup", "renew", "certify", "sync-certs", "restore"):
+                with self.subTest(subcommand=subcommand):
+                    result = subprocess.run(["sh", str(command), subcommand], env=env,
+                                            text=True, capture_output=True)
+                    self.assertNotEqual(result.returncode, 0)
+                    self.assertIn("restore --recover", result.stderr)
+                    self.assertEqual(result.stdout, "")
+            for args, expected in ((["status"], "compose --env-file .env ps"),
+                                   (["verify"], "verify"), (["restore", "--recover"], "--recover")):
+                result = subprocess.check_output(["sh", str(command), *args], env=env, text=True)
+                self.assertEqual(result.strip(), expected)
 
+
+class CertificateTest(unittest.TestCase):
+    files = ("fullchain.pem", "privkey.pem", "turn-fullchain.pem", "turn-privkey.pem")
+
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.root = Path(directory.name)
+        for name in ("bin/forgesworn-node", "certbot/deploy-hook.sh", "certbot/reload.sh",
+                     "caddy/sync-certs.sh"):
+            destination = self.root / name
+            destination.parent.mkdir(exist_ok=True)
+            destination.write_bytes((ROOT / name).read_bytes())
+        (self.root / ".env").write_text(
+            "PUBLIC_HOST=node.example.org\nADMIN_HOST=admin.example.org\n"
+            "ACME_EMAIL=owner@example.org\n"
+        )
+        self.tls = self.root / "state" / "tls"
+        self.tls.mkdir(parents=True)
+        (self.root / "state" / "spry-turn-secret").write_text("dummy secret\n")
+        for name in self.files:
+            (self.tls / name).write_text(f"bootstrap {name}\n")
+        self.lineage = self.root / "lineage"
+        self.lineage.mkdir()
+        for name in self.files[:2]:
+            (self.lineage / name).write_text(f"issued {name}\n")
+        docker = self.root / "docker"
+        docker.write_text('''#!/bin/sh
+set -eu
+printf '%s\\n' "$*"
+case "$*" in
+    *' --entrypoint '*) RENEWED_LINEAGE="$PWD/lineage" sh certbot/deploy-hook.sh "$PWD/state/tls" ;;
+    *' restart spry gateway') test ! -f "$(dirname "$0")/fail-restart" ;;
+esac
+''')
+        docker.chmod(0o700)
+
+    def run_certificate_command(self, command):
+        return subprocess.run(
+            ["sh", str(self.root / "bin" / "forgesworn-node"), command],
+            env={**os.environ, "PATH": f"{self.root}:{os.environ['PATH']}"},
+            text=True, capture_output=True,
+        )
+
+    def test_certify_installs_the_active_lineage_before_restarting(self):
+        result = self.run_certificate_command("certify")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        acquire, install, restart = result.stdout.splitlines()
         self.assertIn("certbot certonly", acquire)
         self.assertIn("--cert-name node.example.org --keep-until-expiring", acquire)
         self.assertEqual(install, "compose --env-file .env run --rm --entrypoint "
                          "/etc/letsencrypt/renewal-hooks/deploy/forgesworn-node.sh "
                          "-e RENEWED_LINEAGE=/etc/letsencrypt/live/node.example.org certbot")
         self.assertEqual(restart, "compose --env-file .env restart spry gateway")
+        for name in self.files:
+            self.assertEqual((self.tls / name).read_bytes(),
+                             (self.lineage / name.removeprefix("turn-")).read_bytes())
 
+    def test_no_change_keeps_the_certificate_files_and_services_in_place(self):
+        result = self.run_certificate_command("certify")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        installed = {path.name: path.stat() for path in self.tls.iterdir()}
+        for command in ("renew", "certify"):
+            with self.subTest(command=command):
+                result = self.run_certificate_command(command)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertNotIn("restart", result.stdout)
+                self.assertEqual({path.name: (path.stat().st_ino, path.stat().st_mtime_ns)
+                                  for path in self.tls.iterdir()},
+                                 {name: (stat.st_ino, stat.st_mtime_ns)
+                                  for name, stat in installed.items()})
+
+    def test_renew_retries_a_failed_restart_after_updating_the_files(self):
+        failure = self.root / "fail-restart"
+        failure.touch()
+        result = self.run_certificate_command("renew")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("restart spry gateway", result.stdout)
+        for name in self.files:
+            self.assertEqual((self.tls / name).read_bytes(),
+                             (self.lineage / name.removeprefix("turn-")).read_bytes())
+
+        failure.unlink()
+        result = self.run_certificate_command("renew")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("restart spry gateway", result.stdout)
+        result = self.run_certificate_command("renew")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertNotIn("restart", result.stdout)
+
+    def test_shared_caddy_retries_a_failed_restart_and_leaves_matching_files_in_place(self):
+        store = self.root / "caddy-store"
+        store.mkdir()
+        for host in ("node.example.org", "turn.node.example.org"):
+            for suffix in ("crt", "key"):
+                (store / f"{host}.{suffix}").write_text(f"issued {host}.{suffix}\n")
+        stat = self.root / "stat"
+        stat.write_text('#!/bin/sh\ncase "$2" in %u) id -u ;; %g) id -g ;; *) exit 2 ;; esac\n')
+        stat.chmod(0o700)
+        env = {**os.environ, "PATH": f"{self.root}:{os.environ['PATH']}", "CADDY_STORE": str(store)}
+        cmd = ["bash", str(self.root / "caddy" / "sync-certs.sh")]
+        failure = self.root / "fail-restart"
+        failure.touch()
+        result = subprocess.run(cmd, env=env, text=True, capture_output=True)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("restart spry gateway", result.stdout)
+        installed = {name: (self.tls / name).stat().st_mtime_ns for name in self.files}
+        self.assertEqual((self.tls / "turn-fullchain.pem").read_bytes(),
+                         (store / "turn.node.example.org.crt").read_bytes())
+
+        failure.unlink()
+        result = subprocess.run(cmd, env=env, text=True, capture_output=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("restart spry gateway", result.stdout)
+        result = subprocess.run(cmd, env=env, text=True, capture_output=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout, "")
+        self.assertEqual({name: (self.tls / name).stat().st_mtime_ns for name in self.files}, installed)
+
+
+class GatewayTest(unittest.TestCase):
     def test_dedicated_gateway_routes_to_the_configured_turn_listener(self):
         stream = (ROOT / "gateway" / "stream.conf.template").read_text()
         compose = (ROOT / "compose.yaml").read_text()
@@ -330,7 +451,7 @@ class ValidationTest(unittest.TestCase):
         self.assertIn("proxy ${PUBLIC_IP}:${SPRY_TLS_PORT}", route)
         self.assertIn('name "$PUBLIC_HOST.crt"', sync)
         self.assertIn('name "turn.$PUBLIC_HOST.crt"', sync)
-        self.assertIn("restart spry gateway", sync)
+        self.assertIn("restart_for_certificates", sync)
 
     def test_loopback_owner_ui_can_load_its_module_script(self):
         for path in (".env.example", "compose.yaml", "nix/forgesworn-node.nix"):
