@@ -1,4 +1,5 @@
 import { pathToFileURL, fileURLToPath } from 'node:url';
+import { openAndroidRepair } from './android-repair.mjs';
 import { installRecoveryEvents, recoveryClocks, RecoveryTiming } from './recovery-timing.mjs';
 import { desktopPeerStates } from '../desktop-peer-states.mjs';
 import assert from 'node:assert/strict';
@@ -26,6 +27,7 @@ const contexts = [];
 const pages = [];
 let browser;
 let app;
+let nativeRepair;
 const credentialRequests = [];
 const accessResponses = [];
 const run = promisify(execFile);
@@ -576,7 +578,12 @@ async function recoverDesktop(stage, targetExpiry = 0, hardExpiry = false) {
         if (!passed) process.exitCode = 2;
     }
     await checkRecoveryClients(stage, restartAt);
+    await reportNativeRepair(stage, cutAt, restartAt);
     if (!recovered) process.exitCode = 2;
+}
+
+async function reportNativeRepair(stage, faultAt, restoredAt) {
+    if (nativeRepair) log(stage + '/android-repair', await nativeRepair.report(faultAt, restoredAt));
 }
 
 async function checkRecoveryClients(stage, restoredAt) {
@@ -621,6 +628,7 @@ async function rotateCertificate() {
         observationMs: Date.now() - change.servingAt, newAllocations: allocations });
     await reportRecovery(stage, timing, clocks, change.requestedAt, change.servingAt);
     await checkRecoveryClients(stage, change.servingAt);
+    await reportNativeRepair(stage, change.requestedAt, change.servingAt);
     if (!recovered || !allocations) process.exitCode = 2;
 }
 
@@ -674,6 +682,11 @@ async function runMixed() {
         await joinCall(pages.at(-1));
         if (!(await measure('healthy-five', wanted, -1, 120, true))) {
             throw new Error('Healthy five-client baseline unavailable');
+        }
+        try {
+            nativeRepair = await openAndroidRepair(process.env);
+        } catch {
+            log('android-repair-unavailable');
         }
         await chat(pages[1], 'Desktop before interruption');
         const originals = new Map();
@@ -741,6 +754,7 @@ async function runMixed() {
 }
 
 async function closeClients() {
+    nativeRepair?.close();
     // Electron may defer normal quit while a call or a tray window is open.
     // Bound shutdown so the outer fixture can always tear down the emulator
     // and Docker project, even when a renderer stops answering Playwright.
