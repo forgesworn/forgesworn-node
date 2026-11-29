@@ -151,6 +151,8 @@ async function newPage(index, desktop = index === 1 && desktopMode) {
         await page.waitForURL(desktopHome);
         await page.reload({ waitUntil: 'domcontentloaded' });
     }
+    let accessSuccesses = 0;
+    let lastAccessReport = 0;
     page.on('response', async response => {
         try {
             const url = new URL(response.url());
@@ -158,7 +160,16 @@ async function newPage(index, desktop = index === 1 && desktopMode) {
                 url.pathname.endsWith('.js') && !/javascript/i.test(response.headers()['content-type'] ?? '')) {
                 log('fixture-asset-response', { index, status: response.status(), name: url.pathname.split('/').at(-1) });
             }
-            if (url.hostname !== roomHost || new URL(response.url()).pathname !== '/v1/credentials') return;
+            if (url.hostname !== roomHost) return;
+            if (url.pathname === '/node/v1/access') {
+                if (response.ok()) accessSuccesses++;
+                if (!response.ok() || Date.now() - lastAccessReport >= 15000) {
+                    log('access-response', { index, status: response.status(), successes: accessSuccesses });
+                    lastAccessReport = Date.now();
+                }
+                return;
+            }
+            if (url.pathname !== '/v1/credentials') return;
             const value = response.ok() ? await response.json() : {};
             const elapsed = Math.round((Date.now() - start) / 1000);
             credentialRequests.push({ index, status: response.status(), expiresAt: value.expiresAt, elapsed });
@@ -168,6 +179,9 @@ async function newPage(index, desktop = index === 1 && desktopMode) {
     });
     page.on('requestfailed', request => {
         const url = new URL(request.url());
+        if (url.hostname === roomHost && url.pathname === '/node/v1/access') {
+            log('access-request-failed', { index, successes: accessSuccesses });
+        }
         if (url.hostname === roomHost && url.pathname === '/v1/credentials') {
             log('credential-request-failed', { index });
         }
