@@ -274,15 +274,23 @@ async function snapshot(active) {
             if (!rows || call.connectionState !== 'connected') continue;
             const state = { local: origin(call.localDescription), peer: origin(call.remoteDescription),
                 incomingAudio: 0, lostAudio: 0, jitter: 0, energy: 0, outgoingAudio: 0, sentVideo: 0, route: false, inboundVideo: {},
-                sentByMid: {}, shareMids: [] };
+                sentByMid: {}, shareMids: [], relayCandidate: null, relayExpiresAt: null };
             for (const entry of rows.values()) {
                 if (entry.type === 'transport' && entry.selectedCandidatePairId) {
                     const pair = rows.get(entry.selectedCandidatePairId);
                     const local = rows.get(pair?.localCandidateId);
                     const remote = rows.get(pair?.remoteCandidateId);
                     const tls = local?.relayProtocol === 'tls';
-                    state.route ||= tls && local?.candidateType === 'relay' && remote?.candidateType === 'relay'
-                        && local?.url?.startsWith('turns:turn.room.call.test:443');
+                    if (tls && local?.candidateType === 'relay' && remote?.candidateType === 'relay'
+                        && local?.url?.startsWith('turns:turn.room.call.test:443')) {
+                        state.route = true;
+                        state.relayCandidate = local.id;
+                        const turnUrl = url => url.replace(/\?transport=tcp$/, '');
+                        const server = call.getConfiguration().iceServers?.find(({ urls }) =>
+                            [urls].flat().some(url => turnUrl(url) === turnUrl(local.url)));
+                        const expiry = /^(\d{1,12}):[a-f0-9]{24}$/.exec(server?.username ?? '')?.[1];
+                        if (expiry) state.relayExpiresAt = Number(expiry);
+                    }
                 }
                 if (entry.type === 'inbound-rtp' && entry.kind === 'video') {
                     const mid = entry.mid ?? entry.trackIdentifier;
@@ -571,9 +579,19 @@ async function runMixed() {
 }
 
 async function closeClients() {
-    await Promise.allSettled(contexts.map(context => context.close()));
-    await app?.close().catch(() => {});
-    await browser?.close().catch(() => {});
+    // Electron may defer normal quit while a call or a tray window is open.
+    // Bound shutdown so the outer fixture can always tear down the emulator
+    // and Docker project, even when a renderer stops answering Playwright.
+    const child = app?.process();
+    const closing = [];
+    if (app) closing.push(app.close());
+    if (browser) closing.push(browser.close());
+    await Promise.race([Promise.allSettled(closing), delay(5000)]);
+    if (child && child.exitCode === null && child.signalCode === null) {
+        child.kill('SIGTERM');
+        await Promise.race([new Promise(resolve => child.once('exit', resolve)), delay(2000)]);
+        if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL');
+    }
 }
 
 export { credentialRequests, pairKeeper, connectBrowser, closeClients, newPage, createRoom, join, joinCall, chat, snapshot, score, counts, pages };
@@ -587,4 +605,5 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     } finally {
         await closeClients();
     }
+    process.exit(process.exitCode ?? 0);
 }
