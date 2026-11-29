@@ -1,0 +1,7 @@
+# Opt-in overlay for managed room nodes with a separate Link edge.
+services:
+  gateway:
+    volumes:
+      - ./gateway/http.link-home.conf.template:/etc/nginx/templates/http.conf.template:ro
+      - ./gateway/stream.link-home.conf.template:/etc/nginx/templates/stream.conf.template:ro
+      - ./gateway/link_rooms.conf.template:/etc/nginx/templates/public_routes.conf.template:ro

@@ -89,7 +89,7 @@ failures and network changes. [Node calls and network changes](https://github.co
 | ForgeSworn Node Compose | The default profile provides signed Spry pairing and TURN, standalone `wokd`, and Wildbloom. The opt-in managed profile builds from a verified private KithMoot bundle and adds the room supervisor with managed Wok and Spry. The public pilot serves the default profile. [Managed installation](../README.md#managed-kithmoot-rooms) | Qualify the managed package on an externally reachable host with actual clients. |
 | KithMoot managed rooms | A private Linux candidate provides signed room invites, per-device grants, `wok-roomd` and managed Spry. Local browser and native guest tests cover admission and two-way video. Files are off in this profile. [Installer](https://github.com/forgesworn/kithmoot/blob/main/docs/kithmoot-node-install.md) · [Guest and call evidence](https://github.com/forgesworn/kithmoot/blob/main/docs/kithmoot-node-ui-review.md#browser-and-android-media) | Qualify overlapping rooms on independently operated nodes and a group call with a browser guest. |
 | Archipelago | The hosted room candidate has an Archy package. Spry also has a paired-node media profile on an existing mesh such as FIPS. [Room delivery record](https://github.com/forgesworn/kithmoot/blob/main/docs/kithmoot-node-delivery-20261103.md) · [Spry on Archy](https://github.com/forgesworn/archipelago-apps/tree/main/apps/spry) | Run the same guest-room recipe against the Archy package's guest-reachable endpoints. |
-| ForgeSworn Link | Paired native nodes can try direct QUIC or use an approved WSS relay. Bothy uses Link, and KithMoot has a scoped browser text route to Bothy. [Link](https://github.com/forgesworn/forgesworn-link) · [KithMoot browser carrier](https://github.com/forgesworn/kithmoot/blob/main/docs/browser-link.md) | Add room-scoped Link routes from participating nodes to the chosen host. Keep the guest-facing room endpoint and Spry media path available. |
+| ForgeSworn Link | Paired native nodes can try direct QUIC or use an approved WSS relay. Bothy uses Link, and KithMoot has a scoped browser text route to Bothy. The standalone node has an opt-in home-to-edge route for rooms and guests. [Home node setup](link-home.md) · [KithMoot browser carrier](https://github.com/forgesworn/kithmoot/blob/main/docs/browser-link.md) | Qualify the home-to-edge route on the friends' networks. Add native routes from participating nodes to the chosen room host. |
 | Wildbloom | Bundled owner-operated Blossom storage in both Compose profiles. Wildbloom clients encrypt files locally and store the ciphertext on their chosen node. [Client encryption](https://github.com/forgesworn/wildbloom/blob/main/docs/ENCRYPTION.md) | Integrate and qualify room-scoped files. |
 | Vennel | The privacy profile for private routing, visible delivery paths and stronger messaging modes. Its signed room grant is used by KithMoot's standalone Wok text route. [Private room routing](https://github.com/forgesworn/kithmoot/blob/main/docs/browser-room-activation.md) | Complete the protected Invitation Preview, then decide which profile to support on the node. |
 
@@ -245,26 +245,24 @@ state stays with its chosen host in the first trial.
 
 ### Home nodes and restrictive networks
 
-Use local containers for development and LAN checks. For friends on home
-networks behind CGNAT, the target is an outbound connection from each node.
-Link can try direct QUIC and use an approved reachable WSS relay if UDP is
-unavailable. Both sides can initiate the relay connection outbound. The relay
-carries encrypted Link traffic and can see connecting IPs and timing.
-The Wok and room-admission bridge over Link is the missing integration.
+For a standalone home node behind CGNAT, select the opt-in Link profile and
+pair the home node with an approved, reachable edge. Both adapters connect
+outbound to the operator's chosen WSS relay. Guests use the normal HTTPS and
+WebSocket room endpoints and Spry TURN/TLS through the edge on TCP 443. The
+home node terminates TLS, serves admission and Wok, and runs Spry. Each home
+operator can choose their own pair and keep their own room state.
+[Home node setup](link-home.md)
 [Link relay and transport](https://github.com/forgesworn/forgesworn-link/blob/main/docs/paired-quickstart.md#what-the-relay-sees)
 
-For today's guest trial, keep the room and Spry on a reachable Linux host.
-If a client's VPN blocks UDP, Spry's TURN TLS path on TCP 443 can keep media
-working where the VPN permits that traffic. The Link fallback carries native
-room traffic. Spry carries browser and native call media.
+The direct profile uses a reachable Linux host for the room and Spry. If a
+client's VPN blocks UDP, Spry's TURN TLS path on TCP 443 can keep media
+working where the VPN permits that traffic. Spry carries browser and native
+call media.
 [KithMoot network recovery](https://github.com/forgesworn/kithmoot/blob/main/docs/kithmoot-node-network-recovery.md)
 
-To host the room at home and still admit browser guests, the target is a
-guest-facing HTTPS/WSS entry point on a chosen reachable node. It forwards the
-room admission and Wok routes over Link to the home node. A reachable Spry
-serves the call. The signed invitation must bind the home room authority and
-the approved public endpoints. The home node and the users' devices retain
-their existing room roles. Clients report when all approved paths are blocked.
+The home-to-edge profile forwards the existing signed node hostname so
+invitations keep binding the room authority and its endpoints. Native routes
+from one friend's node to another remain part of the planned integration.
 
 ## Use Wildbloom for files
 
@@ -354,13 +352,128 @@ chat, signed TURN allocations including TLS on 443, guest revocation, a
 Wildbloom ciphertext round trip and backup restoration. Run the following
 checks with the actual devices and networks to qualify the shared rooms.
 
+### Restrictive network tests
+
+On 28 November 2026, a disposable copy of the managed Compose node at
+`b0052c2` issued signed TURN credentials to two Chromium 156 peers on separate
+Docker LANs. Each LAN had an outbound-only source NAT router. Firewall counters
+confirmed the allowed paths and blocked packets. The peers exchanged signalling
+through the test harness and used the node's advertised TURN URLs for media.
+
+| Client egress | Observed result |
+| --- | --- |
+| UDP 3478, STUN only | Both peers gathered NAT-mapped candidates. The call stayed disconnected. |
+| UDP 3478, TURN | Both peers selected UDP relay candidates and exchanged media. |
+| TCP 3478, UDP blocked | Both peers selected TCP relay candidates and exchanged media. |
+| TCP 443 only | Both peers selected TURN over TLS through the node gateway and exchanged media. |
+| UDP 3478 on one LAN, TCP 443 on the other | The peers selected their respective UDP and TLS relay paths and exchanged media. |
+| Relay ports blocked on both LANs | Both peers stayed disconnected with no direct fallback. |
+
+In each connected case, both browsers received synthetic audio, decoded two
+video tracks modelling camera and screen share, and exchanged data-channel
+messages. The signalling carried only relay candidates, with no client IPs in
+their related-address fields. [WebRTC statistics](https://www.w3.org/TR/webrtc-stats/)
+
+On the public Spry 0.4.2 pilot, a Mac using Proton VPN and a client on a separate
+Hetzner host exchanged authenticated TURN packets in both directions over
+TLS/443 with certificate validation. The test also passed between a TLS client
+and a UDP peer through the pilot's public relay port.
+
+### Two-host browser guest trial
+
+On 29 November 2026, a Mac keeper in Chromium 151 paired KithMoot web with a
+disposable managed Compose node running KithMoot Node `0.1.0-rc.1`. A fresh
+Chromium 156 guest on a separate Hetzner host joined over private SSH forwards.
+The guest container had no external network interface. Its test routes
+carried TCP to the app and to the node's HTTPS, Wok WSS and Spry TURN/TLS
+gateway. Both browsers selected relay candidates and TURN over TLS on 443
+using the node's signed credentials.
+
+The guest waited for approval before chat opened. After admission, both
+browsers exchanged chat, microphone audio and moving camera video. Inspection
+of the Wok frames found zero plaintext matches for the two test messages or
+raw ICE candidate lines. On KithMoot web `2d822c64`, stopping a share left the
+last frame on the remote screen for over 30 seconds. The browser's playback
+clock was still advancing after new video frames stopped arriving.
+
+With the local KithMoot playback fix (`f5ae6377`), both participants shared
+moving synthetic screens and the other browser cleared each one within nine
+seconds of stopping. Camera and audio continued. The guest lost its room
+access after removal and the node confirmed that it revoked access and
+purged stored messages when the keeper closed the room.
+
+KithMoot's wider Chromium media suite passed eight of ten cases on its first
+run with the fix. The dual-camera case passed both retries. The two-person
+camera case was intermittent with both the original and patched web builds.
+
+This trial used a fixture CA and synthetic capture. The field trial below
+uses a reachable managed-room host and the participants' actual clients,
+networks and screen capture.
+
+### CGNAT browser trial
+
+On 29 November 2026, two Chromium 156 browsers on separate Docker LANs ran
+KithMoot web with the local screen-share fix (`f5ae6377`). The room used the
+ForgeSworn Node gateway at `b0052c2` and KithMoot Node `0.1.0-rc.1`. Each LAN
+router translated its browser's source address into `100.64.0.0/10`. A
+carrier router then translated both subscribers to a single outward IPv4
+address. Linux firewall counters confirmed both translations and counted
+blocked UDP in the TCP-only runs. [RFC 6598](https://www.rfc-editor.org/rfc/rfc6598.html#section-7)
+
+| Network | Selected Spry path on both browsers | Result |
+| --- | --- | --- |
+| Clients behind CGNAT, reachable node, UDP available | TURN on UDP 3478 | Two-way Wok chat, microphone audio, moving camera video and screen sharing passed. |
+| Clients behind CGNAT, reachable node, TCP 443 only | TURN over TLS on TCP 443 | All four passed in both directions. |
+| Clients and home node behind CGNAT, TCP 443 via an outbound forward from the home node | TURN over TLS on TCP 443 | All four passed in both directions. |
+
+In the home-host run, the carrier dropped a direct inbound probe. The guest
+could reach the room only while the home node's temporary outbound SSH forward
+to the test edge was up. The edge passed encrypted TCP traffic and TLS
+terminated on the home node. Room admission, Wok and Spry all ran on that
+node. The edge could observe connections and traffic timing.
+
+All three runs required keeper approval for a fresh guest, selected
+relay-only media candidates and cleared each stopped screen share in about
+6.5–7.5 seconds while camera and audio continued. The node reported revoked
+access and purged stored messages after closure. The test used a fixture CA,
+synthetic capture and two web clients. The field checks still need a real
+carrier connection and the desktop, Android and web clients used by the group.
+
+### ForgeSworn Link home-node trial
+
+On 29 November 2026, the Link home profile was exercised with the same
+KithMoot web fix (`f5ae6377`), KithMoot Node `0.1.0-rc.1` and ForgeSworn Link
+`61299b4` in locally built adapters. The home node and both Chromium 156 clients
+were on separate LANs behind the simulated carrier. The carrier allowed only
+the needed TCP 443 destinations, counted blocked UDP and dropped a direct
+inbound probe to the home LAN. The home and edge adapters connected through the
+approved Link WSS relay with its TLS certificate pinned.
+
+The keeper admitted a fresh guest. Two-way Wok chat, microphone audio,
+moving camera video and screen sharing passed. Both peers selected relay-only
+TURN over TLS on TCP 443. The other browser cleared each stopped share
+within 7.5 seconds while audio and camera continued. Wok frame inspection found
+zero matches for the sample messages or raw ICE candidate lines. Removing the
+guest cleared its saved device access. Room closure reported revoked access and
+purged messages.
+
+External checks verified room identity, WSS and TURN/TLS, and confirmed that
+Wildbloom, the dashboard and unsigned room status were private. The edge
+closed new connections while the home adapter was stopped. The same node was
+reachable after restarting either adapter and after restoring a blocked home
+connection to the WSS relay. This used synthetic capture and two browsers.
+Field qualification needs the actual carrier networks and clients.
+[Link home recipe](link-home.md)
+
+### Four friends and a guest
+
 Four friends and a browser guest means five active devices if each person
 joins once. A full-mesh relay-only call needs at least 20 TURN allocations
 for five devices. ICE gathering, additional devices and connection replacement
 during credential renewal can require more. Size the chosen host using measured
 peak allocations and media bandwidth for the actual group and other concurrent
-calls. The published local group trial used a larger Spry allocation budget.
-[KithMoot group call endurance](https://github.com/forgesworn/kithmoot/blob/main/docs/node-call-endurance.md)
+calls. The Link home profile also shares a stream budget across Wok,
+room admission and TURN. [Room and call capacity](room-capacity.md)
 
 | Check | Pass condition |
 | --- | --- |
@@ -383,9 +496,9 @@ the fresh-room trial before migrating a conversation with existing history.
    standalone Compose option now bundles the room supervisor, Wok, Spry and
    Wildbloom. Run the same checks on the standalone and Archy packages with
    desktop, Android and web clients on separate networks.
-2. **Wire in private room files and home-node routes.** Test an encrypted file
+2. **Wire in private room files and qualify home-node routes.** Test an encrypted file
    round trip with a fresh device, then check retrieval and upload denial on
-   removal. Exercise a Link room route from separate home networks and an
+   removal. Exercise the Link room route from real home networks and an
    approved WSS relay with UDP blocked. Verify the guest path independently.
 3. **Qualify Vennel's protected profile alongside the node work.** Complete
    the mixed-client invitation, key-change and metadata gates. Measure what

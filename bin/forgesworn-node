@@ -5,12 +5,21 @@ ROOT=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 cd "$ROOT"
 COMPOSE="docker compose --env-file .env"
 ROOM_MANIFEST=""
+ROOM_LINK_HOME=""
 if [ -f .env ]; then
     ROOM_MANIFEST=$(sed -n 's/^ROOM_BUNDLE_SHA256=//p' .env)
+    ROOM_LINK_HOME=$(sed -n 's/^ROOM_LINK_HOME=//p' .env)
 fi
 if [ -n "$ROOM_MANIFEST" ]; then
     export ROOM_BUNDLE_SHA256="$ROOM_MANIFEST"
     COMPOSE="$COMPOSE -f compose.yaml -f compose.rooms.yaml"
+fi
+if [ "$ROOM_LINK_HOME" = "true" ]; then
+    if [ -z "$ROOM_MANIFEST" ]; then
+        echo 'The Link home gateway requires managed KithMoot rooms.' >&2
+        exit 1
+    fi
+    COMPOSE="$COMPOSE -f compose.link-home.yaml"
 fi
 
 need_config() {
@@ -39,6 +48,13 @@ sync_certs() {
         "$ROOT/caddy/sync-certs.sh"
     else
         sudo "$ROOT/caddy/sync-certs.sh"
+    fi
+}
+
+require_webroot_certificates() {
+    if [ "$ROOM_LINK_HOME" = "true" ]; then
+        echo 'Renew the Link home certificate with your DNS challenge client, install the certificate and restart Spry and the gateway.' >&2
+        exit 1
     fi
 }
 
@@ -144,6 +160,7 @@ case "${1:-}" in
         ;;
     certify)
         need_state
+        require_webroot_certificates
         set -a
         . ./.env
         set +a
@@ -162,6 +179,7 @@ case "${1:-}" in
         ;;
     renew)
         need_state
+        require_webroot_certificates
         set -a
         . ./.env
         set +a

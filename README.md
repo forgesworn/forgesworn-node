@@ -100,6 +100,11 @@ existing-room move flow is a separate client operation. Wildbloom is owner
 storage in this profile. Managed room attachments and Vennel protected rooms
 are separate integrations. [Private community setup recipe](docs/private-kithmoot-between-nodes.md)
 
+For a home node behind CGNAT, the opt-in Link gateway publishes the room API,
+Wok and Spry TURN/TLS on TCP 443 through a paired reachable edge. The home
+node keeps the room state and TLS keys. [Home node setup](docs/link-home.md) ·
+[Room and call capacity](docs/room-capacity.md)
+
 ## Existing Caddy host
 
 Docker hosts already serving other HTTPS sites can use `--shared-proxy`. This
