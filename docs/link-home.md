@@ -30,9 +30,12 @@ session starts without recording individual guest requests or connections.
 
 ## Set up the room route
 
-1. **Choose a reachable edge and a WSS relay.** This profile uses one edge
-   IPv4 address with TCP 443 available per home node. Set IPv4 DNS records
-   for the node name and its `turn.` name to that address. The Link WSS relay
+1. **Choose a reachable edge and a WSS relay.** The edge needs a public IPv4
+   address with TCP 443 reachable. It can use a dedicated listener or share
+   the port with an existing TLS proxy that routes by hostname.
+   [Share an existing TCP 443 listener](#share-an-existing-tcp-443-listener)
+   Set IPv4 DNS records for the node name and its `turn.` name to that address.
+   The Link WSS relay
    needs a reachable address distinct from the edge IPv4 address assigned on
    home loopback. The edge and relay can share a machine with distinct
    reachable addresses. Use a certificate-verified relay you chose. If it uses
@@ -105,6 +108,54 @@ session starts without recording individual guest requests or connections.
    and `home` and restart them between calls. The cap covers HTTPS, Wok and
    TURN/TLS across all rooms on the node. Size Spry and the gateway alongside
    the adapters for larger calls. [Room capacity](room-capacity.md#choose-the-link-connection-budget)
+
+## Share an existing TCP 443 listener
+
+Let the edge site's existing proxy accept the public connection and match the
+room and TURN hostnames from its TLS ClientHello. Forward the original
+connection to the edge adapter's Unix socket with PROXY protocol v1.
+Leave TLS termination for those two hostnames on the home node. Keep the
+proxy's ordinary HTTPS handling as the fallback for other hostnames.
+
+```sh
+forgesworn-room-link edge --pair /path/to/edge.json \
+  --relay-admission-key-file /path/to/edge.key \
+  --proxy-socket /run/forgesworn-rooms-edge/rooms.sock
+```
+
+The owning service needs write access to the socket directory. Use a private
+directory such as mode `0750` and a group restricted to the edge adapter and
+its trusted proxy. The adapter creates the socket with mode `0660`.
+With systemd, assign that group and use
+`RuntimeDirectory=forgesworn-rooms-edge` and `RuntimeDirectoryMode=0750`.
+This also clears the socket if the adapter is killed.
+
+For a front proxy that supports PROXY v1 over a Unix socket, for example
+Caddy Layer 4 v0.1.2, put the match before the normal TLS wrapper. Substitute
+your two hostnames, then validate the complete configuration on the installed
+proxy before reloading it. Check this support when upgrading the proxy.
+
+```caddyfile
+servers :443 {
+    listener_wrappers {
+        layer4 {
+            @rooms tls sni rooms.example.org turn.rooms.example.org
+            route @rooms {
+                proxy {
+                    proxy_protocol v1
+                    upstream unix//run/forgesworn-rooms-edge/rooms.sock
+                }
+            }
+        }
+        tls
+    }
+}
+```
+
+For another home node sharing this edge, give it a distinct pair of hostnames,
+its own adapter socket and independent Link credentials. Grant each adapter
+only its own relay credential. Any trusted process with access to a socket
+can supply the address used by that home node for per-source limits.
 
 ## Verify from a separate network
 

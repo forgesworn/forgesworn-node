@@ -1,11 +1,14 @@
+use std::fs;
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
+use std::os::unix::fs::PermissionsExt;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
-use anyhow::Result;
+use anyhow::{Result, ensure};
 use link_endpoint::{Card, Endpoint, NodeId, PathStatus, Session, Stream};
-use tokio::io::{AsyncWriteExt, copy_bidirectional};
-use tokio::net::{TcpListener, TcpStream};
+use tokio::io::{AsyncRead, AsyncWrite, AsyncWriteExt, copy_bidirectional};
+use tokio::net::{TcpListener, TcpStream, UnixListener, UnixStream};
 use tokio::sync::{Semaphore, watch};
 use tokio::time::{sleep, timeout};
 
@@ -16,16 +19,72 @@ pub const MAX_CONNECTIONS: u16 = u16::MAX - u16::MAX / STREAM_CREDIT_BATCH_DIVIS
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
 const RETRY_DELAY: Duration = Duration::from_secs(2);
 
+pub enum Ingress {
+    Tcp(TcpListener),
+    ProxySocket(ProxySocket),
+}
+
+pub struct ProxySocket {
+    listener: UnixListener,
+    path: PathBuf,
+}
+
+impl ProxySocket {
+    pub fn bind(path: PathBuf) -> Result<Self> {
+        let parent = path
+            .parent()
+            .filter(|parent| !parent.as_os_str().is_empty())
+            .unwrap_or_else(|| Path::new("."));
+        let directory = fs::metadata(parent)?;
+        ensure!(
+            directory.is_dir() && directory.permissions().mode() & 0o027 == 0,
+            "the proxy socket must be in a private directory (such as mode 0750)"
+        );
+        let socket = Self {
+            listener: UnixListener::bind(&path)?,
+            path,
+        };
+        fs::set_permissions(&socket.path, fs::Permissions::from_mode(0o660))?;
+        Ok(socket)
+    }
+}
+
+impl Drop for ProxySocket {
+    fn drop(&mut self) {
+        let _ = fs::remove_file(&self.path);
+    }
+}
+
+enum Client {
+    Tcp(TcpStream, SocketAddr),
+    ProxySocket(UnixStream),
+}
+
+impl Ingress {
+    async fn accept(&self) -> Result<Client> {
+        match self {
+            Self::Tcp(listener) => {
+                let (stream, source) = listener.accept().await?;
+                Ok(Client::Tcp(stream, source))
+            }
+            Self::ProxySocket(socket) => {
+                let (stream, _) = socket.listener.accept().await?;
+                Ok(Client::ProxySocket(stream))
+            }
+        }
+    }
+}
+
 pub async fn edge(
     endpoint: &Endpoint,
     peer: NodeId,
-    listener: TcpListener,
+    ingress: Ingress,
     max_connections: u16,
 ) -> Result<()> {
     let (active, sessions) = watch::channel(None);
     tokio::try_join!(
         accept_home(endpoint, peer, active),
-        serve_clients(listener, sessions, max_connections)
+        serve_clients(ingress, sessions, max_connections)
     )?;
     Ok(())
 }
@@ -47,13 +106,13 @@ async fn accept_home(
 }
 
 async fn serve_clients(
-    listener: TcpListener,
+    ingress: Ingress,
     sessions: watch::Receiver<Option<Arc<Session>>>,
     max_connections: u16,
 ) -> Result<()> {
     let capacity = Arc::new(Semaphore::new(usize::from(max_connections)));
     loop {
-        let (tcp, source) = listener.accept().await?;
+        let client = ingress.accept().await?;
         let session = sessions.borrow().clone();
         let Some(session) =
             session.filter(|s| !s.is_closed() && s.path().status == PathStatus::Relayed)
@@ -65,21 +124,36 @@ async fn serve_clients(
         };
         tokio::spawn(async move {
             let _permit = permit;
-            let _ = forward_client(tcp, source, &session).await;
+            let _ = forward_client(client, &session).await;
         });
     }
 }
 
-async fn forward_client(mut tcp: TcpStream, source: SocketAddr, session: &Session) -> Result<()> {
-    tcp.set_nodelay(true)?;
-    let proxy = proxy_header(source, tcp.local_addr()?);
+async fn forward_client(client: Client, session: &Session) -> Result<()> {
+    match client {
+        Client::Tcp(tcp, source) => {
+            tcp.set_nodelay(true)?;
+            let header = proxy_header(source, tcp.local_addr()?);
+            forward_stream(tcp, header.as_bytes(), session).await
+        }
+        // Only the trusted front proxy can reach this socket. The home gateway
+        // reads the original PROXY header followed by the client's TLS bytes.
+        Client::ProxySocket(stream) => forward_stream(stream, &[], session).await,
+    }
+}
+
+async fn forward_stream(
+    mut client: impl AsyncRead + AsyncWrite + Unpin,
+    prefix: &[u8],
+    session: &Session,
+) -> Result<()> {
     let mut remote = timeout(CONNECT_TIMEOUT, async {
         let mut remote = session.open_stream().await?;
-        remote.write_all(proxy.as_bytes()).await?;
+        remote.write_all(prefix).await?;
         Ok::<Stream, anyhow::Error>(remote)
     })
     .await??;
-    copy_bidirectional(&mut tcp, &mut remote).await?;
+    copy_bidirectional(&mut client, &mut remote).await?;
     Ok(())
 }
 
@@ -140,6 +214,23 @@ mod tests {
     use tokio::io::{AsyncBufReadExt, AsyncReadExt, BufReader};
 
     #[tokio::test]
+    async fn proxy_socket_requires_a_private_directory_and_cleans_up() -> Result<()> {
+        let directory = tempfile::tempdir()?;
+        let path = directory.path().join("rooms.sock");
+        fs::set_permissions(directory.path(), fs::Permissions::from_mode(0o755))?;
+        assert!(ProxySocket::bind(path.clone()).is_err());
+        assert!(!path.exists());
+        fs::set_permissions(directory.path(), fs::Permissions::from_mode(0o750))?;
+        let ingress = Ingress::ProxySocket(ProxySocket::bind(path.clone())?);
+        assert_eq!(fs::metadata(&path)?.permissions().mode() & 0o777, 0o660);
+        let _proxy = UnixStream::connect(&path).await?;
+        assert!(matches!(ingress.accept().await?, Client::ProxySocket(_)));
+        drop(ingress);
+        assert!(!path.exists());
+        Ok(())
+    }
+
+    #[tokio::test]
     async fn pairs_for_tcp_and_accepts_a_fresh_home_after_disconnect() -> Result<()> {
         let max_connections = 144;
         let mut config = RelayConfig::default();
@@ -156,7 +247,13 @@ mod tests {
         let ingress = TcpListener::bind("127.0.0.1:0").await?;
         let address = ingress.local_addr()?;
         let edge_task = tokio::spawn(async move {
-            edge(&edge_endpoint, edge_pair.peer(), ingress, max_connections).await
+            edge(
+                &edge_endpoint,
+                edge_pair.peer(),
+                Ingress::Tcp(ingress),
+                max_connections,
+            )
+            .await
         });
         let gateway = TcpListener::bind("127.0.0.1:0").await?;
         let target = gateway.local_addr()?;
