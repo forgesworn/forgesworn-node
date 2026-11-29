@@ -35,14 +35,19 @@ shared the remaining 15. The five chat profiles used 11 established TCP
 connections at the first measurement. With those profiles active, the third
 caller needed more streams than could be opened. [Link transport settings](https://github.com/forgesworn/forgesworn-link/blob/61299b4e53284be569c76b2d2c9de92dcba4600f/crates/link-endpoint/src/endpoint.rs#L968) · [Control stream](https://github.com/forgesworn/forgesworn-link/blob/61299b4e53284be569c76b2d2c9de92dcba4600f/crates/link-endpoint/src/session.rs#L239)
 
-The home adapter uses `Session::set_incoming_application_stream_limit(128)`
-on each authenticated connection. This matches its connection limit. The
-Rust bridge test holds 24 TCP sockets concurrently, checking data and the
-forwarded source header before and after reconnect. A separate Link test
-checks the default credit and verifies that a session granted 24 application
-streams can use all 24 while the next stream waits. An earlier transport
-probe held 36 TURN/TLS connections open after STUN Binding exchanges. A
-separate connection still read the room API. The probe used zero allocations.
+Both adapters enforce the configured connection cap, which defaults to 128.
+The home adapter grants extra stream credit on each authenticated session
+because Quinn batches credit for closed streams. The bridge test holds 144
+sockets at a custom cap, checks data and forwarded source addresses, and
+confirms that the edge refuses a new socket. It closes one socket and
+verifies that a replacement works with the other 143 still open. It repeats
+the checks after reconnect. [Quinn stream credit](https://github.com/quinn-rs/quinn/blob/quinn-proto-0.11.19/quinn-proto/src/connection/streams/state.rs#L879-L890)
+
+A separate Link test checks the default credit and verifies that a session
+granted 24 application streams can use all 24 while the next stream waits.
+An earlier transport probe held 36 TURN/TLS connections open after STUN
+Binding exchanges. A separate connection still read the room API. The probe
+used zero allocations.
 
 An earlier four-caller run used about 2 Mbit/s in each direction on the home
 interface during the short share sample, including Link framing and ACKs.
@@ -79,9 +84,10 @@ and screen-share playback still need end-to-end confirmation on a phone.
 
 ## Size the node for the call route
 
-The managed Compose profile starts at 16 rooms and 32 Spry allocation ports.
-Set `SPRY_RELAY_PORTS` in `.env` before initialisation. The five-caller trial
-used `SPRY_RELAY_PORTS=49160:49287` and the default
+The managed Compose profile starts at 16 rooms. Guided setup defaults to 32
+Spry ports on the direct profile and 128 on a fresh Link home node. Set
+`SPRY_RELAY_PORTS` in `.env` before initialisation to choose the range. The
+five-caller trial used `SPRY_RELAY_PORTS=49160:49287` and the default
 `AGGREGATE_BYTES_PER_SECOND=8000000`. During a relay-only mesh call, each
 participant sends one copy to every other participant. With
 one selected allocation per side of each peer connection, the call needs at
@@ -99,8 +105,8 @@ and simultaneous calls can use more.
 
 On the TCP-only home route each selected TURN/TLS allocation uses a Link
 stream. Wok and HTTPS also need slots to stay responsive while calls run.
-Twelve devices using full mesh would exceed the current adapter's 128
-connections with media alone, even after increasing the QUIC stream budget.
+Twelve devices using full mesh would exceed the adapter's default 128
+connections with media alone.
 Monitor home uplink and downlink, Spry allocations and refusals, and Link
 stream occupancy during active calls. Per-room device counts alone give
 no picture of current media demand.
@@ -108,12 +114,13 @@ no picture of current media demand.
 ### Choose the Link connection budget
 
 Keep the adapter's 128-connection default for a home node intended to handle
-two simultaneous five-device calls. Set `SPRY_RELAY_PORTS=49160:49287` in
-`.env` before initialising that node. The two-room probe passed three times
-with those settings and the standard gateway. Each run held 40 original and
-40 replacement Spry allocations, plus Wok and HTTPS. A fresh room API
+two simultaneous five-device calls. Guided `setup --link-home` sets
+`SPRY_RELAY_PORTS=49160:49287` on fresh nodes without an explicit range.
+The two-room probe passed three times with those settings and the standard
+gateway. Each run held 40 original and 40 replacement Spry allocations,
+plus Wok and HTTPS. A fresh room API
 connection and a fresh authenticated Wok connection brought the observed
-total to 102, leaving 26 Link slots. The managed 32-port default accepted the
+total to 102, leaving 26 Link slots. The earlier 32-port profile accepted the
 20 steady allocations in a single five-device room, then refused eight of
 the 20 replacements with TURN error 486.
 

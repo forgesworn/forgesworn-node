@@ -42,9 +42,11 @@ session starts without recording individual guest requests or connections.
 2. **Prepare the home node.** On a fresh managed install, assign the edge
    address to home loopback with a `/32` so both of the room's Spry allocations
    can exchange packets locally. Keep the alias in the home machine's network
-   configuration for reboots. For two concurrent five-device calls, set
-   `SPRY_RELAY_PORTS=49160:49287` in `.env` before setup. This leaves room for
-   replacement allocations during reconnection. [Room and call capacity](room-capacity.md#choose-the-link-connection-budget)
+   configuration for reboots. Guided `setup --link-home` uses 128 Spry
+   allocation ports on a fresh install. Explicit `SPRY_RELAY_PORTS` values
+   take precedence. If you start from `.env.example`, set that value to
+   `49160:49287` for the tested profile. Re-running setup on an existing
+   managed node keeps its initial relay range. [Room and call capacity](room-capacity.md#choose-the-link-connection-budget)
 
    Issue a room certificate for both names using your DNS-01 client. The
    certificate and private key stay in the home node's `state/tls` directory.
@@ -98,10 +100,11 @@ session starts without recording individual guest requests or connections.
    network permits only that port. The home adapter connects only to
    the loopback gateway at `127.0.0.1:9445`. It reconnects to the same pinned
    edge after a session breaks. New guest sockets close while that session is
-   unavailable. Each adapter caps concurrent connections at 128. The home
-   adapter requests 128 incoming application streams on each authenticated
-   session so that HTTPS, Wok and TURN/TLS can share that capacity after a
-   reconnect. [Room capacity](room-capacity.md)
+   unavailable. Each adapter defaults to 128 concurrent connections. For a
+   different capacity, set the same `--max-connections` value on both `edge`
+   and `home` and restart them between calls. The cap covers HTTPS, Wok and
+   TURN/TLS across all rooms on the node. Size Spry and the gateway alongside
+   the adapters for larger calls. [Room capacity](room-capacity.md#choose-the-link-connection-budget)
 
 ## Verify from a separate network
 

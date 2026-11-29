@@ -10,15 +10,22 @@ use tokio::sync::{Semaphore, watch};
 use tokio::time::{sleep, timeout};
 
 pub const ROOM_GATEWAY: SocketAddr = SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), 9445);
-const MAX_CONNECTIONS: u16 = 128;
+const STREAM_CREDIT_BATCH_DIVISOR: u16 = 8;
+// Link takes a u16 stream budget and reserves one more stream for control.
+pub const MAX_CONNECTIONS: u16 = u16::MAX - u16::MAX / STREAM_CREDIT_BATCH_DIVISOR - 1;
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
 const RETRY_DELAY: Duration = Duration::from_secs(2);
 
-pub async fn edge(endpoint: &Endpoint, peer: NodeId, listener: TcpListener) -> Result<()> {
+pub async fn edge(
+    endpoint: &Endpoint,
+    peer: NodeId,
+    listener: TcpListener,
+    max_connections: u16,
+) -> Result<()> {
     let (active, sessions) = watch::channel(None);
     tokio::try_join!(
         accept_home(endpoint, peer, active),
-        serve_clients(listener, sessions)
+        serve_clients(listener, sessions, max_connections)
     )?;
     Ok(())
 }
@@ -42,8 +49,9 @@ async fn accept_home(
 async fn serve_clients(
     listener: TcpListener,
     sessions: watch::Receiver<Option<Arc<Session>>>,
+    max_connections: u16,
 ) -> Result<()> {
-    let capacity = Arc::new(Semaphore::new(usize::from(MAX_CONNECTIONS)));
+    let capacity = Arc::new(Semaphore::new(usize::from(max_connections)));
     loop {
         let (tcp, source) = listener.accept().await?;
         let session = sessions.borrow().clone();
@@ -86,11 +94,19 @@ fn proxy_header(source: SocketAddr, destination: SocketAddr) -> String {
     )
 }
 
-pub async fn home(endpoint: &Endpoint, card: &Card, target: SocketAddr) -> Result<()> {
-    let capacity = Arc::new(Semaphore::new(usize::from(MAX_CONNECTIONS)));
+pub async fn home(
+    endpoint: &Endpoint,
+    card: &Card,
+    target: SocketAddr,
+    max_connections: u16,
+) -> Result<()> {
+    let capacity = Arc::new(Semaphore::new(usize::from(max_connections)));
+    // Quinn can withhold up to 1/8 of the stream window in retired credit.
+    // Allow for that batch, counting the control stream in the window.
+    let stream_budget = max_connections + (max_connections + 1) / (STREAM_CREDIT_BATCH_DIVISOR - 1);
     loop {
         if let Ok(session) = endpoint.connect(card).await {
-            session.set_incoming_application_stream_limit(MAX_CONNECTIONS);
+            session.set_incoming_application_stream_limit(stream_budget);
             println!("Connected to the room edge through Link");
             while let Ok(mut stream) = session.accept_stream().await {
                 let Ok(permit) = capacity.clone().try_acquire_owned() else {
@@ -119,11 +135,13 @@ async fn forward_to_gateway(mut stream: Stream, target: SocketAddr) -> Result<()
 mod tests {
     use super::*;
     use crate::pair::{Pair, Relay, Role};
+    use anyhow::Context;
     use link_relay::{RelayConfig, TlsMaterial};
     use tokio::io::{AsyncBufReadExt, AsyncReadExt, BufReader};
 
     #[tokio::test]
     async fn pairs_for_tcp_and_accepts_a_fresh_home_after_disconnect() -> Result<()> {
+        let max_connections = 144;
         let mut config = RelayConfig::default();
         let tls = TlsMaterial::self_signed(&config.hosts)?;
         let pin = tls.fingerprint();
@@ -137,8 +155,9 @@ mod tests {
         let edge_endpoint = edge_pair.open(None).await?;
         let ingress = TcpListener::bind("127.0.0.1:0").await?;
         let address = ingress.local_addr()?;
-        let edge_task =
-            tokio::spawn(async move { edge(&edge_endpoint, edge_pair.peer(), ingress).await });
+        let edge_task = tokio::spawn(async move {
+            edge(&edge_endpoint, edge_pair.peer(), ingress, max_connections).await
+        });
         let gateway = TcpListener::bind("127.0.0.1:0").await?;
         let target = gateway.local_addr()?;
 
@@ -151,18 +170,21 @@ mod tests {
             let (done, stop) = tokio::sync::oneshot::channel::<()>();
             let home_task = tokio::spawn(async move {
                 tokio::select! {
-                    result = home(&endpoint, &card, target) => result?,
+                    result = home(&endpoint, &card, target, max_connections) => result?,
                     _ = stop => {}
                 }
                 endpoint.close().await;
                 Ok::<(), anyhow::Error>(())
             });
-            timeout(Duration::from_secs(15), exchange(address, &gateway)).await??;
+            timeout(Duration::from_secs(15), exchange(address, &gateway))
+                .await
+                .context("waiting for the authenticated route")??;
             timeout(
                 Duration::from_secs(15),
-                exchange_concurrently(address, &gateway),
+                exchange_concurrently(address, &gateway, max_connections),
             )
-            .await??;
+            .await
+            .context("exercising the configured connection budget")??;
             done.send(())
                 .map_err(|_| anyhow::anyhow!("home task stopped early"))?;
             home_task.await??;
@@ -173,27 +195,44 @@ mod tests {
         Ok(())
     }
 
-    async fn exchange_concurrently(edge: SocketAddr, gateway: &TcpListener) -> Result<()> {
+    async fn exchange_concurrently(
+        edge: SocketAddr,
+        gateway: &TcpListener,
+        max_connections: u16,
+    ) -> Result<()> {
         let mut held = Vec::new();
-        // Hold more TCP connections than Link's default credit can carry.
-        for marker in 0..24 {
+        for marker in 0..max_connections {
             let mut client = TcpStream::connect(edge).await?;
             let source = client.local_addr()?;
-            client.write_u8(marker).await?;
+            client.write_u16(marker).await?;
 
-            let (backend, _) = gateway.accept().await?;
+            let (backend, _) = tokio::select! {
+                accepted = gateway.accept() => accepted?,
+                ended = client.read_u8() => {
+                    anyhow::bail!("client {marker} ended before reaching the gateway ({ended:?})");
+                }
+            };
             let mut backend = BufReader::new(backend);
             let mut header = String::new();
             backend.read_line(&mut header).await?;
             assert_eq!(header, proxy_header(source, edge));
-            assert_eq!(backend.read_u8().await?, marker);
+            assert_eq!(backend.read_u16().await?, marker);
             held.push((marker, client, backend));
         }
-        for (marker, mut client, mut backend) in held {
-            backend.write_u8(marker).await?;
-            assert_eq!(client.read_u8().await?, marker);
+        let mut extra = TcpStream::connect(edge).await?;
+        assert_eq!(timeout(CONNECT_TIMEOUT, extra.read(&mut [0])).await??, 0);
+
+        for (marker, client, backend) in &mut held {
+            backend.write_u16(*marker).await?;
+            assert_eq!(client.read_u16().await?, *marker);
         }
-        Ok(())
+
+        let (_, mut client, mut backend) = held.pop().expect("a forwarded connection");
+        client.shutdown().await?;
+        backend.shutdown().await?;
+        assert_eq!(client.read(&mut [0]).await?, 0);
+        assert_eq!(backend.read(&mut [0]).await?, 0);
+        exchange(edge, gateway).await
     }
 
     async fn exchange(edge: SocketAddr, gateway: &TcpListener) -> Result<()> {

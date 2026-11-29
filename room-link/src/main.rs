@@ -11,6 +11,8 @@ use tokio::signal::unix::{SignalKind, signal};
 
 use pair::{Pair, Relay, Role};
 
+const DEFAULT_MAX_CONNECTIONS: u16 = 128;
+
 #[derive(Parser)]
 #[command(about = "Publish a managed KithMoot room gateway over a paired ForgeSworn Link")]
 struct CommandLine {
@@ -55,6 +57,13 @@ struct Connection {
     /// Optional operator-issued Link relay admission key file.
     #[arg(long)]
     relay_admission_key_file: Option<PathBuf>,
+    /// Maximum concurrent forwarded connections. Use the same cap on the home and edge.
+    #[arg(
+        long,
+        default_value_t = DEFAULT_MAX_CONNECTIONS,
+        value_parser = clap::value_parser!(u16).range(1..=i64::from(bridge::MAX_CONNECTIONS))
+    )]
+    max_connections: u16,
 }
 
 #[tokio::main]
@@ -83,7 +92,7 @@ async fn main() -> Result<()> {
                 .await?;
             let listener = TcpListener::bind(listen).await?;
             let result = tokio::select! {
-                result = bridge::edge(&endpoint, pair.peer(), listener) => result,
+                result = bridge::edge(&endpoint, pair.peer(), listener, connection.max_connections) => result,
                 result = shutdown => result.map_err(Into::into),
             };
             endpoint.close().await;
@@ -96,7 +105,7 @@ async fn main() -> Result<()> {
                 .open(connection.relay_admission_key_file.as_deref())
                 .await?;
             let result = tokio::select! {
-                result = bridge::home(&endpoint, &card, bridge::ROOM_GATEWAY) => result,
+                result = bridge::home(&endpoint, &card, bridge::ROOM_GATEWAY, connection.max_connections) => result,
                 result = shutdown => result.map_err(Into::into),
             };
             endpoint.close().await;

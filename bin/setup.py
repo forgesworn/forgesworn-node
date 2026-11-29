@@ -430,6 +430,9 @@ def main():
                    ADMIN_BIND=current.get("ADMIN_BIND", "127.0.0.1"),
                    SPRY_LOCAL_TEST="true" if local_test else "false")
     configure_proxy(current, shared)
+    if link_home and not current.get("ROOM_BUNDLE_SHA256"):
+        # Managed Spry records its relay range at initialisation.
+        current["SPRY_RELAY_PORTS"] = current.get("SPRY_RELAY_PORTS") or "49160:49287"
     try:
         if args.room_bundle:
             build_room_image(args.room_bundle.expanduser().resolve(strict=True), manifest_digest)

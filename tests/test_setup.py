@@ -92,23 +92,40 @@ class BundleTest(unittest.TestCase):
 
 
 class ValidationTest(unittest.TestCase):
-    def test_link_home_setup_starts_the_room_profile_without_webroot_acme(self):
-        profile = {"ROOM_BUNDLE_SHA256": "ab" * 32}
-        argv = ["setup.py", "setup", "--link-home", "--non-interactive", "--public-host", "node.example.org",
-                "--public-ip", "8.8.4.4", "--owner-key", "ab" * 32]
-        with mock.patch.object(sys, "argv", argv), mock.patch.object(setup, "preflight"), \
-             mock.patch.object(setup, "read_env", return_value=profile), \
-             mock.patch.object(setup, "check_dns") as check_dns, \
-             mock.patch.object(setup, "check_link_home") as check_home, \
-             mock.patch.object(setup, "write_env") as write_env, mock.patch.object(setup, "run") as run, \
-             mock.patch.object(setup, "verify") as verify, mock.patch("sys.stdout", new_callable=io.StringIO):
-            setup.main()
+    def test_link_home_setup_sizes_spry_before_initialisation(self):
+        digest = "ab" * 32
+        legacy = {"ROOM_BUNDLE_SHA256": digest, "ROOM_LINK_HOME": "true"}
+        cases = (
+            ({}, "49160:49287"),
+            ({"SPRY_RELAY_PORTS": ""}, "49160:49287"),
+            ({"SPRY_RELAY_PORTS": "49500:49563"}, "49500:49563"),
+            (legacy, "49160:49191"),
+            ({**legacy, "SPRY_RELAY_PORTS": "49160:49287"}, "49160:49287"),
+        )
+        for profile, expected_range in cases:
+            with self.subTest(profile=profile), tempfile.TemporaryDirectory() as directory:
+                env = Path(directory) / ".env"
+                if profile:
+                    env.write_text("".join(f"{key}={value}\n" for key, value in profile.items()))
+                argv = ["setup.py", "setup", "--non-interactive", "--public-host", "node.example.org",
+                        "--public-ip", "8.8.4.4", "--owner-key", digest]
+                if "ROOM_BUNDLE_SHA256" not in profile:
+                    argv.extend(["--link-home", "--room-bundle", directory, "--room-bundle-sha256", digest])
+                with mock.patch.object(sys, "argv", argv), mock.patch.object(setup, "ENV", env), \
+                     mock.patch.object(setup, "preflight"), mock.patch.object(setup, "build_room_image"), \
+                     mock.patch.object(setup, "check_dns") as check_dns, \
+                     mock.patch.object(setup, "check_link_home") as check_home, \
+                     mock.patch.object(setup, "run") as run, mock.patch.object(setup, "verify") as verify, \
+                     mock.patch("sys.stdout", new_callable=io.StringIO):
+                    setup.main()
+                    values = setup.read_env()
 
-        check_dns.assert_called_once_with("node.example.org", "8.8.4.4")
-        check_home.assert_called_once_with("8.8.4.4")
-        self.assertEqual(write_env.call_args.args[0]["ROOM_LINK_HOME"], "true")
-        self.assertEqual(run.call_args_list, [mock.call("init"), mock.call("up")])
-        verify.assert_not_called()
+                check_dns.assert_called_once_with("node.example.org", "8.8.4.4")
+                check_home.assert_called_once_with("8.8.4.4")
+                self.assertEqual(values["ROOM_LINK_HOME"], "true")
+                self.assertEqual(values["SPRY_RELAY_PORTS"], expected_range)
+                self.assertEqual(run.call_args_list, [mock.call("init"), mock.call("up")])
+                verify.assert_not_called()
 
     def test_link_home_verifier_refuses_a_public_wildbloom_health_route(self):
         configuration = {"ROOM_LINK_HOME": "true", "PUBLIC_HOST": "node.example.org"}
