@@ -14,6 +14,7 @@ them. [Community setup](private-kithmoot-between-nodes.md#choose-a-host-for-each
 | Direct managed node, separate rooms | 64 hosted rooms and 191 device grants with no calls. Four simultaneous two-person calls passed in a separate trial. | Earlier loopback fixture. Enrolments were paced. A synthetic audio-source stall made the six- and eight-call runs inconclusive. [Concurrent room and call report](https://github.com/forgesworn/kithmoot/blob/main/docs/node-room-capacity.md) |
 | Home node through Link with the original stream budget | One keeper and four guests exchanged chat. Two callers passed audio, camera and a screen share. Adding a third caller with all five chat profiles open left two of six directed media paths working. | Link `61299b4`, client UDP blocked. The three-caller sample had 15 established edge TCP sockets. |
 | Home node through Link with the larger stream budget | Five web callers exchanged audio and camera video on all 20 directed paths. A keeper and a guest each shared to all four peers in turn. Chat passed during the call. | Link `e589d449`, client UDP blocked. Sampled 31 established edge sockets and 20 Spry allocations during each share. |
+| Two five-person rooms through one Link home node | Ten web callers exchanged audio and camera video on all 40 directed paths after the original TURN credentials expired. Each room received its own chat. | Published ARM64 adapter, KithMoot v0.1.194 and 320×240 synthetic cameras at up to 12 fps on an M4. [Two-room measurements](#two-simultaneous-five-person-calls) |
 | RelaySwarm and Sapflow realtime preview | Eight participants decoded audio and video through public Spry UDP. At eight, average sender upload was about 17 kB/s forwarded and 119 kB/s on the same-codec direct mesh. | Synthetic 320×180 video at 12 fps. The preview covers a separate path. Normal KithMoot calls still use their configured call route. [Realtime preview measurements](https://github.com/forgesworn/kithmoot/blob/main/docs/research/realtime-adapter-qualification-20261024.md) |
 
 ### Link home-node load test
@@ -69,6 +70,9 @@ routes exercised by the verifier.
 The [RC4 mixed-client trial](rc4-call-trial.md) records a later five-device call
 using desktop, three browser profiles and signed Android v0.6.191 on the M4
 emulator, including the camera setting used and the observed media paths.
+The [RC5 mixed-client trial](rc5-call-trial.md) repeats that call with Android's
+default camera effect enabled and records per-peer results after interrupting
+the desktop's TCP route.
 
 Three browsers, the macOS desktop build from `f5ae6377` and the signed
 Android release `0.6.190` exchanged chat in one room. Desktop and the three
@@ -85,6 +89,43 @@ address checks stayed active. After joining the call, Android showed remote
 camera video and detected an active speaker. The emulator's synthetic
 microphone injector crashed. Android microphone output, camera publishing
 and screen-share playback still need end-to-end confirmation on a phone.
+
+### Two simultaneous five-person calls
+
+On 29 November 2026, ten KithMoot v0.1.194 web clients shared one Link
+home node in an M4 Docker VM with 16 vCPUs and 15 GiB of RAM. Calls used the
+published RC4 ARM64 adapter, the managed RC1 node, the standard gateway,
+128 relay ports and the default 128 Link connections.
+
+One 325-second run observed later TURN credentials issued to all ten callers.
+In the final window, every directed path carried advancing audio and camera video.
+The slowest receiver decoded 11.12 frames/s and the median was 12.10.
+Maximum reported audio jitter was 12 ms, with zero measured packet loss
+in that window. The run peaked at 80 established edge TCP sockets and 48
+Spry allocations, settling to 62 and 40 respectively. Some sampling windows
+during reconnection did not show advancing media on every path.
+
+#### Repeat the trial
+
+The capacity trial uses ten isolated Chromium profiles on one disposable Link
+home node. The same keeper creates both rooms. Five guests call in one room
+while the keeper and four other guests call in the other. Each group sends
+chat to its own members. The runner checks decoded video, audio packets and
+audio energy for every ordered pair on TURN/TLS through TCP 443. It records
+the edge socket count, relay allocations, frame rate, audio loss and jitter.
+
+On an ARM64 Docker host with Node 24 and the managed room image from the
+[mixed-client trial](rc5-call-trial.md), use a KithMoot checkout containing
+tag `v0.1.194`. The fixture installs its locked npm dependencies. Set
+`LINK_RELAY` to the Linux ARM64 relay from Link `e589d449` and `ADAPTER_PACKAGE` to the
+published RC4 ARM64 archive. The driver verifies the archive before use.
+The fixture creates its own identities, CA, node and two Docker networks.
+
+```sh
+python3 tests/mixed-call/fixture.py --two-rooms \
+  --kithmoot "$KITHMOOT_CHECKOUT" --relay "$LINK_RELAY" \
+  --adapter-package "$ADAPTER_PACKAGE"
+```
 
 ## Size the node for the call route
 
@@ -167,8 +208,12 @@ Sustained media quality and recovery on a carrier network need field testing.
   separate membership, metadata and mixed-client qualification. [Wildbloom group grants](https://github.com/forgesworn/wildbloom-node/blob/main/docs/GROUP-GRANTS.md) · [Vennel status](https://github.com/forgesworn/vennel/blob/main/STATUS.md)
 
 For the first field run, put four friends and a browser guest in the same room
-with desktop, Android and web represented. Keep chat running during the call
-and rotate the screen sharer. Run through a TURN credential renewal and a
-reconnect. Repeat with a second room calling on the same node, then use
-separate hosts to check that busy or unavailable nodes leave the other rooms
+with desktop, Android and web represented. Use a physical GrapheneOS
+handset and a public Link edge. Keep chat running, pass the screen share
+between two callers and speak in both directions through the phone's
+microphone and speaker. Switch the phone
+from Wi-Fi to mobile data and back during the call. At each handoff record
+how long the four peers take to regain incoming audio and video without
+rejoining. Continue past a TURN credential renewal. Repeat with a second room
+calling on the same node, then use separate hosts to check that busy or unavailable nodes leave the other rooms
 usable. Measure paths and peak usage before setting a supported headcount.
