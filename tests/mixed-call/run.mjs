@@ -26,6 +26,7 @@ const pages = [];
 let browser;
 let app;
 const credentialRequests = [];
+const desktopAccessResponses = [];
 const run = promisify(execFile);
 
 async function android(operation, ...args) {
@@ -162,6 +163,7 @@ async function newPage(index, desktop = index === 1 && desktopMode) {
             }
             if (url.hostname !== roomHost) return;
             if (url.pathname === '/node/v1/access') {
+                if (index === 1 && response.request().method() === 'POST' && response.ok()) desktopAccessResponses.push(Date.now());
                 if (response.ok()) accessSuccesses++;
                 if (!response.ok() || Date.now() - lastAccessReport >= 15000) {
                     log('access-response', { index, status: response.status(), successes: accessSuccesses });
@@ -169,10 +171,10 @@ async function newPage(index, desktop = index === 1 && desktopMode) {
                 }
                 return;
             }
-            if (url.pathname !== '/v1/credentials') return;
+            if (url.pathname !== '/v1/credentials' || response.request().method() !== 'POST') return;
             const value = response.ok() ? await response.json() : {};
             const elapsed = Math.round((Date.now() - start) / 1000);
-            credentialRequests.push({ index, status: response.status(), expiresAt: value.expiresAt, elapsed });
+            credentialRequests.push({ index, status: response.status(), expiresAt: value.expiresAt, elapsed, receivedAt: Date.now() });
             log('credential-response', { index, status: response.status(),
                 expiresInSeconds: typeof value.expiresAt === 'number' ? value.expiresAt - Math.floor(Date.now() / 1000) : null });
         } catch {}
@@ -430,7 +432,16 @@ async function measure(stage, active, share, seconds = 44, androidInCall = false
     return false;
 }
 
-async function recoverDesktop(stage, targetExpiry = 0) {
+async function selectedDesktopRoutes() {
+    const peers = (await snapshot(wanted))[1];
+    const routes = peers.filter(peer => peer.route && peer.local && peer.peer &&
+        peer.relayCandidate && Number.isSafeInteger(peer.relayExpiresAt));
+    if (peers.length !== wanted || routes.length !== wanted ||
+        new Set(routes.map(peer => peer.local)).size !== wanted || new Set(routes.map(peer => peer.peer)).size !== wanted) return [];
+    return routes;
+}
+
+async function recoverDesktop(stage, targetExpiry = 0, hardExpiry = false) {
     const docker = (...args) => execFileSync('docker', args, { encoding: 'utf8' }).trim();
     const [sidecar, owner] = docker('container', 'inspect', 'fsn-call-desktop-ipv6',
         '--format', '{{.Id}} {{index .Config.Labels "fsn-call"}}').split(' ');
@@ -451,11 +462,36 @@ async function recoverDesktop(stage, targetExpiry = 0) {
         await delay(Math.max(0, targetExpiry - 4500 - Date.now()));
         if (Date.now() >= targetExpiry) throw new Error('Missed scheduled credential boundary');
     }
+    const originals = hardExpiry ? await selectedDesktopRoutes() : [];
+    const expires = originals.map(peer => peer.relayExpiresAt * 1000);
+    if (hardExpiry) {
+        assert.equal(originals.length, wanted, 'Four active selected desktop TURN/TLS routes immediately before cut');
+        assert(Math.min(...expires) - Date.now() > 65000, 'All four active credentials precede their renewal window');
+    }
     docker('stop', '-t', '0', sidecar);
     const cutAt = Date.now();
+    let restartRequestedAt;
     try {
-        await delay(8000);
+        if (hardExpiry) {
+            const observedInitialMints = originals.filter(peer => credentialRequests.some(r =>
+                r.index === 1 && r.status === 200 && r.expiresAt === peer.relayExpiresAt)).length;
+            log(stage + '/expired-credentials-start', { remainingMs: expires.map(end => end - cutAt), observedInitialMints });
+            const deadline = Math.max(...expires) + 3000;
+            await delay(Math.max(0, (deadline - Date.now()) / 2));
+            const beforeSample = await snapshot(wanted);
+            await delay(2000);
+            const row = score(beforeSample, await snapshot(wanted), -1);
+            const unaffected = Object.entries(row.browserPaths).filter(([key, path]) =>
+                !key.split('/').includes('1') && path.audio && path.camera).length;
+            const native = Object.entries(row.nativePaths).filter(([index, path]) =>
+                index !== '1' && path.audio && path.camera && path.sentAudio && path.sentCamera).length;
+            log(stage + '/during-outage', { unaffectedWebDirections: unaffected, unaffectedAndroidLinks: native });
+            await delay(Math.max(0, deadline - Date.now()));
+        } else {
+            await delay(8000);
+        }
     } finally {
+        restartRequestedAt = Date.now();
         docker('start', sidecar);
     }
     const restartAt = Date.now();
@@ -466,9 +502,34 @@ async function recoverDesktop(stage, targetExpiry = 0) {
     const recovered = await measure(stage, wanted, -1, 120, true);
     log(stage + '/timing', { recoveryMs: Date.now() - restartAt, connections: sessions(), recovered });
     await inspectPeers(recovered ? 'recovered' : 'timeout');
-    await chat(pages[1], 'Desktop restored ' + stage);
-    await chat(pages[0], 'Keeper confirmed ' + stage);
-    log(stage + '/chat', { result: 'pass' });
+    if (hardExpiry) {
+        const routes = await selectedDesktopRoutes();
+        const reissued = credentialRequests.filter(r => r.index === 1 && r.status === 200 && r.receivedAt >= restartRequestedAt);
+        const laterAccess = desktopAccessResponses.find(time => time >= restartRequestedAt);
+        const sockets = sessions();
+        const evidence = {
+            previousRouteCount: originals.length, affectedRoutes: routes.length,
+            beforeEarliestMs: Math.min(...expires) - cutAt, afterLatestMs: restartRequestedAt - Math.max(...expires),
+            accessWhileDown: desktopAccessResponses.filter(time => time > cutAt && time < restartRequestedAt).length,
+            mintsWhileDown: credentialRequests.filter(r => r.index === 1 && r.status === 200 && r.receivedAt > cutAt && r.receivedAt < restartRequestedAt).length,
+            firstAccessAfterStartRequestMs: laterAccess === undefined ? null : laterAccess - restartRequestedAt,
+            firstCredentialAfterStartRequestMs: reissued.length ? reissued[0].receivedAt - restartRequestedAt : null,
+            replacementConnections: routes.filter(peer => !originals.some(old => old.local === peer.local)).length,
+            // The node's 300 s maximum TTL bounds even unused credentials held before the cut.
+            newSelectedCredentials: routes.filter(peer => peer.relayExpiresAt * 1000 >
+                Math.max(...expires, Math.ceil(cutAt / 1000) * 1000 + 300000)).length,
+            observedNewMints: routes.filter(peer => reissued.some(r => r.expiresAt === peer.relayExpiresAt)).length, sockets,
+        };
+        const passed = recovered && evidence.beforeEarliestMs >= 65000 && evidence.afterLatestMs > 0 &&
+            !evidence.accessWhileDown && !evidence.mintsWhileDown && laterAccess !== undefined &&
+            evidence.replacementConnections === wanted && evidence.newSelectedCredentials === wanted && sockets > 0;
+        log(stage + '/expired-credentials', { ...evidence, result: passed ? 'pass' : 'shortfall' });
+        if (!passed) process.exitCode = 2;
+    }
+    const desktopChat = await chat(pages[1], 'Desktop restored ' + stage).then(() => true, () => false);
+    const keeperChat = await chat(pages[0], 'Keeper confirmed ' + stage).then(() => true, () => false);
+    log(stage + '/chat', { result: desktopChat && keeperChat ? 'pass' : 'shortfall', desktopChat, keeperChat });
+    if (!desktopChat || !keeperChat) process.exitCode = 2;
     try {
         await android('receive');
         log(stage + '/android-receive', { result: 'pass' });
@@ -541,8 +602,6 @@ async function runMixed() {
         for (const r of credentialRequests) {
             if (r.status === 200 && !originals.has(r.index)) originals.set(r.index, r.expiresAt);
         }
-        assert.equal(originals.size, wanted);
-        const lastExpiry = Math.max(...originals.values());
         if (process.env.CALL_EXPIRY_ONLY === '1') {
             try {
                 await android('receive');
@@ -551,9 +610,21 @@ async function runMixed() {
                 log('baseline/android-receive', { result: 'shortfall' });
                 process.exitCode = 2;
             }
+            if (!(await measure('healthy-before-hard-expiry', wanted, -1, 60, true))) {
+                throw new Error('Five-client precondition unavailable before the hard-expiry interruption');
+            }
+            await recoverDesktop('expiry-cut', 0, true);
+            log('done', { result: process.exitCode ? 'shortfall' : 'pass' });
+            return;
         } else {
             await recoverDesktop('first-cut');
+            if (process.env.CALL_ORDINARY_ONLY === '1') {
+                log('done', { result: process.exitCode ? 'shortfall' : 'pass' });
+                return;
+            }
         }
+        assert.equal(originals.size, wanted, 'All four initial credential expiries are needed for the later renewal comparison');
+        const lastExpiry = Math.max(...originals.values());
         // Select a credential seen on a connected desktop TURN/TLS path.
         // An unrelated successful mint may belong to a failed probe.
         const choiceDeadline = Date.now() + 90000;
@@ -608,7 +679,10 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     try {
         await runMixed();
     } catch (error) {
-        log('fixture-failed', { reason: error.name });
+        const source = String(error.stack ?? '').match(/run\.mjs:(\d+):(\d+)/);
+        const operation = /^(?:[a-zA-Z]+\.)?[a-zA-Z]+(?=:)/.exec(String(error.message ?? ''))?.[0];
+        const networkError = /net::ERR_[A-Z_]+/.exec(String(error.message ?? ''))?.[0];
+        log('fixture-failed', { reason: error.name, line: source ? Number(source[1]) : undefined, operation, networkError });
         process.exitCode = 1;
     } finally {
         await closeClients();
