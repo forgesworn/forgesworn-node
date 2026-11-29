@@ -453,7 +453,7 @@ async function recoverDesktop(stage, targetExpiry = 0) {
     const restartAt = Date.now();
     await inspectPeers('restored');
     const expiryOffsets = targetExpiry ? { stoppedMsFromExpiry: cutAt - targetExpiry, restoredMsFromExpiry: restartAt - targetExpiry } : {};
-    log(stage + '/restored', { before, interruptionMs: restartAt - cutAt, ...expiryOffsets });
+    log(stage + '/restored', { before, restoredAtMs: restartAt - start, interruptionMs: restartAt - cutAt, ...expiryOffsets });
     if (targetExpiry && !(cutAt < targetExpiry && restartAt > targetExpiry)) process.exitCode = 2;
     const recovered = await measure(stage, wanted, -1, 120, true);
     log(stage + '/timing', { recoveryMs: Date.now() - restartAt, connections: sessions(), recovered });
