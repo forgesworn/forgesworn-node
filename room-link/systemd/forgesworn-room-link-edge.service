@@ -1,0 +1,25 @@
+[Unit]
+Description=ForgeSworn room Link edge adapter
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+User=forgesworn-room-link-edge
+Group=forgesworn-room-link-edge
+RuntimeDirectory=forgesworn-room-link-edge
+RuntimeDirectoryMode=0750
+Environment="EDGE_INGRESS=--listen 0.0.0.0:443"
+EnvironmentFile=-/etc/forgesworn-room-link/edge.env
+ExecStart=/usr/local/bin/forgesworn-room-link edge --pair /etc/forgesworn-room-link/edge.json --status-socket /run/forgesworn-room-link-edge/status.sock $EDGE_INGRESS $RELAY_ADMISSION $LINK_CAPACITY
+Restart=on-failure
+RestartSec=3
+UMask=0077
+AmbientCapabilities=CAP_NET_BIND_SERVICE
+CapabilityBoundingSet=CAP_NET_BIND_SERVICE
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+
+[Install]
+WantedBy=multi-user.target

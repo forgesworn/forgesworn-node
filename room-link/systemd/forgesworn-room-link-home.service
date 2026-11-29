@@ -1,0 +1,22 @@
+[Unit]
+Description=ForgeSworn room Link home adapter
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+User=forgesworn-room-link-home
+Group=forgesworn-room-link-home
+RuntimeDirectory=forgesworn-room-link-home
+RuntimeDirectoryMode=0750
+EnvironmentFile=-/etc/forgesworn-room-link/home.env
+ExecStart=/usr/local/bin/forgesworn-room-link home --pair /etc/forgesworn-room-link/home.json --status-socket /run/forgesworn-room-link-home/status.sock $RELAY_ADMISSION $LINK_CAPACITY
+Restart=on-failure
+RestartSec=3
+UMask=0077
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+
+[Install]
+WantedBy=multi-user.target

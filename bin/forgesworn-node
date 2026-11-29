@@ -3,6 +3,22 @@ set -eu
 
 ROOT=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 cd "$ROOT"
+if [ -d backup/.restore ] && [ "${1:-}" != status ] && [ "${1:-}" != verify ] &&
+   { [ "${1:-}" != restore ] || [ "${2:-}" != --recover ]; }; then
+    echo 'Interrupted restore. Run ./bin/forgesworn-node restore --recover first.' >&2
+    exit 1
+fi
+
+# Certbot and the independently scheduled Caddy sync acquire this same lock
+# in their own process (after sudo for Caddy). Setup invokes the locked CLI
+# steps individually; the dashboard takes the lock when an operator restarts.
+case "${1:-}" in
+    init|up|down|pair|restart)
+        . "$ROOT/certbot/reload.sh"
+        lock_node_operation "$ROOT"
+        ;;
+esac
+
 COMPOSE="docker compose --env-file .env"
 ROOM_MANIFEST=""
 ROOM_LINK_HOME=""
@@ -158,7 +174,7 @@ case "${1:-}" in
         need_state
         sync_certs
         ;;
-    certify)
+    certify|renew)
         need_state
         require_webroot_certificates
         set -a
@@ -167,27 +183,21 @@ case "${1:-}" in
         if [ "${SHARED_PROXY:-false}" = "true" ]; then
             sync_certs
         else
-            $COMPOSE run --rm certbot certonly --webroot -w /var/www/certbot \
-                --cert-name "$PUBLIC_HOST" --keep-until-expiring \
-                -d "$PUBLIC_HOST" -d "turn.$PUBLIC_HOST" -d "$ADMIN_HOST" \
-                --agree-tos --email "$ACME_EMAIL" --non-interactive
-            # Install the certificate even when Certbot reuses a valid lineage.
+            . "$ROOT/certbot/reload.sh"
+            lock_node_operation "$ROOT"
+            if [ "$1" = certify ]; then
+                $COMPOSE run --rm certbot certonly --webroot -w /var/www/certbot \
+                    --cert-name "$PUBLIC_HOST" --keep-until-expiring \
+                    -d "$PUBLIC_HOST" -d "turn.$PUBLIC_HOST" -d "$ADMIN_HOST" \
+                    --agree-tos --email "$ACME_EMAIL" --non-interactive
+            else
+                $COMPOSE run --rm certbot renew --cert-name "$PUBLIC_HOST" \
+                    --webroot -w /var/www/certbot --non-interactive
+            fi
+            # Reconcile the selected lineage even if Certbot reused it or its hook failed.
             $COMPOSE run --rm --entrypoint /etc/letsencrypt/renewal-hooks/deploy/forgesworn-node.sh \
                 -e "RENEWED_LINEAGE=/etc/letsencrypt/live/$PUBLIC_HOST" certbot
-            $COMPOSE restart spry gateway
-        fi
-        ;;
-    renew)
-        need_state
-        require_webroot_certificates
-        set -a
-        . ./.env
-        set +a
-        if [ "${SHARED_PROXY:-false}" = "true" ]; then
-            sync_certs
-        else
-            $COMPOSE run --rm certbot renew --webroot -w /var/www/certbot --non-interactive
-            $COMPOSE restart spry gateway
+            restart_for_certificates state/tls $COMPOSE
         fi
         ;;
     backup)

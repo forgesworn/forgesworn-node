@@ -15,6 +15,8 @@ import subprocess
 import sys
 import urllib.request
 
+from operation_lock import node_operation
+
 ROOT = Path(__file__).resolve().parents[1]
 ENV = ROOT / ".env"
 COMMAND = ROOT / "bin" / "forgesworn-node"
@@ -441,7 +443,10 @@ def main():
             current.setdefault("ALLOWED_ORIGINS", "https://kithmoot.app,https://kithmoot.forgesworn.dev")
         if link_home:
             current["ROOM_LINK_HOME"] = "true"
-        write_env(current)
+        # Nested CLI steps each acquire the installation lock, including the
+        # shared-proxy certificate command that can switch to the root user.
+        with node_operation(ENV.parent):
+            write_env(current)
         run("init")
         run("up")
         if not args.self_signed and not link_home:

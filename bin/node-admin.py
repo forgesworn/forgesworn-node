@@ -19,6 +19,8 @@ from threading import Lock
 import time
 import webbrowser
 
+from operation_lock import OperationConflict, node_operation
+
 
 ASSETS = Path(__file__).resolve().parents[1] / "admin"
 SERVICES = ("spry", "wildbloom", "gateway")
@@ -57,9 +59,9 @@ class AdminError(Exception):
         self.status = status
 
 
-def command(*args, timeout=8, script=None, check=True):
+def command(*args, timeout=8, script=None, check=True, pass_fds=()):
     return subprocess.run(
-        args, input=script, text=True, capture_output=True, check=check, timeout=timeout,
+        args, input=script, text=True, capture_output=True, check=check, timeout=timeout, pass_fds=pass_fds,
     ).stdout
 
 
@@ -70,12 +72,37 @@ def optional(probe, *args):
         return None
 
 
-def managed_probe(container, file):
+def managed_probe(container, file, link_home=False):
+    script = (ASSETS / file).read_text()
+    if file in {"network-status.mjs", "link-checks.mjs"}:
+        script = (ASSETS / "gateway-transport.mjs").read_text() + """
+const configuration = JSON.parse(await readFile('/data/managed/node.json', 'utf8'))
+const { gatewayRequest, linkTls, directTurnTls } = await gatewayTransport(configuration, process.argv.includes('--link-home'))
+""" + script
     output = command(
         "docker", "exec", "-i", container, "/opt/kithmoot-node/runtime/bin/node",
-        "--input-type=module", "-", script=(ASSETS / file).read_text(),
+        "--input-type=module", "-", *(["--link-home"] if link_home else []), script=script,
     )
     return json.loads(output)
+
+
+def link_status(path):
+    """Read only live aggregate home counters. A leftover socket cannot answer."""
+    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as client:
+        client.settimeout(1)
+        client.connect(os.fspath(path))
+        with client.makefile("rb") as source:
+            raw = source.read(2049)
+    if len(raw) > 2048:
+        return None
+    data = json.loads(raw)
+    fields = ("activeStreams", "maxStreams", "refusedCapacity", "setupFailures")
+    if (not isinstance(data, dict) or data.get("role") != "home"
+            or type(data.get("peerConnected")) is not bool
+            or any(type(data.get(key)) is not int or data[key] < 0 for key in fields)
+            or not 0 <= data["activeStreams"] <= data["maxStreams"] or data["maxStreams"] == 0):
+        return None
+    return {key: data[key] for key in ("peerConnected", *fields)}
 
 
 def wildbloom_status(container):
@@ -111,7 +138,10 @@ def gateway_certificate(container):
     }
 
 
-def doctor(container):
+def doctor(container, link_home=False):
+    if link_home:
+        checks = managed_probe(container, "link-checks.mjs", True)["checks"]
+        return {"checkedAt": datetime.now(timezone.utc).isoformat(), "checks": checks}
     # The doctor exits nonzero if an individual check fails. Its output is
     # still a report. The mounted public cert lets it check the local pilot.
     output = command(
@@ -119,13 +149,11 @@ def doctor(container):
         "/opt/kithmoot-node/kithmoot-node", "doctor", "--state", "/data/managed", check=False,
     )
     report = json.loads(output)
-    return {
-        "checkedAt": datetime.now(timezone.utc).isoformat(),
-        "checks": [{"name": check["name"], "ok": check["ok"] is True} for check in report["checks"]
-                   if re.fullmatch(r"STUN-(UDP|TCP|TLS)-[0-9]+", check["name"])
-                   or check["name"] in {"storage-reserve", "local-supervisor", "local-DNS",
-                                        "HTTPS-profile-and-identity", "WSS-authentication-challenge"}],
-    }
+    checks = [{"name": check["name"], "ok": check["ok"] is True} for check in report["checks"]
+              if re.fullmatch(r"STUN-(UDP|TCP|TLS)-[0-9]+", check["name"])
+              or check["name"] in {"storage-reserve", "local-supervisor", "local-DNS",
+                                   "HTTPS-profile-and-identity", "WSS-authentication-challenge"}]
+    return {"checkedAt": datetime.now(timezone.utc).isoformat(), "checks": checks}
 
 
 def resources(*containers):
@@ -267,6 +295,8 @@ def network_driver(containers):
 class Operator:
     def __init__(self, compose):
         self.compose = compose
+        self.link_home = any(Path(option).name == "compose.link-home.yaml" for option in compose)
+        self.status_socket = os.environ.get("ROOM_LINK_STATUS_SOCKET", "/run/forgesworn-room-link-home/status.sock")
         self.lock = Lock()
         self.last_sample = None
         self.sampled_at = 0
@@ -317,6 +347,7 @@ class Operator:
         return {
             "checkedAt": datetime.now(timezone.utc).isoformat(),
             "services": services,
+            **({"linkHome": optional(link_status, self.status_socket)} if self.link_home else {}),
             "ports": host_bindings(containers),
             "hostNetwork": any(row["network"] == "host" for row in containers.values()),
             **((managed.result() or {}) if managed else {}),
@@ -329,7 +360,7 @@ class Operator:
             container = self.containers().get("spry")
             if not container or container["state"] != "running":
                 raise AdminError(409, "Start the managed-room container to run node diagnostics.")
-            result = optional(doctor, container["id"])
+            result = optional(doctor, container["id"], self.link_home)
             if result is None:
                 raise AdminError(503, "The node diagnostic command did not return a report.")
             return result
@@ -340,7 +371,7 @@ class Operator:
         with ThreadPoolExecutor(max_workers=5) as pool:
             host = pool.submit(host_network)
             tor = pool.submit(host_tor)
-            node = pool.submit(optional, managed_probe, running["spry"], "network-status.mjs") if "spry" in running else None
+            node = pool.submit(optional, managed_probe, running["spry"], "network-status.mjs", self.link_home) if "spry" in running else None
             wildbloom = pool.submit(optional, wildbloom_privacy, running["wildbloom"]) if "wildbloom" in running else None
             gateway = pool.submit(optional, gateway_privacy, running["gateway"]) if "gateway" in running else None
         ports = host_bindings(containers)
@@ -356,6 +387,7 @@ class Operator:
             "host": host.result(),
             "tor": tor.result(),
             "node": node.result() if node else None,
+            **({"linkHome": optional(link_status, self.status_socket)} if self.link_home else {}),
             "wildbloom": wildbloom.result() if wildbloom else None,
             "gateway": gateway.result() if gateway else None,
             "bindings": ports,
@@ -369,17 +401,19 @@ class Operator:
         if not self.lock.acquire(timeout=5):
             raise AdminError(409, "A node check or restart is in progress.")
         try:
-            self.last_sample = None
-            containers = self.containers()
-            row = containers.get(service)
-            if not row or row["state"] != "running":
-                raise AdminError(409, "This service is currently stopped.")
-            if shares_network(row, containers.values()):
-                raise AdminError(409, "This service shares its network with other node services.")
-            try:
-                command("docker", "container", "restart", row["id"], timeout=45)
-            except (OSError, subprocess.SubprocessError) as error:
-                raise AdminError(503, "Restart result unavailable. Check the service health.") from error
+            with node_operation(ASSETS.parent) as lock:
+                self.last_sample = None
+                containers = self.containers()
+                row = containers.get(service)
+                if not row or row["state"] != "running":
+                    raise AdminError(409, "This service is currently stopped.")
+                if shares_network(row, containers.values()):
+                    raise AdminError(409, "This service shares its network with other node services.")
+                command("docker", "container", "restart", row["id"], timeout=45, pass_fds=(lock,))
+        except OperationConflict as error:
+            raise AdminError(409, str(error)) from error
+        except (OSError, subprocess.SubprocessError) as error:
+            raise AdminError(503, "Restart result unavailable. Check the service health.") from error
         finally:
             self.lock.release()
 

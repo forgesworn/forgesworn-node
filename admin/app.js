@@ -1,5 +1,5 @@
 import { checkLabel, fields } from './details.js'
-import { renderNetwork } from './network.js'
+import { linkRows, renderNetwork } from './network.js'
 
 const byId = id => document.getElementById(id)
 const summary = byId('summary')
@@ -281,6 +281,9 @@ function renderDetail(data) {
   detailRestart.hidden = Boolean(container.networkShared)
   byId('detail-blocked').hidden = !container.networkShared
   const groups = [
+    ...(selected === 'gateway' && Object.hasOwn(data, 'linkHome') ? [
+      ['Link home adapter', linkRows(data.linkHome).map(([label, value]) => [label, () => value])],
+    ] : []),
     ...detail.groups,
     [managed ? 'Shared managed-room container' : 'Container', [
       ['State', () => container.state],

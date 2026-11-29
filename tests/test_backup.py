@@ -1,0 +1,206 @@
+"""Run the disposable Docker restore tests with FORGESWORN_TEST_DOCKER=1."""
+import io
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import tarfile
+import tempfile
+import unittest
+import uuid
+
+
+SOURCE = Path(__file__).resolve().parents[1]
+IMAGE = "debian:trixie-slim@sha256:a72b4433de1cf7d6bae0c4cee74d0547f58601a643b3375f070c51600d63b6b2"
+
+
+@unittest.skipUnless(os.environ.get("FORGESWORN_TEST_DOCKER") == "1", "disposable Docker fixtures")
+class RestoreTest(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name).resolve()
+        self.project = "restoretest" + uuid.uuid4().hex[:12]
+        self.env = dict(os.environ, FORGESWORN_BACKUP_PASSWORD="fixture", FORGESWORN_RESTORE_YES="1")
+        self.cli = self.root / "bin/forgesworn-node"
+        shutil.copytree(SOURCE / "bin", self.root / "bin")
+        self.compose = ["docker", "compose", "--env-file", ".env"]
+        self.entries = ("spry", "wildbloom", "wok")
+
+    def command(self, *args, check=True, env=None):
+        result = subprocess.run(args, cwd=self.root, env=env or self.env, text=True,
+                                stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=120)
+        if check and result.returncode:
+            self.fail(f"{args} failed\n{result.stdout}")
+        return result
+
+    def install(self, managed):
+        (self.root / ".env").write_text("ROOM_BUNDLE_SHA256=fixture\n" if managed else "")
+        if managed:
+            self.entries = ("spry", "wildbloom")
+            (self.root / "compose.rooms.yaml").write_text("services: {}\n")
+        state = self.root / "state"
+        (state / "tls").mkdir(parents=True)
+        for prefix in ("", "turn-"):
+            for name in ("privkey", "fullchain"):
+                (state / f"tls/{prefix}{name}.pem").write_text("original")
+        if not managed:
+            for name in ("wokd.toml", "spry-turn-secret"):
+                (state / name).write_text("original")
+        (state / ".original").touch()
+        mounts = "".join(f"      - {entry}-state:/{entry}\n" for entry in self.entries)
+        volumes = "".join(f"  {entry}-state: {{}}\n" for entry in self.entries)
+        (self.root / "compose.yaml").write_text(
+            f"name: {self.project}\nservices:\n  fixture:\n    image: {IMAGE}\n"
+            "    network_mode: none\n    command: [sleep, infinity]\n"
+            "    healthcheck:\n      test: [CMD-SHELL, 'test -s /identity && ! test -f /spry/fail']\n"
+            "      interval: 1s\n      timeout: 1s\n      retries: 1\n"
+            "    volumes:\n      - ./state/tls/privkey.pem:/identity:ro\n"
+            + mounts + "      - certbot-webroot:/webroot\nvolumes:\n" + volumes + "  certbot-webroot: {}\n")
+        self.addCleanup(self.command, *self.compose, "down", "-v")
+        self.command(*self.compose, "up", "-d", "--wait")
+        script = ['echo retained > /webroot/proof']
+        for entry in self.entries:
+            script.append(f"echo original > /{entry}/value")
+            script.append(f"touch /{entry}/.original")
+            script.append(f"chmod 600 /{entry}/value && chown 1777:1999 /{entry}/value")
+        if managed:
+            script.append("mkdir -p /spry/managed && echo '{}' >/spry/managed/node.json")
+        self.command(*self.compose, "exec", "-T", "fixture", "sh", "-ec", "\n".join(script))
+
+    def archive(self, failed=False):
+        # Produce a v1 archive independently of the new restore implementation.
+        path = self.root / "candidate.tar"
+        with tarfile.open(path, "w") as arc:
+            arc.add(self.root / "state", arcname="state", filter=lambda e: None if e.name.endswith(".original") else e)
+            identity = tarfile.TarInfo("state/tls/privkey.pem")
+            identity.mode, identity.size = 0o644, len(b"candidate")
+            arc.addfile(identity, io.BytesIO(b"candidate"))
+            for entry in self.entries:
+                node = tarfile.TarInfo(entry)
+                node.type = tarfile.DIRTYPE
+                node.mode = 0o755
+                arc.addfile(node)
+                value = tarfile.TarInfo(entry + "/value")
+                value.size = len(b"candidate")
+                value.mode, value.uid, value.gid = 0o640, 2444, 2555
+                # The recipient helper resolves these names to UID/GID 0.
+                # The archived numeric owner is authoritative on restore.
+                value.uname = value.gname = "root"
+                arc.addfile(value, io.BytesIO(b"candidate"))
+            if "wok" not in self.entries:
+                node = tarfile.TarInfo("spry/managed/node.json")
+                node.size = 2
+                arc.addfile(node, io.BytesIO(b"{}"))
+            if failed:
+                arc.addfile(tarfile.TarInfo("spry/fail"))
+        self.command("sh", "-ec", '. ./bin/backup.sh; backup_password; backup_encrypt candidate.tar candidate.enc')
+        return self.root / "candidate.enc"
+
+    def assert_data(self, original):
+        value = "original" if original else "candidate"
+        expected_stat = "600:1777:1999" if original else "640:2444:2555"
+        self.assertEqual((self.root / "state/.original").exists(), original)
+        script = ["test \"$(cat /webroot/proof)\" = retained", f'test "$(cat /identity)" = {value}']
+        for entry in self.entries:
+            script.extend([f'test "$(cat /{entry}/value)" = {value}',
+                           f'test "$(stat -c %a:%u:%g /{entry}/value)" = {expected_stat}',
+                           ("" if original else "! ") + f"test -f /{entry}/.original"])
+        self.command(*self.compose, "exec", "-T", "fixture", "sh", "-ec", "\n".join(script))
+        self.assertFalse((self.root / "backup/.restore").exists())
+
+    def test_default_healthy(self):
+        self.install(managed=False)
+        archive = self.archive()
+        (self.root / "state/tls/.restart-pending").touch()
+        self.command(self.cli, "restore", archive)
+        self.assert_data(original=False)
+
+    def test_managed_health_failure_rolls_back(self):
+        self.install(managed=True)
+        result = self.command(self.cli, "restore", self.archive(failed=True), check=False)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("unhealthy", result.stdout)
+        self.assert_data(original=True)
+
+    def test_managed_restore_onto_fresh_install(self):
+        self.install(managed=True)
+        archive = self.archive()
+        self.command(*self.compose, "down", "-v")
+        shutil.rmtree(self.root / "state")
+        self.command(self.cli, "restore", archive)
+        result = self.command(*self.compose, "exec", "-T", "fixture", "cat", "/spry/value", "/identity")
+        self.assertEqual(result.stdout, "candidatecandidate")
+        self.assertFalse((self.root / "backup/.restore").exists())
+
+    def test_backup_round_trip_and_early_rejections(self):
+        self.install(managed=False)
+        certbot = self.command("docker", "run", "--rm", "-d", "--network", "none",
+                               "--label", f"com.docker.compose.project={self.project}",
+                               "--label", "com.docker.compose.service=certbot", IMAGE, "sleep", "120").stdout.strip()
+        try:
+            refused = self.command(self.cli, "backup", check=False)
+            self.assertIn("Certbot container is still running", refused.stdout)
+        finally:
+            self.command("docker", "rm", "-f", certbot)
+        self.command(self.cli, "backup")
+        archive, = list((self.root / "backup").glob("*.tar.enc"))
+        for path in (archive, archive.with_name(archive.name + ".meta")):
+            self.assertEqual(path.stat().st_mode & 0o777, 0o600)
+            self.assertEqual(path.stat().st_uid, os.getuid())
+        result = self.command(self.cli, "restore", archive, check=False,
+                              env=dict(self.env, FORGESWORN_BACKUP_PASSWORD="incorrect"))
+        self.assertIn("authentication failed", result.stdout)
+        self.assert_data(original=True)
+        self.command(*self.compose, "exec", "-T", "fixture", "sh", "-ec", "echo changed >/spry/value")
+        self.command(self.cli, "restore")
+        self.assert_data(original=True)
+
+    def test_backup_refuses_a_missing_source_without_creating_an_empty_volume(self):
+        self.install(managed=False)
+        self.command(*self.compose, "down")
+        volume = self.project + "_wildbloom-state"
+        self.command("docker", "volume", "rm", volume)
+        result = self.command(self.cli, "backup", check=False)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("Missing backup source volume(s): " + volume, result.stdout)
+        self.assertNotEqual(self.command("docker", "volume", "inspect", volume, check=False).returncode, 0)
+        self.assertFalse(list((self.root / "backup").glob("*.tar.enc")))
+
+    def test_failed_original_snapshot_leaves_writers_and_state_intact(self):
+        self.install(managed=False)
+        archive = self.archive()
+        shim = self.root / "shim"
+        shim.mkdir()
+        docker = shutil.which("docker")
+        wrapper = shim / "docker"
+        wrapper.write_text('#!/bin/sh\ncase "$*" in *"tar -C /live -cpf /backup/original.tar"*) '
+                           'echo "No space left on device" >&2; exit 1;; esac\n' + f'exec "{docker}" "$@"\n')
+        wrapper.chmod(0o755)
+        result = self.command(self.cli, "restore", archive, check=False,
+                              env=dict(self.env, PATH=str(shim) + ":" + self.env["PATH"]))
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("No space left", result.stdout)
+        self.assert_data(original=True)
+
+    def test_killed_restore_is_recoverable(self):
+        self.install(managed=False)
+        archive = self.archive()
+        shim = self.root / "shim"
+        shim.mkdir()
+        docker = shutil.which("docker")
+        wrapper = shim / "docker"
+        # Kill the restore controller after the replacement has been written,
+        # just before Compose checks it. The recovery invocation uses real Docker.
+        wrapper.write_text('#!/bin/sh\ncase " $* " in *" up -d --wait "*) kill -KILL "$PPID"; exit 1;; esac\n'
+                           + f'exec "{docker}" "$@"\n')
+        wrapper.chmod(0o755)
+        result = self.command(self.cli, "restore", archive, check=False,
+                              env=dict(self.env, PATH=str(shim) + ":" + self.env["PATH"]))
+        self.assertNotEqual(result.returncode, 0)
+        self.assertTrue((self.root / "backup/.restore/original.tar").is_file(), result.stdout)
+        blocked = self.command(self.cli, "backup", check=False)
+        self.assertIn("restore --recover", blocked.stdout)
+        self.command(self.cli, "restore", "--recover")
+        self.assert_data(original=True)
+        self.command(self.cli, "restore", "--recover")

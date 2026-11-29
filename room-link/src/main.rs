@@ -1,8 +1,11 @@
 mod bridge;
 mod pair;
+mod socket;
+mod status;
 
 use std::net::SocketAddr;
 use std::path::PathBuf;
+use std::sync::Arc;
 
 use anyhow::Result;
 use clap::{Args, Parser, Subcommand};
@@ -34,6 +37,11 @@ enum Command {
         #[arg(long)]
         relay_cert_sha256: Option<String>,
     },
+    /// Read the live aggregate counters from a local adapter.
+    Status {
+        #[arg(long)]
+        status_socket: PathBuf,
+    },
     /// Accept the home peer and publish its room gateway.
     Edge {
         #[command(flatten)]
@@ -64,6 +72,9 @@ struct Connection {
     /// Optional operator-issued Link relay admission key file.
     #[arg(long)]
     relay_admission_key_file: Option<PathBuf>,
+    /// Serve local aggregate counters on a Unix socket in a private directory.
+    #[arg(long)]
+    status_socket: Option<PathBuf>,
     /// Maximum concurrent forwarded connections. Use the same cap on the home and edge.
     #[arg(
         long,
@@ -71,6 +82,21 @@ struct Connection {
         value_parser = clap::value_parser!(u16).range(1..=i64::from(bridge::MAX_CONNECTIONS))
     )]
     max_connections: u16,
+}
+
+impl Connection {
+    fn activity(
+        &self,
+        role: Role,
+    ) -> Result<(Arc<status::Activity>, Option<socket::PrivateSocket>)> {
+        let activity = Arc::new(status::Activity::new(role, self.max_connections));
+        let socket = self
+            .status_socket
+            .clone()
+            .map(socket::PrivateSocket::bind)
+            .transpose()?;
+        Ok((activity, socket))
+    }
 }
 
 #[tokio::main]
@@ -84,6 +110,12 @@ async fn main() -> Result<()> {
     };
 
     match CommandLine::parse().command {
+        Command::Status { status_socket } => {
+            println!(
+                "{}",
+                serde_json::to_string(&status::read(&status_socket).await?)?
+            );
+        }
         Command::Provision {
             output,
             relay,
@@ -98,18 +130,20 @@ async fn main() -> Result<()> {
             proxy_socket,
         } => {
             let pair = Pair::load(&connection.pair, Role::Edge)?;
+            let (activity, status_socket) = connection.activity(Role::Edge)?;
             let endpoint = pair
                 .open(connection.relay_admission_key_file.as_deref())
                 .await?;
             let ingress = if let Some(path) = proxy_socket {
-                bridge::Ingress::ProxySocket(bridge::ProxySocket::bind(path)?)
+                bridge::Ingress::ProxySocket(socket::PrivateSocket::bind(path)?)
             } else {
                 bridge::Ingress::Tcp(
                     TcpListener::bind(listen.expect("one edge listener is required")).await?,
                 )
             };
             let result = tokio::select! {
-                result = bridge::edge(&endpoint, pair.peer(), ingress, connection.max_connections) => result,
+                result = bridge::edge(&endpoint, pair.peer(), ingress, activity.clone()) => result,
+                result = activity.serve(status_socket) => result,
                 result = shutdown => result.map_err(Into::into),
             };
             endpoint.close().await;
@@ -117,12 +151,14 @@ async fn main() -> Result<()> {
         }
         Command::Home { connection } => {
             let pair = Pair::load(&connection.pair, Role::Home)?;
+            let (activity, status_socket) = connection.activity(Role::Home)?;
             let card = pair.edge_card()?;
             let endpoint = pair
                 .open(connection.relay_admission_key_file.as_deref())
                 .await?;
             let result = tokio::select! {
-                result = bridge::home(&endpoint, &card, bridge::ROOM_GATEWAY, connection.max_connections) => result,
+                result = bridge::home(&endpoint, &card, bridge::ROOM_GATEWAY, activity.clone()) => result,
+                result = activity.serve(status_socket) => result,
                 result = shutdown => result.map_err(Into::into),
             };
             endpoint.close().await;

@@ -57,98 +57,66 @@ backup_verify() {
     openssl enc -d -aes-256-ctr -K "$DERIVED_KEY" -iv "$DERIVED_IV" -in "$input" -out "$2"
 }
 
-backup_project() {
-    $COMPOSE config --format json | python3 -c 'import json, sys; print(json.load(sys.stdin)["name"])'
-}
-
-backup_create() {
+backup_create_locked() {
+    umask 077
     backup_password
-    project=$(backup_project)
+    spry_volume=$1
+    wildbloom_volume=$2
+    wok_volume=${3:-}
     mkdir -p "$ROOT/backup"
     work=$(mktemp -d "$ROOT/backup/work.XXXXXX")
-    trap '$COMPOSE start; rm -rf "$work"' EXIT INT TERM
+    trap '$COMPOSE start; rm -rf "$work"' EXIT
+    trap 'exit 1' HUP INT TERM
+    # Pre-create as the host user. Docker can fill it even when the
+    # archive contains private files owned by other UIDs inside the volumes.
+    : > "$work/bundle.tar"
     $COMPOSE stop
     set -- \
         -v "$ROOT/state:/state:ro" \
-        -v "${project}_spry-state:/spry:ro" \
-        -v "${project}_wildbloom-state:/wildbloom:ro" \
+        -v "$spry_volume:/spry:ro" \
+        -v "$wildbloom_volume:/wildbloom:ro" \
         -v "$work:/backup"
     entries='state spry wildbloom'
     if [ -z "$ROOM_MANIFEST" ]; then
-        set -- "$@" -v "${project}_wok-state:/wok:ro"
+        set -- "$@" -v "$wok_volume:/wok:ro"
         entries="$entries wok"
     fi
     docker run --rm "$@" \
         debian:trixie-slim@sha256:a72b4433de1cf7d6bae0c4cee74d0547f58601a643b3375f070c51600d63b6b2 \
         tar -C / -cf /backup/bundle.tar $entries
     name=$(date -u +%Y%m%dT%H%M%SZ)
-    backup_encrypt "$work/bundle.tar" "$ROOT/backup/forgesworn-node-$name.tar.enc"
+    destination="$ROOT/backup/forgesworn-node-$name.tar.enc"
+    if [ -e "$destination" ] || [ -e "$destination.meta" ]; then
+        destination="$ROOT/backup/forgesworn-node-$name-${work##*.}.tar.enc"
+    fi
+    backup_encrypt "$work/bundle.tar" "$work/archive.enc"
+    # Publish the authenticated pair only once encryption has completed.
+    python3 - "$work/archive.enc" "$destination" <<'END_PUBLISH'
+import os
+from pathlib import Path
+import sys
+source, destination = map(Path, sys.argv[1:])
+directory = os.open(destination.parent, os.O_RDONLY)
+try:
+    for suffix in (".meta", ""):
+        staged = source.with_name(source.name + suffix)
+        with staged.open("rb") as stream:
+            os.fsync(stream.fileno())
+        staged.rename(destination.with_name(destination.name + suffix))
+        os.fsync(directory)
+finally:
+    os.close(directory)
+END_PUBLISH
     $COMPOSE start
-    trap - EXIT INT TERM
+    trap - EXIT HUP INT TERM
     rm -rf "$work"
-    echo "Created backup/forgesworn-node-$name.tar.enc and .meta. Keep the passphrase separately."
+    echo "Created backup/${destination##*/} and .meta. Keep the passphrase separately."
+}
+
+backup_create() {
+    exec python3 "$ROOT/bin/backup-state.py" "$ROOT" "$ROOM_MANIFEST" backup "" $COMPOSE
 }
 
 backup_restore() {
-    input=${1:-}
-    if [ -z "$input" ]; then
-        input=$(ls -1t "$ROOT"/backup/forgesworn-node-*.tar.enc | head -n 1)
-    fi
-    backup_password
-    project=$(backup_project)
-    mkdir -p "$ROOT/backup"
-    work=$(mktemp -d "$ROOT/backup/restore.XXXXXX")
-    trap 'rm -rf "$work"' EXIT INT TERM
-    backup_verify "$input" "$work/bundle.tar"
-    managed_state=$(docker run --rm -v "$work:/backup" \
-        debian:trixie-slim@sha256:a72b4433de1cf7d6bae0c4cee74d0547f58601a643b3375f070c51600d63b6b2 \
-        sh -ec 'tar -C /backup -xf /backup/bundle.tar
-            if [ -s /backup/spry/managed/node.json ]; then printf managed; fi')
-    test -s "$work/state/tls/fullchain.pem"
-    test -s "$work/state/tls/privkey.pem"
-    test -d "$work/spry"
-    test -d "$work/wildbloom"
-    if [ -n "$ROOM_MANIFEST" ]; then
-        if [ "$managed_state" != managed ]; then
-            echo 'This archive does not contain managed room state.' >&2
-            exit 1
-        fi
-    else
-        if [ "$managed_state" = managed ]; then
-            echo 'Restore this archive into a managed-room install.' >&2
-            exit 1
-        fi
-        test -d "$work/wok"
-        test -s "$work/state/spry-turn-secret"
-        test -s "$work/state/wokd.toml"
-    fi
-    if [ "${FORGESWORN_RESTORE_YES:-}" != "1" ]; then
-        printf 'Restore %s and replace current state? [y/N] ' "$input" >&2
-        IFS= read -r answer
-        if [ "$answer" != "y" ] && [ "$answer" != "Y" ]; then
-            echo 'Restore cancelled. No state was changed.' >&2
-            exit 1
-        fi
-    fi
-    $COMPOSE down -v
-    rm -rf "$ROOT/state"
-    mkdir -p "$ROOT/state"
-    cp -a "$work/state/." "$ROOT/state/"
-    $COMPOSE create
-    set -- \
-        -v "$work:/restore:ro" \
-        -v "${project}_spry-state:/spry" \
-        -v "${project}_wildbloom-state:/wildbloom"
-    if [ -z "$ROOM_MANIFEST" ]; then
-        set -- "$@" -v "${project}_wok-state:/wok"
-    fi
-    docker run --rm "$@" \
-        debian:trixie-slim@sha256:a72b4433de1cf7d6bae0c4cee74d0547f58601a643b3375f070c51600d63b6b2 \
-        sh -ec 'cp -a /restore/spry/. /spry/
-            cp -a /restore/wildbloom/. /wildbloom/
-            if [ -d /wok ]; then cp -a /restore/wok/. /wok/; fi'
-    $COMPOSE up -d --wait
-    trap - EXIT INT TERM
-    rm -rf "$work"
-    echo 'Restore completed and services are healthy. Run setup verify and your room/storage checks.'
+    exec python3 "$ROOT/bin/backup-state.py" "$ROOT" "$ROOM_MANIFEST" restore "${1:-}" $COMPOSE
 }

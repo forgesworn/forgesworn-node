@@ -32,7 +32,7 @@ export function fields({ count, bytes, lease }) {
       title: 'Spry',
       description: 'STUN address discovery and TURN media relay.',
       container: 'spry',
-      checks: ['STUN-'],
+      checks: ['STUN-', 'link-STUN-TLS'],
       groups: [
         ['Relay usage', [
           ['Active allocations', m => count(m.allocations)],
@@ -57,7 +57,7 @@ export function fields({ count, bytes, lease }) {
       title: 'Wok',
       description: 'Private event storage and relay connections for managed rooms.',
       container: 'spry',
-      checks: ['WSS-authentication-challenge', 'storage-reserve'],
+      checks: ['WSS-authentication-challenge', 'link-WSS-upgrade', 'storage-reserve'],
       groups: [
         ['Relay activity', [
           ['Synced rooms', m => count(m.rooms)],
@@ -95,7 +95,7 @@ export function fields({ count, bytes, lease }) {
           ['Maximum blob size', m => bytes(m.maxBlobBytes)],
           ['Direct HTTPS mirrors', m => state(m.directMirrors)],
           ['Storage proofs', m => state(m.storageProofs)],
-          ['Health endpoint', (_m, data) => data.host && `https://${data.host}/healthz`],
+          ['Health endpoint', (_m, data) => Object.hasOwn(data, 'linkHome') ? 'Private to this node' : data.host && `https://${data.host}/healthz`],
         ]],
       ],
     },
@@ -103,7 +103,8 @@ export function fields({ count, bytes, lease }) {
       title: 'Gateway',
       description: 'HTTPS, WebSocket and TURN-over-TLS routing.',
       container: 'gateway',
-      checks: ['HTTPS-profile-and-identity', 'WSS-authentication-challenge', 'STUN-TLS-443', 'local-DNS'],
+      checks: ['HTTPS-profile-and-identity', 'WSS-authentication-challenge', 'STUN-TLS-443', 'local-DNS',
+        'link-HTTPS-profile-and-identity', 'link-WSS-upgrade', 'link-STUN-TLS'],
       groups: [
         ['Installed HTTPS certificate', [
           ['Subject', m => m.subject],
@@ -113,7 +114,7 @@ export function fields({ count, bytes, lease }) {
         ['Routes', [
           ['Managed room API', (_m, data) => data.host && `https://${data.host}/node/v1/info`],
           ['Private relay', (_m, data) => data.host && `wss://${data.host}/events`],
-          ['Blob storage health', (_m, data) => data.host && `https://${data.host}/healthz`],
+          ['Blob storage health', (_m, data) => Object.hasOwn(data, 'linkHome') ? 'Closed at the Link gateway' : data.host && `https://${data.host}/healthz`],
           ['TURN TLS hostname', (_m, data) => data.host && `turn.${data.host}`],
         ]],
       ],
@@ -123,6 +124,9 @@ export function fields({ count, bytes, lease }) {
 
 export function checkLabel(name) {
   const labels = {
+    'link-HTTPS-profile-and-identity': 'Loopback Link gateway serves the expected HTTPS profile and identity',
+    'link-WSS-upgrade': 'Loopback Link gateway upgrades the secure Wok WebSocket',
+    'link-STUN-TLS': 'Loopback Link gateway returns a TURN/TLS STUN binding reply',
     'local-supervisor': 'Local supervisor readiness',
     'storage-reserve': 'Required free disk space',
     'local-DNS': 'DNS resolves to configured node address',
