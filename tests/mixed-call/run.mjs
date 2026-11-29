@@ -548,19 +548,21 @@ async function runMixed() {
         } else {
             await recoverDesktop('first-cut');
         }
-        // Stop only the desktop listener immediately around the expiry of an
-        // observed desktop TURN credential. If the first cut used most of its
-        // lifetime, use the desktop's next real credential.
-        let targetExpiry = originals.get(1) * 1000;
-        if (targetExpiry < Date.now() + 55000) {
-            const deadline = Date.now() + 90000;
-            while (targetExpiry < Date.now() + 55000 && Date.now() < deadline) {
-                await delay(1000);
-                const records = credentialRequests.filter(r => r.index === 1 && r.status === 200);
-                targetExpiry = Math.max(...records.map(r => r.expiresAt * 1000));
-            }
-        }
-        assert(targetExpiry > Date.now() + 45000, 'A future desktop credential boundary is available');
+        // Select a credential seen on a connected desktop TURN/TLS path.
+        // An unrelated successful mint may belong to a failed probe.
+        const choiceDeadline = Date.now() + 90000;
+        let targetExpiry = 0;
+        do {
+            const peers = (await snapshot(wanted))[1];
+            const expiries = peers.filter(peer => peer.route && Number.isSafeInteger(peer.relayExpiresAt))
+                .map(peer => peer.relayExpiresAt * 1000)
+                .filter(expiry => expiry > Date.now() + 55000);
+            if (expiries.length) targetExpiry = Math.min(...expiries);
+            if (!targetExpiry) await delay(1500);
+        } while (!targetExpiry && Date.now() < choiceDeadline);
+        assert(targetExpiry, 'A future credential was observed on the selected desktop TURN route');
+        const mintObserved = credentialRequests.some(r => r.index === 1 && r.status === 200 && r.expiresAt * 1000 === targetExpiry);
+        log('scheduled-expiry', { secondsUntilExpiry: Math.round((targetExpiry - Date.now()) / 1000), mintObserved });
         await delay(Math.max(0, targetExpiry - 50000 - Date.now()));
         if (!(await measure('healthy-before-boundary', wanted, -1, 43, true))) {
             throw new Error('Five-client precondition unavailable before desktop credential expiry');
