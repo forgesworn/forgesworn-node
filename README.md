@@ -284,6 +284,11 @@ the decrypted archive or an uncompressed copy of the original data, whichever
 is larger. With writers stopped, restore saves and checks the original host and
 volume data. It keeps that copy until Compose reports the replacement healthy.
 A failed restore rolls back and restarts the previously running services.
+Backup, restore, certificate changes and operator restarts take the same
+installation lock. If another operation holds it, wait for that command to
+finish and retry. After an interrupted certificate installation, finish
+`renew` (dedicated) or `sync-certs` (Caddy) before taking another backup.
+You can still restore a known-good archive once the certificate writer exits.
 
 After a power cut or a failed rollback, keep the installation, its Docker
 volumes and `backup/.restore/` together. Run the following command with the
