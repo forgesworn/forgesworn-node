@@ -22,12 +22,12 @@ else
 fi
 
 mkdir "$lab/cert"
-openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj '/CN=ForgeSworn test CA' \
+openssl req -x509 -newkey rsa:2048 -nodes -days 1 -config "$candidate/tests/mixed-call/ca.conf" -subj '/CN=ForgeSworn test CA' \
   -keyout "$lab/cert/ca.key" -out "$lab/cert/ca.crt"
 openssl req -new -newkey rsa:2048 -nodes -subj '/CN=room.call.test' \
   -keyout "$lab/cert/room.key" -out "$lab/cert/room.csr"
 openssl x509 -req -in "$lab/cert/room.csr" -CA "$lab/cert/ca.crt" \
-  -CAkey "$lab/cert/ca.key" -CAcreateserial -days 1 \
+  -CAkey "$lab/cert/ca.key" -CAserial "$lab/cert/ca.srl" -CAcreateserial -days 1 \
   -extfile "$lab/leaf-extensions.conf" -out "$lab/cert/room.crt"
 cat "$lab/cert/room.crt" "$lab/cert/ca.crt" > "$lab/cert/fullchain.pem"
 # The room service runs without root. The containing host lab is mode 0700.
@@ -51,6 +51,11 @@ PY
 docker network create --label "$label" --subnet 172.28.51.0/24 fsn-call-client
 docker network create --label "$label" --subnet 172.28.52.0/24 --internal fsn-call-backbone
 
+if [ "${CALL_ROTATION_ONLY:-0}" = 1 ]; then
+  ROOM_IMAGE="$rooms" sh "$candidate/tests/mixed-call/start-rotation-node.sh"
+  home_network=fsn-call-home-net
+else
+  home_network=fsn-call-home
 docker run -d --name fsn-call-home --label "$label" \
   --net fsn-call-backbone --ip "$home_ip" --cap-add NET_ADMIN \
   --tmpfs /data:uid=10001,gid=10001,mode=0700,size=256m \
@@ -75,6 +80,7 @@ docker run -d --name fsn-call-gateway --label "$label" \
   -v "$lab/cert/fullchain.pem:/etc/nginx/tls/fullchain.pem:ro" \
   -v "$lab/cert/room.key:/etc/nginx/tls/privkey.pem:ro" \
   "$nginx" -g 'daemon off;'
+fi
 
 docker run -d --name fsn-call-front --label "$label" \
   --net fsn-call-client --ip "$edge_ip" -p "127.0.0.1:$https_port:443" \
@@ -106,7 +112,7 @@ docker run --rm --label "$label" --net none \
 docker run -d --name fsn-call-edge --label "$label" --net container:fsn-call-front \
   -v "$artifacts/forgesworn-room-link:/usr/bin/room-link:ro" -v "$lab/provision/pair/edge.json:/edge.json:ro" \
   debian:trixie-slim room-link edge --pair /edge.json --listen 127.0.0.1:9490
-docker run -d --name fsn-call-home-link --label "$label" --net container:fsn-call-home \
+docker run -d --name fsn-call-home-link --label "$label" --net "container:$home_network" \
   -v "$artifacts/forgesworn-room-link:/usr/bin/room-link:ro" -v "$lab/provision/pair/home.json:/home.json:ro" \
   debian:trixie-slim room-link home --pair /home.json
 

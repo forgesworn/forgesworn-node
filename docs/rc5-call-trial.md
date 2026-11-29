@@ -213,7 +213,9 @@ captured the initial credential expiry on three of four clients. The fixture
 now requires all four initial web observations only in the scenario that
 compares their later refresh times. Neither setup applied an interruption.
 
-## Repeat
+## Repeat the source-built RC5 trial
+
+For the signed desktop and deployed web test, use the [shipped-client trial](shipped-call-trial.md).
 
 Use two Apple Silicon Macs. The coordinator needs Docker Desktop, Node.js,
 Python 3, OpenSSL and a KithMoot checkout with the v0.1.194 tag. The driver
@@ -231,7 +233,7 @@ your machine.
 TMPDIR=/tmp python3 tests/mixed-call/fixture.py \
   --m4 "$EMULATOR_SSH_HOST" --kithmoot "$KITHMOOT_CHECKOUT" \
   --relay "$LINK_RELAY_ELF" --adapter-package "$RC4_ARM64_ARCHIVE" \
-  --apk "$ANDROID_APK"
+  --apk "$ANDROID_APK" --kithmoot-revision v0.1.194
 ```
 
 Pass `--kithmoot-revision` with an immutable commit to exercise a candidate
