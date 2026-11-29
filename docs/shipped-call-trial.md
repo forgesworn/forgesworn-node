@@ -21,6 +21,14 @@ Use `--candidate-release /path/to/record.json --desktop-zip /path/to/archive.zip
 
 The web tree digest covers every regular file in POSIX relative-path order. For each file, hash its UTF-8 path, one NUL byte and the raw 32-byte SHA-256 of its contents into the running SHA-256. The inventory count includes `sw.js`. The extra paths are deployed files absent from both the driver's `app/public` tree and the service worker's precache. Once a release is published, verify its archives and public deployment and add its record under `client-releases/<version>.json`.
 
+### Select the Android package
+
+The Android default is 0.6.191. To repeat that release explicitly, pass `--android-release 0.6.191`. The fixture checks the APK digest, production signing certificate, application ID, version name and version code using the coordinator’s Android SDK Build Tools (`apksigner` and `aapt`). It verifies the installed base APK digest on the disposable emulator’s primary profile. The published checksums and signing identity are recorded in the [KithMoot release metadata](https://github.com/forgesworn/kithmoot/blob/v0.1.195/site/android-release.json).
+
+To exercise a signed Android candidate, add `--android-candidate /path/to/record.json --apk /path/to/candidate.apk` to the mixed-client command. Supply a trusted record in the format of the [published Android record](../tests/mixed-call/android-releases/0.6.191.json) using the candidate’s actual version, version code and SHA-256. The candidate must carry the established application ID and production signer. This selection works with `--kithmoot-revision`, `--client-release` and `--candidate-release`.
+
+After publication, independently verify the published APK before adding its record under `android-releases/<version>.json`. Records become selectable immediately. Changing the default is a separate edit after the published release and field verification.
+
 ## Read the measurements
 
 The three browsers and Electron report the first observed increase in incoming audio packets and audio energy, and the first increase in decoded camera frames, for each peer. Times are upper bounds from the return of the desktop listener or the first successful check of the replacement certificate. Signed access, fresh TURN credentials, signalling and ICE transitions have separate timestamps. Two consecutive full media windows, Android's decoded-frame counters and chat arriving on all five clients provide the end-to-end checks. Android exposes each sender’s decoded camera frames in its connection sheet. Per-sender audio playback on the handset and Wi-Fi/mobile handoff remain field checks.

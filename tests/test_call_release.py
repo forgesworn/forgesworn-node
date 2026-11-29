@@ -66,3 +66,42 @@ class ClientReleaseTests(unittest.TestCase):
             git.return_value = self.release.driver_commit
             self.assertEqual(fixture.driver_revision(args, self.release), self.release.driver_commit)
             self.assertEqual(git.call_args.args[0][-1], self.release.driver_commit + "^{commit}")
+
+
+class AndroidReleaseTests(unittest.TestCase):
+    def setUp(self):
+        from android_release import AndroidRelease, DEFAULT_RELEASE, RELEASES
+        self.release = AndroidRelease.read(RELEASES / (DEFAULT_RELEASE + ".json"))
+
+    def test_local_record_cannot_override_the_trusted_signer_or_app(self):
+        from android_release import AndroidRelease
+        with TemporaryDirectory() as directory:
+            path = Path(directory, "candidate.json")
+            for changed in ({"signer_sha256": "0" * 64}, {"application_id": "dev.other.app"}):
+                path.write_text(json.dumps(dict(asdict(self.release), **changed)))
+                with self.assertRaisesRegex(ValueError, "published KithMoot"):
+                    AndroidRelease.read(path)
+
+    def test_rejects_an_apk_with_wrong_signer_or_manifest(self):
+        import android_release
+        signature = f"Signer #1 certificate SHA-256 digest: {self.release.signer_sha256}\n"
+        manifest = (f"package: name='{self.release.application_id}' versionCode='{self.release.version_code}' "
+                    f"versionName='{self.release.version}'\n")
+        with patch.object(android_release, "build_tools", return_value=Path("/tools")):
+            for signatures, badging, message in (
+                (signature.replace(self.release.signer_sha256, "0" * 64), manifest, "signing certificate"),
+                (signature + signature.replace("#1", "#2"), manifest, "signing certificate"),
+                (signature, manifest.replace(self.release.version, "0.0.0"), "application ID or version"),
+                (signature, manifest.replace(str(self.release.version_code), "1"), "application ID or version"),
+                (signature, manifest.replace(self.release.application_id, "dev.other.app"), "application ID or version"),
+                (signature, manifest + "application-debuggable\n", "non-debuggable"),
+            ):
+                with self.subTest(message=message), patch.object(subprocess, "check_output", side_effect=[signatures, badging]):
+                    with self.assertRaisesRegex(ValueError, message):
+                        android_release.verify_apk(Path("candidate.apk"), self.release)
+
+    def test_android_candidate_requires_local_apk(self):
+        result = subprocess.run([sys.executable, "-B", str(MIXED / "fixture.py"), "--android-candidate", "local.json",
+                                 "--m4", "unused", "--kithmoot", ".", "--relay", "."], capture_output=True, text=True)
+        self.assertEqual(result.returncode, 2)
+        self.assertIn("--android-candidate requires --apk", result.stderr)
