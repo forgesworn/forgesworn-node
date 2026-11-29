@@ -11,7 +11,7 @@ TMPDIR=/tmp python3 -B tests/mixed-call/fixture.py \
   --m4 "$EMULATOR_SSH_HOST" --kithmoot "$KITHMOOT_CHECKOUT" --relay "$LINK_RELAY_ELF"
 ```
 
-The command runs a short desktop outage and a separate outage long enough for all four desktop TURN credentials to expire. Each gets a new node identity, room, desktop profile, browser profiles and Android AVD. Use `--ordinary-only` or `--expiry-only` to run one case. Add `--rotation-only` to run a separate room where the operator replaces the certificate during the call.
+The command runs a short desktop outage and a separate outage long enough for all four desktop TURN credentials to expire. Each gets a new node identity, room, desktop profile, browser profiles and Android AVD. Use `--ordinary-only` or `--expiry-only` to run one case. Use `--rotation-only` to run a separate room where the operator replaces the certificate during the call. To compare an unshipped source revision in the same scenario, also supply `--kithmoot-revision COMMIT`.
 
 For an offline copy of the release inputs, pass `--desktop-zip`, `--apk`, `--adapter-package` and `--shipped-web`. The last argument is the complete deployed `j/` directory. Use `--client-release 0.1.195` to repeat the original release trial. Supply its archived web directory once the public app moves on. The original deployment contains 625 files and its tree digest is `5c6e7b3693657e22971da6b9335f82978f2459561d7834a8e1b69a97f14e1593`.
 
@@ -24,3 +24,22 @@ The web tree digest covers every regular file in POSIX relative-path order. For 
 ## Read the measurements
 
 The three browsers and Electron report the first observed increase in incoming audio packets and audio energy, and the first increase in decoded camera frames, for each peer. Times are upper bounds from the return of the desktop listener or the first successful check of the replacement certificate. Signed access, fresh TURN credentials, signalling and ICE transitions have separate timestamps. Two consecutive full media windows, Android's decoded-frame counters and chat arriving on all five clients provide the end-to-end checks. Android exposes each sender’s decoded camera frames in its connection sheet. Per-sender audio playback on the handset and Wi-Fi/mobile handoff remain field checks.
+
+## KithMoot 0.1.195 and Node RC5
+
+The signed desktop reported version 0.1.195 with Electron 44.9.3. Its archive SHA-256 began `f8d4daa3`, the Android APK `7a121e81` and the Linux ARM64 adapter `6a985a75`. Fetching the web app from the public origin reproduced the complete tree hash above. Each scenario used a separate room.
+
+| Desktop outage | Time offline | All four desktop peers first observed with incoming audio energy and decoded camera | Two consecutive complete room windows |
+| --- | ---: | ---: | ---: |
+| Short | 9.245 s | ≤14.247 s | 20.750 s |
+| All four active TURN logins expired | 194.503 s | ≤54.918 s | 60.043 s |
+
+During the longer cut, all six media directions between the three browsers and all three remaining Android links advanced at the midpoint. All four desktop logins expired offline. Signed access and the new credential arrived 1.325 s and 1.369 s after the restart request. All four selected desktop connections then used newly minted credentials. The last desktop peer reached connected at 39.740 s after listener return. The largest gap between media samples was 13.986 s, so the observed media times are upper bounds.
+
+The three unaffected browsers logged four room WebSocket closes during the short outage and its recovery. They logged 68 during the long outage itself and another three after listener return. The keeper has two room sockets. This gives the isolated-peer signalling change a directly observable comparison.
+
+### Certificate replacement on 0.1.195
+
+The operator installed a fresh leaf for both names with the existing key and issuing CA. HTTPS and TURN/TLS presented the replacement within 1.859 s of the request. Spry and the gateway restarted, and all 25 original relay allocation sockets disappeared.
+
+All media paths advanced in the window from 61.268 to 70.422 s after the new certificate was served. The next windows lost the keeper’s Android path while the 12 web and desktop directions continued to carry audio and camera. Several replacement connections appeared for the same Android peer. The trial missed the two-consecutive-window check within its 120 s budget. At the later Android checkpoint, all four senders advanced by 21–45 decoded frames. Messages from the keeper and desktop reached Android, and its reply reached all four other clients.

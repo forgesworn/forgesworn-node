@@ -128,8 +128,6 @@ def main():
     packaged = not (args.two_rooms or args.kithmoot_revision)
     if not packaged and (args.shipped_web or args.desktop_zip or args.client_release or args.candidate_release):
         parser.error("Packaged release options require a mixed-client trial without a source build")
-    if args.rotation_only and not packaged:
-        parser.error("The rotation trial uses packaged clients")
     kind = "candidate" if args.candidate_release else "shipped"
     release = None
     if args.candidate_release:
