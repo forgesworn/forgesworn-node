@@ -70,33 +70,67 @@ session starts without recording individual guest requests or connections.
    install the new chain in `fullchain.pem` and `turn-fullchain.pem` and the
    new key in `privkey.pem` and `turn-privkey.pem`, then run
    `./bin/forgesworn-node restart` between calls.
-3. **Build and provision the pair.** From the repository root on each Linux
-   machine, build the adapter with Rust 1.94.1 or newer. On the home node,
-   provision one pair using the approved relay URL in `LINK_RELAY_URL`.
+3. **Install the adapter on each Linux machine.** The release archives contain
+   the native binary and systemd units. They support x86-64 and ARM64 Linux
+   with glibc 2.35 or newer. Set `VERSION` to the release you intend to install.
+   Run these commands from a fresh download directory as your normal user.
 
    ```sh
-   cargo build --manifest-path room-link/Cargo.toml --release --locked
-   room-link/target/release/forgesworn-room-link provision \
-     --output state/room-link --relay "$LINK_RELAY_URL"
+   VERSION=v0.1.0-rc.4
+   package="forgesworn-room-link-linux-$(uname -m)"
+   base="https://github.com/forgesworn/forgesworn-node/releases/download/$VERSION"
+   curl -fLO "$base/$package.tar.gz"
+   curl -fLO "$base/SHA256SUMS"
+   awk -v archive="$package.tar.gz" '$2 == archive { print }' SHA256SUMS | sha256sum -c -
+   tar -xzf "$package.tar.gz"
+   sudo install -m 0755 "$package/forgesworn-room-link" /usr/local/bin/
+   sudo install -m 0644 "$package"/systemd/*.service /etc/systemd/system/
+   sudo install -D -m 0644 "$package/systemd/forgesworn-room-link.conf" /usr/lib/sysusers.d/forgesworn-room-link.conf
+   sudo systemd-sysusers /usr/lib/sysusers.d/forgesworn-room-link.conf
+   sudo install -d -m 0755 /etc/forgesworn-room-link
+   sudo systemctl daemon-reload
    ```
 
-   For a pinned relay, add `--relay-cert-sha256` with the fingerprint verified
-   through the relay operator. Transfer `edge.json` through the edge's private
-   administration channel and restrict it to the edge service user with mode
-   `0600`. Keep `home.json` on the home node. Use a different Link pair for
-   every home node and keep the files in each operator's protected backup.
-4. **Start the two adapters.** Run these under your service manager as
-   dedicated users with read access to their own pair files. Grant the edge
-   `CAP_NET_BIND_SERVICE` where the operating system requires it for 443.
+   To build from a checked-out release, use Rust 1.94.1 with
+   `cargo build --release --locked --manifest-path room-link/Cargo.toml`.
+   The built binary is in `room-link/target/release/` and the same units
+   are in `room-link/systemd/`.
+
+4. **Provision the pair on the home machine.** Use the relay URL you chose.
+   For an explicitly pinned relay, add `--relay-cert-sha256` with the
+   fingerprint verified through its operator.
 
    ```sh
-   # On the edge, with its private copy of edge.json
-   room-link/target/release/forgesworn-room-link edge \
-     --pair /path/to/edge.json --listen "$EDGE_IP:443"
-
-   # On the home node
-   room-link/target/release/forgesworn-room-link home --pair state/room-link/home.json
+   forgesworn-room-link provision --output state/room-link --relay "$LINK_RELAY_URL"
+   sudo install -m 0600 -o forgesworn-room-link-home state/room-link/home.json /etc/forgesworn-room-link/home.json
    ```
+
+   Transfer `edge.json` through the edge's private administration channel.
+   On the edge, run
+   `sudo install -m 0600 -o forgesworn-room-link-edge edge.json /etc/forgesworn-room-link/edge.json`.
+   Use a separate pair per home node and protect each operator's backup.
+
+5. **Start the services.** The edge unit defaults to a dedicated TCP 443
+   listener. For an edge that already serves HTTPS, configure the socket
+   described below before starting it. When the relay requires an admission
+   key, install that host's key with mode 0600 owned by its adapter user.
+   In the relevant `/etc/forgesworn-room-link/home.env` or `edge.env`, set
+   `RELAY_ADMISSION="--relay-admission-key-file /etc/forgesworn-room-link/home.key"`
+   (use `edge.key` on the edge). For a custom connection limit, also set
+   `LINK_CAPACITY="--max-connections 128"` with your chosen value on both hosts.
+
+   ```sh
+   # On the edge
+   sudo systemctl enable --now forgesworn-room-link-edge
+   # On the home
+   sudo systemctl enable --now forgesworn-room-link-home
+   ```
+
+   Read live local counts with
+   `sudo forgesworn-room-link status --status-socket /run/forgesworn-room-link-home/status.sock`.
+   Use the corresponding `forgesworn-room-link-edge` directory on the edge
+   to see its capacity refusals. The home dashboard can read its socket when
+   the dashboard user belongs to the `forgesworn-room-link-home` group.
 
    Allow TCP 443 to the edge from the intended clients and outbound WSS from
    both adapters to the approved relay. Use WSS on TCP 443 when the home
@@ -120,15 +154,24 @@ proxy's ordinary HTTPS handling as the fallback for other hostnames.
 ```sh
 forgesworn-room-link edge --pair /path/to/edge.json \
   --relay-admission-key-file /path/to/edge.key \
-  --proxy-socket /run/forgesworn-rooms-edge/rooms.sock
+  --proxy-socket /run/forgesworn-room-link-edge/rooms.sock
 ```
 
 The owning service needs write access to the socket directory. Use a private
 directory such as mode `0750` and a group restricted to the edge adapter and
 its trusted proxy. The adapter creates the socket with mode `0660`.
 With systemd, assign that group and use
-`RuntimeDirectory=forgesworn-rooms-edge` and `RuntimeDirectoryMode=0750`.
+`RuntimeDirectory=forgesworn-room-link-edge` and `RuntimeDirectoryMode=0750`.
 This also clears the socket if the adapter is killed.
+
+With the release units, set the following in
+`/etc/forgesworn-room-link/edge.env` and grant the trusted front proxy access
+to the `forgesworn-room-link-edge` group. Use that socket path in the proxy
+configuration below. Restart the proxy after changing its group membership.
+
+```ini
+EDGE_INGRESS="--proxy-socket /run/forgesworn-room-link-edge/rooms.sock"
+```
 
 For a front proxy that supports PROXY v1 over a Unix socket, for example
 Caddy Layer 4 v0.1.2, put the match before the normal TLS wrapper. Substitute
@@ -143,7 +186,7 @@ servers :443 {
             route @rooms {
                 proxy {
                     proxy_protocol v1
-                    upstream unix//run/forgesworn-rooms-edge/rooms.sock
+                    upstream unix//run/forgesworn-room-link-edge/rooms.sock
                 }
             }
         }
@@ -165,8 +208,8 @@ can supply the address used by that home node for per-source limits.
 
 The check covers public room identity, the Wok WebSocket, TURN/TLS with
 certificate verification and refusal of private routes. Use the local
-operator dashboard for room counts and resource use. Its direct-gateway probes
-assume a public listener on the node. The off-network command above checks
+operator dashboard for room counts and resource use. The dashboard tests the local Link gateway and
+reads the home adapter’s live counters from its status socket. The off-network command above checks
 the Link route. To exercise the full path, run `./bin/forgesworn-node pair`
 on the home node, pair the keeper in KithMoot and admit a fresh browser into a
 disposable room. Exchange messages, audio, video and a screen share each way.
