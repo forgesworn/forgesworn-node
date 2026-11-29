@@ -5,25 +5,29 @@ import os
 from pathlib import Path
 import sys
 
+LINK_TLS_JOURNAL = "state/tls/.link-install.json"
+
 
 class OperationConflict(RuntimeError):
     pass
 
 
-def acquire(root, fd, recovery=False):
+def acquire(root, fd, recovery=False, allow_incomplete_tls=False):
     try:
         fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
     except BlockingIOError:
         raise OperationConflict("Another node operation is running. Retry when it finishes.") from None
     if not recovery and (root / "backup" / ".restore").exists():
         raise OperationConflict("Interrupted restore. Run ./bin/forgesworn-node restore --recover first.")
+    if not allow_incomplete_tls and (root / LINK_TLS_JOURNAL).exists():
+        raise OperationConflict("Interrupted Link Home TLS install. Run install-tls with your certificate and key first.")
 
 
 @contextmanager
-def node_operation(root, recovery=False):
+def node_operation(root, recovery=False, allow_incomplete_tls=False):
     fd = os.open(root, os.O_RDONLY)
     try:
-        acquire(root, fd, recovery)
+        acquire(root, fd, recovery, allow_incomplete_tls)
         yield fd
     finally:
         os.close(fd)

@@ -261,7 +261,7 @@ def main():
     root = Path(root)
     backup = root / "backup"
     recovery = command == "restore" and source == "--recover"
-    with node_operation(root, recovery=recovery) as lock:
+    with node_operation(root, recovery=recovery, allow_incomplete_tls=command == "restore") as lock:
         backup.mkdir(mode=0o700, exist_ok=True)
         operation = Restore(root, bool(manifest), compose, lock)
         if command == "restore" and source == "--recover":

@@ -58,18 +58,30 @@ session starts without recording individual guest requests or connections.
 
    ```sh
    sudo ip -4 addr add "$EDGE_IP/32" dev lo
-   install -d -m 0700 state state/tls
-   install -m 0644 "$CERT_CHAIN" state/tls/fullchain.pem
-   install -m 0644 "$CERT_KEY" state/tls/privkey.pem
+   ./bin/forgesworn-node install-tls --public-host "$ROOM_HOST" "$CERT_CHAIN" "$CERT_KEY"
    ./bin/forgesworn-node setup --link-home --non-interactive \
      --public-host "$ROOM_HOST" --public-ip "$EDGE_IP" --owner-key "$OWNER_NPUB" \
      --room-bundle "$BUNDLE" --room-bundle-sha256 "$MANIFEST_SHA256"
    ```
 
-   Managed Spry uses the combined certificate for both its TLS paths. To renew,
-   install the new chain in `fullchain.pem` and `turn-fullchain.pem` and the
-   new key in `privkey.pem` and `turn-privkey.pem`, then run
-   `./bin/forgesworn-node restart` between calls.
+   The installer checks that the chain is trusted, covers both hostnames and
+   matches the unencrypted private key. Spry accepts RSA (2048–8192 bits),
+   ECDSA P-256 or P-384, and Ed25519 keys. For a private CA, set `SSL_CERT_FILE`
+   to a PEM file containing its trusted root and configure your clients to
+   trust that root as well. The first install writes both certificate pairs
+   without starting the node.
+
+   After your DNS-01 client issues a renewed certificate, install it between
+   calls using the hostname already configured on the node.
+
+   ```sh
+   ./bin/forgesworn-node install-tls "$CERT_CHAIN" "$CERT_KEY"
+   ```
+
+   Matching files leave active calls alone. A changed pair restarts its
+   running service to load the new certificate, which can interrupt calls.
+   Keep the issued chain and key outside `state/tls` so you can rerun the
+   command with those same files if installation stops partway through.
 3. **Install the adapter on each Linux machine.** The release archives contain
    the native binary and systemd units. They support x86-64 and ARM64 Linux
    with glibc 2.35 or newer. Set `VERSION` to the release you intend to install.
