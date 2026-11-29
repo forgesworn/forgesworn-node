@@ -182,7 +182,7 @@ def main():
         choices = [name for name, selected in (("ordinary", args.ordinary_only), ("expiry", args.expiry_only),
                                                ("rotation", args.rotation_only), ("two-rooms", args.two_rooms)) if selected]
         if not choices:
-            choices = ["ordinary", "expiry"] if release else ["combined"]
+            choices = ["ordinary", "expiry", "rotation"] if release else ["combined"]
         failures = []
         for choice in choices:
             try:

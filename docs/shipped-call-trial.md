@@ -11,7 +11,7 @@ TMPDIR=/tmp python3 -B tests/mixed-call/fixture.py \
   --m4 "$EMULATOR_SSH_HOST" --kithmoot "$KITHMOOT_CHECKOUT" --relay "$LINK_RELAY_ELF"
 ```
 
-The command runs a short desktop outage and a separate outage long enough for all four desktop TURN credentials to expire. Each gets a new node identity, room, desktop profile, browser profiles and Android AVD. Use `--ordinary-only` or `--expiry-only` to run one case. Use `--rotation-only` to run a separate room where the operator replaces the certificate during the call. To compare an unshipped source revision in the same scenario, also supply `--kithmoot-revision COMMIT`.
+The command runs three independent calls. The first takes the desktop briefly offline. The second keeps it offline until all four desktop TURN credentials expire. In the third, the operator replaces the certificate during the call. Each gets a new node identity, room, desktop profile, browser profiles and Android AVD. Use `--ordinary-only`, `--expiry-only` or `--rotation-only` to select a single case. To compare a source revision in the same scenario, also supply `--kithmoot-revision COMMIT`.
 
 For an offline copy of the release inputs, pass `--desktop-zip`, `--apk`, `--adapter-package` and `--shipped-web`. The last argument is the complete deployed `j/` directory. Use `--client-release 0.1.195` to repeat the original release trial. Supply its archived web directory once the public app moves on. The original deployment contains 625 files and its tree digest is `5c6e7b3693657e22971da6b9335f82978f2459561d7834a8e1b69a97f14e1593`.
 
