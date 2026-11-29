@@ -1,15 +1,13 @@
-use std::fs;
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
-use std::os::unix::fs::PermissionsExt;
-use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
-use anyhow::{Result, ensure};
-use link_endpoint::{Card, Endpoint, NodeId, PathStatus, Session, Stream};
+use crate::socket::PrivateSocket;
+use crate::status::Activity;
+use anyhow::Result;
+use link_endpoint::{Card, Endpoint, NodeId, Session, Stream};
 use tokio::io::{AsyncRead, AsyncWrite, AsyncWriteExt, copy_bidirectional};
-use tokio::net::{TcpListener, TcpStream, UnixListener, UnixStream};
-use tokio::sync::{Semaphore, watch};
+use tokio::net::{TcpListener, TcpStream, UnixStream};
 use tokio::time::{sleep, timeout};
 
 pub const ROOM_GATEWAY: SocketAddr = SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), 9445);
@@ -21,38 +19,7 @@ const RETRY_DELAY: Duration = Duration::from_secs(2);
 
 pub enum Ingress {
     Tcp(TcpListener),
-    ProxySocket(ProxySocket),
-}
-
-pub struct ProxySocket {
-    listener: UnixListener,
-    path: PathBuf,
-}
-
-impl ProxySocket {
-    pub fn bind(path: PathBuf) -> Result<Self> {
-        let parent = path
-            .parent()
-            .filter(|parent| !parent.as_os_str().is_empty())
-            .unwrap_or_else(|| Path::new("."));
-        let directory = fs::metadata(parent)?;
-        ensure!(
-            directory.is_dir() && directory.permissions().mode() & 0o027 == 0,
-            "the proxy socket must be in a private directory (such as mode 0750)"
-        );
-        let socket = Self {
-            listener: UnixListener::bind(&path)?,
-            path,
-        };
-        fs::set_permissions(&socket.path, fs::Permissions::from_mode(0o660))?;
-        Ok(socket)
-    }
-}
-
-impl Drop for ProxySocket {
-    fn drop(&mut self) {
-        let _ = fs::remove_file(&self.path);
-    }
+    ProxySocket(PrivateSocket),
 }
 
 enum Client {
@@ -79,66 +46,55 @@ pub async fn edge(
     endpoint: &Endpoint,
     peer: NodeId,
     ingress: Ingress,
-    max_connections: u16,
+    activity: Arc<Activity>,
 ) -> Result<()> {
-    let (active, sessions) = watch::channel(None);
     tokio::try_join!(
-        accept_home(endpoint, peer, active),
-        serve_clients(ingress, sessions, max_connections)
+        accept_home(endpoint, peer, &activity),
+        serve_clients(ingress, &activity)
     )?;
     Ok(())
 }
 
-async fn accept_home(
-    endpoint: &Endpoint,
-    peer: NodeId,
-    active: watch::Sender<Option<Arc<Session>>>,
-) -> Result<()> {
+async fn accept_home(endpoint: &Endpoint, peer: NodeId, activity: &Activity) -> Result<()> {
     loop {
         let session = endpoint.accept().await?;
         if session.peer() != peer {
             session.close(1).await;
             continue;
         }
-        active.send_replace(Some(Arc::new(session)));
+        activity.set_peer(Some(Arc::new(session)));
         println!("Home node connected through Link");
     }
 }
 
-async fn serve_clients(
-    ingress: Ingress,
-    sessions: watch::Receiver<Option<Arc<Session>>>,
-    max_connections: u16,
-) -> Result<()> {
-    let capacity = Arc::new(Semaphore::new(usize::from(max_connections)));
+async fn serve_clients(ingress: Ingress, activity: &Arc<Activity>) -> Result<()> {
     loop {
         let client = ingress.accept().await?;
-        let session = sessions.borrow().clone();
-        let Some(session) =
-            session.filter(|s| !s.is_closed() && s.path().status == PathStatus::Relayed)
-        else {
+        let Some(session) = activity.connected_peer() else {
+            activity.record_no_peer();
             continue;
         };
-        let Ok(permit) = capacity.clone().try_acquire_owned() else {
+        let Some(permit) = activity.admit() else {
             continue;
         };
+        let activity = activity.clone();
         tokio::spawn(async move {
             let _permit = permit;
-            let _ = forward_client(client, &session).await;
+            let _ = forward_client(client, &session, &activity).await;
         });
     }
 }
 
-async fn forward_client(client: Client, session: &Session) -> Result<()> {
+async fn forward_client(client: Client, session: &Session, activity: &Activity) -> Result<()> {
     match client {
         Client::Tcp(tcp, source) => {
             tcp.set_nodelay(true)?;
             let header = proxy_header(source, tcp.local_addr()?);
-            forward_stream(tcp, header.as_bytes(), session).await
+            forward_stream(tcp, header.as_bytes(), session, activity).await
         }
         // Only the trusted front proxy can reach this socket. The home gateway
         // reads the original PROXY header followed by the client's TLS bytes.
-        Client::ProxySocket(stream) => forward_stream(stream, &[], session).await,
+        Client::ProxySocket(stream) => forward_stream(stream, &[], session, activity).await,
     }
 }
 
@@ -146,13 +102,17 @@ async fn forward_stream(
     mut client: impl AsyncRead + AsyncWrite + Unpin,
     prefix: &[u8],
     session: &Session,
+    activity: &Activity,
 ) -> Result<()> {
     let mut remote = timeout(CONNECT_TIMEOUT, async {
         let mut remote = session.open_stream().await?;
         remote.write_all(prefix).await?;
         Ok::<Stream, anyhow::Error>(remote)
     })
-    .await??;
+    .await
+    .map_err(anyhow::Error::from)
+    .and_then(|stream| stream)
+    .inspect_err(|_| activity.record_setup_failure())?;
     copy_bidirectional(&mut client, &mut remote).await?;
     Ok(())
 }
@@ -172,34 +132,46 @@ pub async fn home(
     endpoint: &Endpoint,
     card: &Card,
     target: SocketAddr,
-    max_connections: u16,
+    activity: Arc<Activity>,
 ) -> Result<()> {
-    let capacity = Arc::new(Semaphore::new(usize::from(max_connections)));
+    let max_connections = activity.limit;
     // Quinn can withhold up to 1/8 of the stream window in retired credit.
     // Allow for that batch, counting the control stream in the window.
     let stream_budget = max_connections + (max_connections + 1) / (STREAM_CREDIT_BATCH_DIVISOR - 1);
     loop {
         if let Ok(session) = endpoint.connect(card).await {
+            let session = Arc::new(session);
+            activity.set_peer(Some(session.clone()));
             session.set_incoming_application_stream_limit(stream_budget);
             println!("Connected to the room edge through Link");
             while let Ok(mut stream) = session.accept_stream().await {
-                let Ok(permit) = capacity.clone().try_acquire_owned() else {
+                let Some(permit) = activity.admit() else {
                     let _ = stream.send.reset(1u32.into());
                     let _ = stream.recv.stop(1u32.into());
                     continue;
                 };
+                let activity = activity.clone();
                 tokio::spawn(async move {
                     let _permit = permit;
-                    let _ = forward_to_gateway(stream, target).await;
+                    let _ = forward_to_gateway(stream, target, &activity).await;
                 });
             }
+            activity.set_peer(None);
         }
         sleep(RETRY_DELAY).await;
     }
 }
 
-async fn forward_to_gateway(mut stream: Stream, target: SocketAddr) -> Result<()> {
-    let mut tcp = timeout(CONNECT_TIMEOUT, TcpStream::connect(target)).await??;
+async fn forward_to_gateway(
+    mut stream: Stream,
+    target: SocketAddr,
+    activity: &Activity,
+) -> Result<()> {
+    let mut tcp = timeout(CONNECT_TIMEOUT, TcpStream::connect(target))
+        .await
+        .map_err(std::io::Error::other)
+        .and_then(|connection| connection)
+        .inspect_err(|_| activity.record_setup_failure())?;
     tcp.set_nodelay(true)?;
     copy_bidirectional(&mut stream, &mut tcp).await?;
     Ok(())
@@ -211,6 +183,8 @@ mod tests {
     use crate::pair::{Pair, Relay, Role};
     use anyhow::Context;
     use link_relay::{RelayConfig, TlsMaterial};
+    use std::fs;
+    use std::os::unix::fs::PermissionsExt;
     use tokio::io::{AsyncBufReadExt, AsyncReadExt, BufReader};
 
     #[tokio::test]
@@ -218,10 +192,10 @@ mod tests {
         let directory = tempfile::tempdir()?;
         let path = directory.path().join("rooms.sock");
         fs::set_permissions(directory.path(), fs::Permissions::from_mode(0o755))?;
-        assert!(ProxySocket::bind(path.clone()).is_err());
+        assert!(PrivateSocket::bind(path.clone()).is_err());
         assert!(!path.exists());
         fs::set_permissions(directory.path(), fs::Permissions::from_mode(0o750))?;
-        let ingress = Ingress::ProxySocket(ProxySocket::bind(path.clone())?);
+        let ingress = Ingress::ProxySocket(PrivateSocket::bind(path.clone())?);
         assert_eq!(fs::metadata(&path)?.permissions().mode() & 0o777, 0o660);
         let _proxy = UnixStream::connect(&path).await?;
         assert!(matches!(ingress.accept().await?, Client::ProxySocket(_)));
@@ -246,12 +220,14 @@ mod tests {
         let edge_endpoint = edge_pair.open(None).await?;
         let ingress = TcpListener::bind("127.0.0.1:0").await?;
         let address = ingress.local_addr()?;
+        let edge_activity = Arc::new(Activity::new(Role::Edge, max_connections));
+        let edge_stats = edge_activity.clone();
         let edge_task = tokio::spawn(async move {
             edge(
                 &edge_endpoint,
                 edge_pair.peer(),
                 Ingress::Tcp(ingress),
-                max_connections,
+                edge_activity,
             )
             .await
         });
@@ -261,13 +237,16 @@ mod tests {
         let mut refused = TcpStream::connect(address).await?;
         assert_eq!(timeout(CONNECT_TIMEOUT, refused.read(&mut [0])).await??, 0);
 
-        for _ in 0..2 {
+        assert_eq!(edge_stats.snapshot().refused_no_peer, 1);
+        for round in 1..=2 {
             let endpoint = home_pair.open(None).await?;
             let card = home_pair.edge_card()?;
             let (done, stop) = tokio::sync::oneshot::channel::<()>();
+            let home_stats = Arc::new(Activity::new(Role::Home, max_connections));
+            let home_activity = home_stats.clone();
             let home_task = tokio::spawn(async move {
                 tokio::select! {
-                    result = home(&endpoint, &card, target, max_connections) => result?,
+                    result = home(&endpoint, &card, target, home_activity) => result?,
                     _ = stop => {}
                 }
                 endpoint.close().await;
@@ -278,13 +257,20 @@ mod tests {
                 .context("waiting for the authenticated route")??;
             timeout(
                 Duration::from_secs(15),
-                exchange_concurrently(address, &gateway, max_connections),
+                exchange_concurrently(address, &gateway, &home_stats, &edge_stats),
             )
             .await
             .context("exercising the configured connection budget")??;
+            assert_eq!(edge_stats.snapshot().refused_capacity, round);
             done.send(())
                 .map_err(|_| anyhow::anyhow!("home task stopped early"))?;
             home_task.await??;
+            timeout(CONNECT_TIMEOUT, async {
+                while edge_stats.snapshot().peer_connected {
+                    sleep(Duration::from_millis(10)).await;
+                }
+            })
+            .await?;
         }
 
         edge_task.abort();
@@ -292,11 +278,78 @@ mod tests {
         Ok(())
     }
 
+    #[tokio::test]
+    async fn home_status_tracks_edge_loss_and_reconnect_with_the_same_adapter() -> Result<()> {
+        let mut config = RelayConfig::default();
+        let tls = TlsMaterial::self_signed(&config.hosts)?;
+        let pin = tls.fingerprint();
+        config.tls = Some(tls);
+        let relay = link_relay::start(config).await?;
+        let directory = tempfile::tempdir()?;
+        let state = directory.path().join("pair");
+        Pair::provision(&state, Relay::new(relay.url("127.0.0.1"), Some(pin))?)?;
+        let home_pair = Pair::load(&state.join("home.json"), Role::Home)?;
+        let edge_pair = Pair::load(&state.join("edge.json"), Role::Edge)?;
+        let edge_endpoint = edge_pair.open(None).await?;
+        let home_endpoint = home_pair.open(None).await?;
+        let card = home_pair.edge_card()?;
+        let gateway = TcpListener::bind("127.0.0.1:0").await?;
+        let target = gateway.local_addr()?;
+        let activity = Arc::new(Activity::new(Role::Home, 7));
+        let home_task = tokio::spawn({
+            let activity = activity.clone();
+            async move { home(&home_endpoint, &card, target, activity).await }
+        });
+        timeout(Duration::from_secs(15), async {
+            let first = edge_endpoint.accept().await?;
+            let mut held = Vec::new();
+            for _ in 0..7 {
+                let mut stream = first.open_stream().await?;
+                stream.write_all(b"x").await?;
+                let (mut tcp, _) = gateway.accept().await?;
+                assert_eq!(tcp.read_u8().await?, b'x');
+                held.push((stream, tcp));
+            }
+            // The transport budget includes retirement slack. The home cap
+            // must still refuse extra work from this authenticated peer.
+            let mut extra = first.open_stream().await?;
+            extra.write_all(b"x").await?;
+            assert!(extra.read_u8().await.is_err());
+            let snapshot = activity.snapshot();
+            assert!(snapshot.peer_connected);
+            assert_eq!(snapshot.active_streams, 7);
+            assert_eq!(snapshot.refused_capacity, 1);
+
+            first.close(0).await;
+            drop(held);
+            while activity.snapshot().peer_connected {
+                sleep(Duration::from_millis(10)).await;
+            }
+            let second = edge_endpoint.accept().await?;
+            let mut new_stream = second.open_stream().await?;
+            new_stream.write_all(b"y").await?;
+            let (mut tcp, _) = gateway.accept().await?;
+            assert_eq!(tcp.read_u8().await?, b'y');
+            assert!(activity.snapshot().peer_connected);
+            assert_eq!(activity.snapshot().refused_capacity, 1);
+            Ok::<_, anyhow::Error>(())
+        })
+        .await
+        .context("home reconnect and local refusal reporting")??;
+        home_task.abort();
+        let _ = home_task.await;
+        edge_endpoint.close().await;
+        relay.shutdown();
+        Ok(())
+    }
+
     async fn exchange_concurrently(
         edge: SocketAddr,
         gateway: &TcpListener,
-        max_connections: u16,
+        home_stats: &Activity,
+        edge_stats: &Activity,
     ) -> Result<()> {
+        let max_connections = home_stats.snapshot().max_streams;
         let mut held = Vec::new();
         for marker in 0..max_connections {
             let mut client = TcpStream::connect(edge).await?;
@@ -315,6 +368,10 @@ mod tests {
             assert_eq!(header, proxy_header(source, edge));
             assert_eq!(backend.read_u16().await?, marker);
             held.push((marker, client, backend));
+        }
+        for stats in [home_stats, edge_stats] {
+            assert!(stats.snapshot().peer_connected);
+            assert_eq!(stats.snapshot().active_streams, max_connections);
         }
         let mut extra = TcpStream::connect(edge).await?;
         assert_eq!(timeout(CONNECT_TIMEOUT, extra.read(&mut [0])).await??, 0);

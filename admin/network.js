@@ -63,6 +63,16 @@ function responseDetails(response) {
   return fields.join(', ') || 'HTTP status observed'
 }
 
+export function linkRows(link) {
+  return [
+    ['Paired edge', link ? (link.peerConnected ? 'Connected' : 'Disconnected') : missing],
+    ['Home streams in use / cap', link ? `${link.activeStreams} / ${link.maxStreams}` : missing],
+    ['Refused at home cap since start', link?.refusedCapacity],
+    ['Gateway connections failed since start', link?.setupFailures],
+    ['Refused at edge', 'Available on the edge adapter'],
+  ]
+}
+
 export function renderNetwork(report, element) {
   const { host, tor, node, wildbloom, gateway, bindings, scope, logs } = report
   const server = node?.surface.find(response => response.server)?.server
@@ -93,6 +103,7 @@ export function renderNetwork(report, element) {
     ]],
   ]
 
+  if (Object.hasOwn(report, 'linkHome')) groups.unshift(['Link home adapter', linkRows(report.linkHome)])
   const panels = groups.map(([title, rows]) => panel(title, rows, element))
   document.getElementById('network-fields').replaceChildren(...panels)
   const scopeNote = {
@@ -103,7 +114,8 @@ export function renderNetwork(report, element) {
   }
   document.getElementById('exposure-scope').textContent = scopeNote[scope]
   document.getElementById('exposure-note').textContent = [
-    node?.surface?.length ? 'Requests use the node namespace’s HTTPS gateway without a signer.' : 'Gateway checks unavailable.',
+    Object.hasOwn(report, 'linkHome') ? 'Local probe via 127.0.0.1:9445 with a loopback PROXY header and the room TLS hostname.'
+      : node?.surface?.length ? 'Requests use the node namespace’s HTTPS gateway without a signer.' : 'Gateway checks unavailable.',
     server ? `The Server header discloses ${server}.` : '',
   ].filter(Boolean).join(' ')
   document.getElementById('exposure-rows').replaceChildren(...(node?.surface ?? []).map(response => {
