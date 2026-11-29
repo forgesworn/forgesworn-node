@@ -99,7 +99,14 @@ case "$action" in
         test "$(avd_name)" = "$name"
         "$adb" -s "$serial" shell settings put system screen_off_timeout 1800000
         "$adb" -s "$serial" shell wm dismiss-keyguard
-        "$adb" -s "$serial" install "$lab/app.apk"
+        test "$("$adb" -s "$serial" shell am get-current-user | tr -d '\r')" = 0 || fail "Expected the primary emulator profile"
+        "$adb" -s "$serial" install --user 0 "$lab/app.apk"
+        # Confirm that the exact verified bytes are installed on the named AVD's primary profile.
+        package_path=$("$adb" -s "$serial" shell pm path --user 0 dev.forgesworn.kithmoot | tr -d '\r')
+        case "$package_path" in package:/data/app/*/base.apk) ;; *) fail "Expected the KithMoot base APK" ;; esac
+        installed_sha=$("$adb" -s "$serial" exec-out cat "${package_path#package:}" | shasum -a 256 | cut -d' ' -f1)
+        test "$installed_sha" = "${5:?Expected the host-verified APK digest}" || fail "Installed APK differs from trial input"
+        echo "Verified installed KithMoot APK on $serial user 0: $installed_sha"
         "$adb" -s "$serial" shell am force-stop dev.forgesworn.kithmoot
         sh "$lab/configure-emulator.sh" "$lab" "$serial" "$name"
         for permission in CAMERA RECORD_AUDIO POST_NOTIFICATIONS; do

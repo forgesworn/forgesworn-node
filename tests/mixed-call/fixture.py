@@ -13,11 +13,11 @@ import subprocess
 import tempfile
 import uuid
 
+from android_release import AndroidRelease, DEFAULT_RELEASE, RELEASES as ANDROID_RELEASES, verify_apk
 from client_release import ClientRelease, published_releases
 
 HERE = Path(__file__).resolve().parent
 ADAPTER = "6a985a75cec1736372a78281d962a5b421434df695a723f04fd2b75ef64c83a0"
-APK = "7a121e81618bf9015a5ef258db7126541fadeced5d10886108f8a5f73b10446c"
 
 
 def file_digest(path):
@@ -118,8 +118,16 @@ def main():
     parser.add_argument("--adapter-package", type=Path, help="Local RC5 Linux ARM64 archive (default: download verified RC5)")
     parser.add_argument("--desktop-zip", type=Path, help="Local signed macOS ARM64 ZIP (default: download verified release)")
     parser.add_argument("--shipped-web", type=Path, help="Complete j/ directory from the selected web deployment")
-    parser.add_argument("--apk", type=Path, help="Local signed Android 0.6.191 APK (default: download verified release)")
+    android = parser.add_mutually_exclusive_group()
+    android.add_argument("--android-release", choices=sorted(p.stem for p in ANDROID_RELEASES.glob("*.json")),
+                         help=f"Published Android release (default: {DEFAULT_RELEASE})")
+    android.add_argument("--android-candidate", type=Path, help="Trusted local Android candidate record, requires --apk")
+    parser.add_argument("--apk", type=Path, help="Local signed Android APK (default: download the selected published release)")
     args = parser.parse_args()
+    if args.two_rooms and (args.android_candidate or args.android_release):
+        parser.error("Two browser-only rooms do not use an Android package")
+    if args.android_candidate and not args.apk:
+        parser.error("--android-candidate requires --apk")
     if not args.two_rooms:
         if not args.m4 or args.m4.startswith("-"):
             parser.error("The mixed-client run requires --m4")
@@ -140,9 +148,21 @@ def main():
     with tempfile.TemporaryDirectory(prefix="fsn-call-releases-") as temporary:
         directory = Path(temporary).resolve()
         if not args.two_rooms:
-            args.apk = release_asset(args.apk, directory, "kithmoot-android", "v0.6.191",
-                                     "kithmoot-0.6.191-production.apk", APK)
-            print(json.dumps({"stage": "android-package", "version": "0.6.191", "sha256": APK}), flush=True)
+            version = args.android_release or DEFAULT_RELEASE
+            android_record = AndroidRelease.read(args.android_candidate or ANDROID_RELEASES / (version + ".json"))
+            if not args.android_candidate and android_record.version != version:
+                raise ValueError("Published Android release record filename and version differ")
+            # Freeze the inputs for every new room, even if a local build later replaces the APK.
+            if args.apk:
+                args.apk = Path(shutil.copyfile(args.apk, directory / "input.apk"))
+            args.apk = release_asset(args.apk, directory, "kithmoot-android", "v" + android_record.version,
+                                     f"kithmoot-{android_record.version}-production.apk", android_record.apk_sha256)
+            verify_apk(args.apk, android_record)
+            args.apk_sha256 = android_record.apk_sha256
+            print(json.dumps({"stage": "android-package", "kind": "candidate" if args.android_candidate else "published",
+                              "version": android_record.version, "versionCode": android_record.version_code,
+                              "applicationId": android_record.application_id, "signerSha256": android_record.signer_sha256,
+                              "sha256": android_record.apk_sha256}), flush=True)
         adapter = release_asset(args.adapter_package, directory, "forgesworn-node", "v0.1.0-rc.5",
                                 "forgesworn-room-link-linux-aarch64.tar.gz", ADAPTER)
         print(json.dumps({"stage": "adapter-package", "release": "v0.1.0-rc.5", "sha256": ADAPTER}), flush=True)
@@ -214,7 +234,10 @@ def run_room(args, adapter, desktop, choice, revision, release):
         def remote_emulator(action):
             with (HERE / "emulator.sh").open("rb") as script:
                 timeout = {"boot": 260, "configure": 120, "clean": 60}[action]
-                run("ssh", *ssh_options, args.m4, shlex.join(["sh", "-s", "--", action, remote, token, port]),
+                arguments = ["sh", "-s", "--", action, remote, token, port]
+                if action == "configure":
+                    arguments.append(args.apk_sha256)
+                run("ssh", *ssh_options, args.m4, shlex.join(arguments),
                     stdin=script, timeout=timeout)
 
         def cleanup_docker(ls_args, rm_args):
