@@ -220,10 +220,14 @@ can supply the address used by that home node for per-source limits.
 ```
 
 The check covers public room identity, the Wok WebSocket, TURN/TLS with
-certificate verification and refusal of private routes. Use the local
-operator dashboard for room counts and resource use. The dashboard tests the local Link gateway and
-reads the home adapter’s live counters from its status socket. The off-network command above checks
-the Link route. To exercise the full path, run `./bin/forgesworn-node pair`
+certificate verification and refusal of private routes. When run from the
+matching Link home installation with its managed container running, `verify`
+also warns if the stored Spry relay range is below the tested 128-port
+profile. The off-network check needs only the public hostname and reports
+public reachability. Use the local operator dashboard for room counts and
+resource use. It tests the local Link gateway and reads the home adapter's
+live counters from the status socket. To exercise the full path, run
+`./bin/forgesworn-node pair`
 on the home node, pair the keeper in KithMoot and admit a fresh browser into a
 disposable room. Exchange messages, audio, video and a screen share each way.
 With UDP blocked, check that both clients selected TURN/TLS on TCP 443.
@@ -234,3 +238,60 @@ again.
 This profile carries TCP and WebRTC media between allocations on that home
 node's Spry. See the [local group results and field checks](room-capacity.md)
 for the tested call sizes and limits.
+
+## Resize the Spry relay range
+
+Choose the range for your planned calls. The tested two-room profile uses
+`49160:49287` (128 ports). The managed bundle stores the range in
+`/data/managed/node.json` inside its `spry-state` volume. Compose needs the
+same range in `.env` at startup. Change both between calls, since bringing the
+node down disconnects active clients.
+
+1. On the home machine, from the existing installation directory, run
+   `./bin/forgesworn-node backup`. Set `BACKUP` to the archive path it prints.
+   Keep the archive, its `.meta` and the matching private `.env` copy.
+
+   ```sh
+   install -m 0600 .env "$BACKUP.env"
+   ./bin/forgesworn-node down
+   ```
+
+2. Change `SPRY_RELAY_PORTS` in `.env` to the chosen `first:last` range. Use
+   free UDP ports on the home host that do not overlap the node's listeners.
+   The relay packets stay on home loopback for this profile, so keep these
+   UDP ports private on the edge. In the same Compose project, run the
+   managed image once with its normal user and entrypoint bypassed. The
+   script updates only the stored relay range, leaving room and pairing
+   state in the existing volume.
+
+   ```sh
+   unset ROOM_BUNDLE_SHA256 SPRY_RELAY_PORTS
+   docker compose --env-file .env -f compose.yaml -f compose.rooms.yaml \
+     -f compose.link-home.yaml run --rm --no-deps -T \
+     --entrypoint /opt/kithmoot-node/runtime/bin/node spry --input-type=module - <<'NODE'
+   import { readFileSync, renameSync, writeFileSync } from 'node:fs'
+   const path = '/data/managed/node.json'
+   const configuration = JSON.parse(readFileSync(path, 'utf8'))
+   const range = /^([0-9]{4,5}):([0-9]{4,5})$/.exec(process.env.SPRY_RELAY_PORTS)
+   if (!range || configuration.host !== process.env.PUBLIC_HOST) throw Error('Check the range and node hostname')
+   const first = Number(range[1]), last = Number(range[2]), count = last - first + 1
+   const listeners = [configuration.deskPort, configuration.spryPort, configuration.shelterPort,
+     configuration.turnPorts.udpTcp, configuration.turnPorts.tls]
+   if (first < 1024 || last > 65535 || count < 1 || count > 512 ||
+       listeners.some(port => first <= port && port <= last)) throw Error('Choose a valid unused relay range')
+   const updated = { ...configuration, relayPortFirst: first, relayPortCount: count }
+   const temporary = `${path}.relay-resize`
+   writeFileSync(temporary, JSON.stringify(updated, null, 2) + '\n', { mode: 0o600, flag: 'wx' })
+   renameSync(temporary, path)
+   NODE
+   ```
+
+3. Run `./bin/forgesworn-node up` and check the allocation range in the
+   local dashboard. Verify from a separate network and place a test call in
+   an existing room. If you need to roll back, restore the saved `.env`
+   first and then restore its matching archive.
+
+   ```sh
+   install -m 0600 "$BACKUP.env" .env
+   ./bin/forgesworn-node restore "$BACKUP"
+   ```

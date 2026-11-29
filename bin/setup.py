@@ -21,6 +21,8 @@ ROOT = Path(__file__).resolve().parents[1]
 ENV = ROOT / ".env"
 COMMAND = ROOT / "bin" / "forgesworn-node"
 BECH32 = "qpzry9x8gf2tvdw0s3jn54khce6mua7l"
+LINK_HOME_RELAY_PORT_FIRST = 49160
+LINK_HOME_RELAY_PORT_COUNT = 128
 
 
 def bech32_decode(value):
@@ -296,6 +298,32 @@ def verify_turn_tls(host, ca_file):
     raise RuntimeError(f"{host}:443 did not return a matching STUN Binding response over TLS")
 
 
+def warn_link_home_relay_capacity(host, manifest):
+    # Compose seeds this file at initialisation. The current .env can differ
+    # from the persisted range that the managed bundle starts with.
+    try:
+        stored = subprocess.check_output((
+            "docker", "compose", "--env-file", ".env", "-f", "compose.yaml",
+            "-f", "compose.rooms.yaml", "-f", "compose.link-home.yaml",
+            "exec", "-T", "spry", "cat", "/data/managed/node.json",
+        ), cwd=ROOT, env={**os.environ, "ROOM_BUNDLE_SHA256": manifest},
+            text=True, stderr=subprocess.DEVNULL, timeout=5)
+        configuration = json.loads(stored)
+    except (OSError, subprocess.SubprocessError, ValueError):
+        return
+    if not isinstance(configuration, dict) or configuration.get("host") != host:
+        return
+    first = configuration.get("relayPortFirst")
+    count = configuration.get("relayPortCount")
+    if (type(first) is int and type(count) is int and 1 <= count < LINK_HOME_RELAY_PORT_COUNT
+            and 1024 <= first <= 65536 - count):
+        print(f"Warning: the saved Link home configuration has {count} Spry relay ports ({first}:{first + count - 1}). "
+              f"The tested two-room profile uses {LINK_HOME_RELAY_PORT_COUNT} ports. "
+              "Size the range for your planned calls. If you resize it, update the persisted managed "
+              "configuration and .env together between calls. See docs/link-home.md#resize-the-spry-relay-range.",
+              file=sys.stderr)
+
+
 def verify(values, tls_dir=None, ca_file=None):
     host = values["PUBLIC_HOST"]
     link_home = values.get("ROOM_LINK_HOME") == "true"
@@ -375,13 +403,17 @@ def main():
     args = parser.parse_args()
     current = read_env()
     if args.command == "verify":
-        if args.link_home:
-            current["ROOM_LINK_HOME"] = "true"
         try:
-            if args.public_host:
-                current["PUBLIC_HOST"] = hostname(args.public_host)
-            if not current.get("PUBLIC_HOST"):
+            local_host = current.get("PUBLIC_HOST")
+            host = hostname(args.public_host) if args.public_host else local_host
+            if not host:
                 parser.error("provide --public-host or a configured .env for verification")
+            if (host == local_host and current.get("ROOM_LINK_HOME") == "true"
+                    and current.get("ROOM_BUNDLE_SHA256")):
+                warn_link_home_relay_capacity(host, current["ROOM_BUNDLE_SHA256"])
+            current["PUBLIC_HOST"] = host
+            if args.link_home:
+                current["ROOM_LINK_HOME"] = "true"
             verify(current, ca_file=args.ca_file)
         except (OSError, RuntimeError, ValueError) as error:
             parser.exit(1, f"Verification failed: {error}\n")
@@ -434,7 +466,8 @@ def main():
     configure_proxy(current, shared)
     if link_home and not current.get("ROOM_BUNDLE_SHA256"):
         # Managed Spry records its relay range at initialisation.
-        current["SPRY_RELAY_PORTS"] = current.get("SPRY_RELAY_PORTS") or "49160:49287"
+        last = LINK_HOME_RELAY_PORT_FIRST + LINK_HOME_RELAY_PORT_COUNT - 1
+        current["SPRY_RELAY_PORTS"] = current.get("SPRY_RELAY_PORTS") or f"{LINK_HOME_RELAY_PORT_FIRST}:{last}"
     try:
         if args.room_bundle:
             build_room_image(args.room_bundle.expanduser().resolve(strict=True), manifest_digest)
