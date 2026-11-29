@@ -222,12 +222,12 @@ with the stack.
 ```
 
 Run `renew` from a host timer in the dedicated profile. The shared profile uses
-its Caddy certificate timer. Both leave active TURN allocations running when
-the installed certificate and key bytes match. A changed pair is installed and
-Spry and the gateway restart to load it, closing active allocations. If the
-restart command fails, rerun `renew` or `sync-certs` for the applicable profile
-to retry the pending restart. A hot certificate reload and seamless call
-migration are not implemented.
+its Caddy certificate timer. Link home uses the DNS-01 client you choose and
+`./bin/forgesworn-node install-tls FULLCHAIN KEY`. All three leave active TURN
+allocations running when the installed files match. Installing a changed pair
+can restart Spry or the gateway and interrupt calls. If the restart command
+fails, rerun the certificate command for your profile to finish the install.
+[RC5 Link home TLS maintenance checks](docs/rc5-maintenance-checks.md)
 
 The default Spry image is pinned to the 0.5.0 prerelease. To adopt this default on an
 existing installation, copy `SPRY_IMAGE` from `.env.example` into `.env` and run
@@ -289,7 +289,8 @@ A failed restore rolls back and restarts the previously running services.
 Backup, restore, certificate changes and operator restarts take the same
 installation lock. If another operation holds it, wait for that command to
 finish and retry. After an interrupted certificate installation, finish
-`renew` (dedicated) or `sync-certs` (Caddy) before taking another backup.
+`renew` (dedicated), `sync-certs` (Caddy) or `install-tls` (Link home) before
+taking another backup.
 You can still restore a known-good archive once the certificate writer exits.
 
 After a power cut or a failed rollback, keep the installation, its Docker

@@ -1,0 +1,205 @@
+from pathlib import Path
+from xml.etree import ElementTree as xml
+from shlex import quote
+from sys import argv
+from time import monotonic, sleep
+import json
+import os
+import re
+import subprocess
+from urllib.parse import urlsplit
+
+LAB = Path(os.environ["CALL_LAB"])
+ADB = [str(LAB / "remote-adb"), "-s", os.environ["CALL_SERIAL"]]
+
+def adb(*args: str, timeout=15):
+    return subprocess.check_output(ADB + list(args), text=True, stderr=subprocess.STDOUT, timeout=timeout)
+
+def fields():
+    adb("shell", "uiautomator", "dump", "/data/local/tmp/fsn-qa/screen.xml")
+    data = adb("exec-out", "cat", "/data/local/tmp/fsn-qa/screen.xml")
+    return list(xml.fromstring(data).iter("node"))
+
+def label(node):
+    return node.get("text") or node.get("content-desc") or ""
+
+def wait_for(predicate, seconds=22):
+    deadline = monotonic() + seconds
+    while monotonic() < deadline:
+        try:
+            last = fields()
+        except (subprocess.SubprocessError, xml.ParseError):
+            sleep(0.25)
+            continue
+        for node in last:
+            if predicate(node):
+                return node
+    raise RuntimeError("Expected native control unavailable")
+
+def tap(node):
+    x1, y1, x2, y2 = map(int, re.findall(r"\d+", node.get("bounds")))
+    adb("shell", "input", "tap", str((x1 + x2) // 2), str((y1 + y2) // 2))
+
+def exact(name, seconds=22):
+    return wait_for(lambda node: label(node) == name, seconds)
+
+assert adb("emu", "avd", "name").splitlines()[0] == os.environ["CALL_AVD"]
+operation = argv[1]
+if operation == "ask":
+    fragment = urlsplit((LAB / "android-invite.txt").read_text()).fragment
+    assert fragment
+    address = "https://kithmoot.forgesworn.dev/j/#" + fragment
+    adb("shell", "am", "start", "-W", "-a", "android.intent.action.VIEW", "-d", quote(address),
+        "-n", "dev.forgesworn.kithmoot/.MainActivity")
+    tap(exact("Ask to join"))
+    print(json.dumps({"android": "requested admission"}))
+elif operation == "chat":
+    target=wait_for(lambda n: label(n) in {"Keeper test message", "Not now"},seconds=35)
+    if label(target) == "Not now":
+        tap(target)
+        exact("Keeper test message",seconds=22)
+    target = wait_for(lambda node: node.get("class") == "android.widget.EditText" and node.get("enabled") == "true")
+    tap(target)
+    adb("shell", "input", "text", "Android%stest%sreply")
+    tap(wait_for(lambda node: label(node) in {"Send", "Send message"}))
+    print(json.dumps({"android": "received and sent chat"}))
+elif operation == "call":
+    acquired = False
+    started = monotonic()
+    last_action = 0
+    known = {"Back to chats", "Chats", "Chat", "Open chat", "Call", "Return", "Ask to join",
+             "Answer", "Join", "Join call", "Start call", "More call options", "Leave call",
+             "Camera", "Mute", "Unmute", "Send message", "More for this room", "Done",
+             "Not now", "Know when someone writes", "Message privacy"}
+    previous_controls = set()
+    while monotonic() < started + 80:
+        nodes = fields()
+        labels = [label(n) for n in nodes if label(n)]
+        available = known.intersection(labels)
+        if available != previous_controls:
+            print(json.dumps({"androidCallControls": sorted(available)}), flush=True)
+            previous_controls = available
+        def choose(*values):
+            return next((n for value in values for n in nodes if n.get("enabled")=="true" and label(n)==value), None)
+        dismiss = choose("Not now","Done") if "Message privacy" in labels or "Know when someone writes" in labels else None
+        if dismiss is not None:
+            tap(dismiss)
+            continue
+        camera = choose("Camera","Turn camera on","Enable camera")
+        if camera is not None and any("leave" in l.lower() or "mute" in l.lower() for l in labels):
+            mic = choose("Unmute")
+            if mic is not None: tap(mic)
+            tap(exact("More call options",seconds=12))
+            tap(wait_for(lambda n: label(n).startswith("Effects"),seconds=12))
+            for _ in range(6):
+                scene=next((n for n in fields() if n.get("checkable")=="true" and any(label(child)=="Plain dark" for child in n)),None)
+                if scene is not None:
+                    selected=scene.get("checked")=="true" or scene.get("selected")=="true"
+                    assert selected, "Default Plain dark radio not selected"
+                    print(json.dumps({"defaultBackground":"Plain dark","selected":True}),flush=True)
+                    break
+                adb("shell","input","swipe","530","1700","530","1050","330")
+            else: raise RuntimeError("Plain dark control missing")
+            adb("shell","input","keyevent","BACK")
+            tap(exact("Camera",seconds=16))
+            acquired = True
+            break
+        join = choose("Answer", "Join call", "Join", "Answer call", "Start a call in this room", "Start call", "Return", "Call")
+        if join is not None and monotonic()-last_action > 3:
+            tap(join)
+            last_action = monotonic()
+            continue
+        if not labels or any(l in {"Chat","People","Call","Mute","Unmute","Leave call","Meeting","Camera"} for l in labels):
+            size=adb("shell","wm","size")
+            w,h=map(int,re.findall(r"(\d+)x(\d+)",size)[-1])
+            if not any(l in {"Send message", "Start a call in this room"} for l in labels):
+                adb("shell","input","tap",str(w//2),str(h//2))
+        sleep(0.4)
+    if not acquired:
+        raise RuntimeError("Camera control unavailable")
+    print(json.dumps({"android": "joined with camera"}))
+elif operation == "receive":
+    # The fixture assigns each guest a unique synthetic display name. Scroll
+    # the native sheet and correlate counters by name across both readings.
+    expected = {"Keeper", "Caller 1", "Caller 2", "Caller 3"}
+    for attempt in range(7):
+        nodes = fields()
+        return_to_call = next((node for node in nodes if label(node) == "Return"), None)
+        if return_to_call is not None:
+            tap(return_to_call)
+            continue
+        more = next((node for node in nodes if label(node) == "More call options"), None)
+        if more is not None:
+            tap(more)
+            break
+        tap_x, tap_y = map(int, re.findall(r"(\d+)x(\d+)", adb("shell", "wm", "size"))[-1])
+        adb("shell", "input", "tap", str(tap_x // 2), str(tap_y // 2))
+    tap(wait_for(lambda node: label(node).startswith("Connection details"), seconds=12))
+
+    def read_visible():
+        result = {}
+        names = [label(node) for node in fields() if label(node)]
+        for i, name in enumerate(names[:-1]):
+            if name not in expected or not names[i + 1].startswith("Device 1 · connected"):
+                continue
+            values = names[i + 2:i + 5]
+            if not any(all(term in value for term in ("TURN relay", "TLS", "other end also uses a relay"))
+                       for value in values):
+                continue
+            frames = next((re.search(r"(\d+) frames decoded", value) for value in values
+                           if "frames decoded" in value), None)
+            if frames:
+                result[name] = int(frames[1])
+        return result
+
+    try:
+        changes = {}
+        for _ in range(6):
+            first = read_visible()
+            sleep(2.1)
+            second = read_visible()
+            for name in first.keys() & second.keys():
+                gain = second[name] - first[name]
+                changes[name] = max(changes.get(name, 0), gain)
+            if set(changes) == expected and min(changes.values()) > 0:
+                break
+            adb("shell", "input", "swipe", "530", "1720", "530", "1230", "320")
+        print(json.dumps({"androidDecodedFrameAdvances": changes}), flush=True)
+        if changes.keys() != expected or min(changes.values()) <= 0:
+            raise RuntimeError("Four native receivers did not report advancing decoded video")
+    finally:
+        adb("shell", "input", "keyevent", "BACK")
+elif operation == "recovery-chat":
+    stage = argv[2]
+    if stage not in {"first-cut", "expiry-cut"}:
+        raise ValueError("Unknown recovery checkpoint")
+    messages = {"Desktop restored " + stage, "Keeper confirmed " + stage}
+    observed = set()
+    for attempt in range(12):
+        nodes = fields()
+        labels = {label(node) for node in nodes}
+        observed.update(messages & labels)
+        if observed == messages:
+            break
+        chat = next((node for node in nodes if label(node) in {"Chat", "Show chat"}), None)
+        if chat is not None and not (messages & labels):
+            tap(chat)
+            continue
+        room = next((node for node in nodes if label(node) == "Disposable call qualification"), None)
+        if room is not None and "Chats" in labels:
+            tap(room)
+            continue
+        if any(node.get("class") == "android.widget.EditText" for node in nodes):
+            adb("shell", "input", "swipe", "530", "1580", "530", "1080", "300")
+        else:
+            adb("shell", "input", "tap", "530", "1050")
+    print(json.dumps({"androidRecoveryChat": stage, "received": len(observed)}), flush=True)
+    if observed != messages:
+        raise RuntimeError("Android did not display both post-interruption chat messages")
+    # Return to the active call without leaving or rejoining it.
+    nodes = fields()
+    back = next((node for node in nodes if label(node) in {"Return", "Return to call"}), None)
+    if back is not None:
+        tap(back)
+else:
+    raise ValueError(operation)

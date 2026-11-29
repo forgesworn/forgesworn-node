@@ -2,6 +2,10 @@
 set -eu
 
 ROOT=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
+if [ "${1:-}" = install-tls ]; then
+    shift
+    exec python3 -B "$ROOT/bin/install-tls.py" "$@"
+fi
 cd "$ROOT"
 if [ -d backup/.restore ] && [ "${1:-}" != status ] && [ "${1:-}" != verify ] &&
    { [ "${1:-}" != restore ] || [ "${2:-}" != --recover ]; }; then
@@ -69,7 +73,7 @@ sync_certs() {
 
 require_webroot_certificates() {
     if [ "$ROOM_LINK_HOME" = "true" ]; then
-        echo 'Renew the Link home certificate with your DNS challenge client, install the certificate and restart Spry and the gateway.' >&2
+        echo 'Renew the Link home certificate with your DNS challenge client, then run install-tls with the issued chain and key.' >&2
         exit 1
     fi
 }
@@ -211,7 +215,7 @@ case "${1:-}" in
         backup_restore "${2:-}"
         ;;
     *)
-        echo "Usage: $0 {setup|verify|init|up|down|status|admin|pair|restart|certify|sync-certs|renew|backup|restore}" >&2
+        echo "Usage: $0 {setup|verify|init|up|down|status|admin|pair|restart|certify|sync-certs|renew|install-tls|backup|restore}" >&2
         exit 2
         ;;
 esac
