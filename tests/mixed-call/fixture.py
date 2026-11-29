@@ -29,7 +29,9 @@ def main():
     for number in (signal.SIGTERM, signal.SIGHUP):
         signal.signal(number, interrupted)
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--two-rooms", action="store_true", help="Run ten web clients on this host")
+    scenarios = parser.add_mutually_exclusive_group()
+    scenarios.add_argument("--two-rooms", action="store_true", help="Run ten web clients on this host")
+    scenarios.add_argument("--expiry-only", action="store_true", help="Schedule only the expiry-crossing desktop interruption in a fresh room")
     parser.add_argument("--m4", help="SSH host alias for the emulator Mac")
     parser.add_argument("--android-port", type=int, default=5592)
     parser.add_argument("--kithmoot", required=True, type=Path, help="KithMoot checkout containing tag v0.1.194")
@@ -57,6 +59,7 @@ def main():
         env = dict(os.environ, KITHMOOT_CHECKOUT=str(kith), CALL_LAB=str(lab),
                    CALL_LAB_ID=token, CALL_AVD=token, CALL_SERIAL=serial,
                    CALL_TWO_ROOMS="1" if args.two_rooms else "0")
+        env["CALL_EXPIRY_ONLY"] = "1" if args.expiry_only else "0"
         ssh_socket = str(lab / "ssh")
         ssh_options = ("-o", "BatchMode=yes", "-o", "ConnectTimeout=10",
                        "-o", "ServerAliveInterval=5", "-o", "ServerAliveCountMax=3")

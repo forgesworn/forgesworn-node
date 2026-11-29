@@ -512,7 +512,17 @@ async function runMixed() {
         }
         assert.equal(originals.size, wanted);
         const lastExpiry = Math.max(...originals.values());
-        await recoverDesktop('first-cut');
+        if (process.env.CALL_EXPIRY_ONLY === '1') {
+            try {
+                await android('receive');
+                log('baseline/android-receive', { result: 'pass' });
+            } catch {
+                log('baseline/android-receive', { result: 'shortfall' });
+                process.exitCode = 2;
+            }
+        } else {
+            await recoverDesktop('first-cut');
+        }
         // Stop only the desktop listener immediately around the expiry of an
         // observed desktop TURN credential. If the first cut used most of its
         // lifetime, use the desktop's next real credential.
