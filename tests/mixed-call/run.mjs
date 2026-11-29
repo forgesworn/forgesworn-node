@@ -33,6 +33,9 @@ async function android(operation) {
         const { stdout } = await run('python3', [fileURLToPath(new URL('./android.py', import.meta.url)), operation], { timeout: 80000 });
         for (const val of stdout.trim().split('\n')) if (val) console.log(val);
     } catch (error) {
+        for (const line of String(error.stdout ?? '').trim().split('\n')) {
+            if (line.startsWith('{"androidDecodedFrameAdvances":')) console.log(line);
+        }
         console.log(String(error.stderr ?? '').split('\n').filter(line => line.startsWith('RuntimeError:')).join('\n'));
         throw new Error('Android fixture step failed: ' + operation);
     }
