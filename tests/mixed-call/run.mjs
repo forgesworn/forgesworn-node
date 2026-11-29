@@ -28,13 +28,13 @@ let app;
 const credentialRequests = [];
 const run = promisify(execFile);
 
-async function android(operation) {
+async function android(operation, ...args) {
     try {
-        const { stdout } = await run('python3', [fileURLToPath(new URL('./android.py', import.meta.url)), operation], { timeout: 80000 });
+        const { stdout } = await run('python3', [fileURLToPath(new URL('./android.py', import.meta.url)), operation, ...args], { timeout: 115000 });
         for (const val of stdout.trim().split('\n')) if (val) console.log(val);
     } catch (error) {
         for (const line of String(error.stdout ?? '').trim().split('\n')) {
-            if (line.startsWith('{"androidDecodedFrameAdvances":')) console.log(line);
+            if (line.startsWith('{"androidDecodedFrameAdvances":') || line.startsWith('{"androidRecoveryChat":') || line.startsWith('{"androidCallControls":')) console.log(line);
         }
         console.log(String(error.stderr ?? '').split('\n').filter(line => line.startsWith('RuntimeError:')).join('\n'));
         throw new Error('Android fixture step failed: ' + operation);
@@ -474,6 +474,12 @@ async function recoverDesktop(stage, targetExpiry = 0) {
         log(stage + '/android-receive', { result: 'pass' });
     } catch {
         log(stage + '/android-receive', { result: 'shortfall' });
+        process.exitCode = 2;
+    }
+    try {
+        await android('recovery-chat', stage);
+    } catch {
+        log(stage + '/android-chat', { result: 'shortfall' });
         process.exitCode = 2;
     }
     if (!recovered) process.exitCode = 2;

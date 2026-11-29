@@ -67,9 +67,18 @@ elif operation == "call":
     acquired = False
     started = monotonic()
     last_action = 0
-    while monotonic() < started + 55:
+    known = {"Back to chats", "Chats", "Chat", "Open chat", "Call", "Return", "Ask to join",
+             "Answer", "Join", "Join call", "Start call", "More call options", "Leave call",
+             "Camera", "Mute", "Unmute", "Send message", "More for this room", "Done",
+             "Not now", "Know when someone writes", "Message privacy"}
+    previous_controls = set()
+    while monotonic() < started + 80:
         nodes = fields()
         labels = [label(n) for n in nodes if label(n)]
+        available = known.intersection(labels)
+        if available != previous_controls:
+            print(json.dumps({"androidCallControls": sorted(available)}), flush=True)
+            previous_controls = available
         def choose(*values):
             return next((n for value in values for n in nodes if n.get("enabled")=="true" and label(n)==value), None)
         dismiss = choose("Not now","Done") if "Message privacy" in labels or "Know when someone writes" in labels else None
@@ -95,7 +104,7 @@ elif operation == "call":
             tap(exact("Camera",seconds=16))
             acquired = True
             break
-        join = choose("Answer","Join call","Join","Answer call","Start a call in this room","Start call")
+        join = choose("Answer", "Join call", "Join", "Answer call", "Start a call in this room", "Start call", "Return", "Call")
         if join is not None and monotonic()-last_action > 3:
             tap(join)
             last_action = monotonic()
@@ -127,37 +136,70 @@ elif operation == "receive":
         adb("shell", "input", "tap", str(tap_x // 2), str(tap_y // 2))
     tap(wait_for(lambda node: label(node).startswith("Connection details"), seconds=12))
 
-    def read_native():
+    def read_visible():
         result = {}
-        for _ in range(8):
-            names = [label(node) for node in fields() if label(node)]
-            for i, name in enumerate(names[:-1]):
-                if name not in expected or not names[i + 1].startswith("Device 1 · connected"):
-                    continue
-                values = names[i + 2:i + 5]
-                if not any(all(term in value for term in ("TURN relay", "TLS", "other end also uses a relay"))
-                           for value in values):
-                    continue
-                frames = next((re.search(r"(\d+) frames decoded", value) for value in values
-                               if "frames decoded" in value), None)
-                if frames:
-                    result[name] = int(frames[1])
-            if result.keys() == expected:
-                break
-            adb("shell", "input", "swipe", "530", "1730", "530", "1130", "320")
+        names = [label(node) for node in fields() if label(node)]
+        for i, name in enumerate(names[:-1]):
+            if name not in expected or not names[i + 1].startswith("Device 1 · connected"):
+                continue
+            values = names[i + 2:i + 5]
+            if not any(all(term in value for term in ("TURN relay", "TLS", "other end also uses a relay"))
+                       for value in values):
+                continue
+            frames = next((re.search(r"(\d+) frames decoded", value) for value in values
+                           if "frames decoded" in value), None)
+            if frames:
+                result[name] = int(frames[1])
         return result
 
     try:
-        first = read_native()
-        # Remain on the sheet. Swiping down after reaching its top would
-        # dismiss it and discard the native receiver's second reading.
-        sleep(2.1)
-        second = read_native()
-        changes = {name: second[name] - value for name, value in first.items() if name in second}
+        changes = {}
+        for _ in range(6):
+            first = read_visible()
+            sleep(2.1)
+            second = read_visible()
+            for name in first.keys() & second.keys():
+                gain = second[name] - first[name]
+                changes[name] = max(changes.get(name, 0), gain)
+            if set(changes) == expected and min(changes.values()) > 0:
+                break
+            adb("shell", "input", "swipe", "530", "1720", "530", "1230", "320")
         print(json.dumps({"androidDecodedFrameAdvances": changes}), flush=True)
         if changes.keys() != expected or min(changes.values()) <= 0:
             raise RuntimeError("Four native receivers did not report advancing decoded video")
     finally:
         adb("shell", "input", "keyevent", "BACK")
+elif operation == "recovery-chat":
+    stage = argv[2]
+    if stage not in {"first-cut", "expiry-cut"}:
+        raise ValueError("Unknown recovery checkpoint")
+    messages = {"Desktop restored " + stage, "Keeper confirmed " + stage}
+    observed = set()
+    for attempt in range(12):
+        nodes = fields()
+        labels = {label(node) for node in nodes}
+        observed.update(messages & labels)
+        if observed == messages:
+            break
+        chat = next((node for node in nodes if label(node) in {"Chat", "Show chat"}), None)
+        if chat is not None and not (messages & labels):
+            tap(chat)
+            continue
+        room = next((node for node in nodes if label(node) == "Disposable call qualification"), None)
+        if room is not None and "Chats" in labels:
+            tap(room)
+            continue
+        if any(node.get("class") == "android.widget.EditText" for node in nodes):
+            adb("shell", "input", "swipe", "530", "1580", "530", "1080", "300")
+        else:
+            adb("shell", "input", "tap", "530", "1050")
+    print(json.dumps({"androidRecoveryChat": stage, "received": len(observed)}), flush=True)
+    if observed != messages:
+        raise RuntimeError("Android did not display both post-interruption chat messages")
+    # Return to the active call without leaving or rejoining it.
+    nodes = fields()
+    back = next((node for node in nodes if label(node) in {"Return", "Return to call"}), None)
+    if back is not None:
+        tap(back)
 else:
     raise ValueError(operation)

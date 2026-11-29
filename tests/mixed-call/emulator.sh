@@ -97,6 +97,8 @@ case "$action" in
     configure)
         test -f "$lab/owns-avd"
         test "$(avd_name)" = "$name"
+        "$adb" -s "$serial" shell settings put system screen_off_timeout 1800000
+        "$adb" -s "$serial" shell wm dismiss-keyguard
         "$adb" -s "$serial" install "$lab/app.apk"
         "$adb" -s "$serial" shell am force-stop dev.forgesworn.kithmoot
         sh "$lab/configure-emulator.sh" "$lab" "$serial" "$name"
