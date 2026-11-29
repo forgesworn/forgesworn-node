@@ -66,6 +66,10 @@ routes exercised by the verifier.
 
 ### Mixed clients
 
+The [RC4 mixed-client trial](rc4-call-trial.md) records a later five-device call
+using desktop, three browser profiles and signed Android v0.6.191 on the M4
+emulator, including the camera setting used and the observed media paths.
+
 Three browsers, the macOS desktop build from `f5ae6377` and the signed
 Android release `0.6.190` exchanged chat in one room. Desktop and the three
 browsers passed all 12 audio and camera paths at 28–29 edge sockets and 15
