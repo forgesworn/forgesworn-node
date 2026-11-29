@@ -34,13 +34,20 @@ enum Command {
         #[arg(long)]
         relay_cert_sha256: Option<String>,
     },
-    /// Accept the home peer and publish its room gateway on a TCP listener.
+    /// Accept the home peer and publish its room gateway.
     Edge {
         #[command(flatten)]
         connection: Connection,
         /// The TCP address the room and TURN hostnames point to.
+        #[arg(
+            long,
+            required_unless_present = "proxy_socket",
+            conflicts_with = "proxy_socket"
+        )]
+        listen: Option<SocketAddr>,
+        /// Private Unix socket for a trusted proxy that supplies the original PROXY header.
         #[arg(long)]
-        listen: SocketAddr,
+        proxy_socket: Option<PathBuf>,
     },
     /// Dial the edge peer and send its streams to the loopback room gateway.
     Home {
@@ -85,14 +92,24 @@ async fn main() -> Result<()> {
             Pair::provision(&output, Relay::new(relay, relay_cert_sha256)?)?;
             println!("Created private home.json and edge.json pairing files");
         }
-        Command::Edge { connection, listen } => {
+        Command::Edge {
+            connection,
+            listen,
+            proxy_socket,
+        } => {
             let pair = Pair::load(&connection.pair, Role::Edge)?;
             let endpoint = pair
                 .open(connection.relay_admission_key_file.as_deref())
                 .await?;
-            let listener = TcpListener::bind(listen).await?;
+            let ingress = if let Some(path) = proxy_socket {
+                bridge::Ingress::ProxySocket(bridge::ProxySocket::bind(path)?)
+            } else {
+                bridge::Ingress::Tcp(
+                    TcpListener::bind(listen.expect("one edge listener is required")).await?,
+                )
+            };
             let result = tokio::select! {
-                result = bridge::edge(&endpoint, pair.peer(), listener, connection.max_connections) => result,
+                result = bridge::edge(&endpoint, pair.peer(), ingress, connection.max_connections) => result,
                 result = shutdown => result.map_err(Into::into),
             };
             endpoint.close().await;
