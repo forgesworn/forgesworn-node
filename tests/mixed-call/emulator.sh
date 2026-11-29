@@ -1,0 +1,138 @@
+#!/bin/sh
+# Runs on the disposable emulator's Mac. Never select an adb device implicitly.
+set -eu
+ANDROID_HOME=${ANDROID_HOME:-"$HOME/Library/Android/sdk"}
+export ANDROID_HOME
+adb="$ANDROID_HOME/platform-tools/adb"
+manager="$ANDROID_HOME/cmdline-tools/latest/bin/avdmanager"
+avd_home=${ANDROID_AVD_HOME:-"${ANDROID_USER_HOME:-$HOME/.android}/avd"}
+action=$1
+lab=$2
+name=$3
+port=$4
+serial=emulator-$port
+token=${name#fsn-mixed-}
+case "$token" in *[!a-f0-9]*) exit 2 ;; esac
+test "${#token}" -eq 12 && test "$name" = "fsn-mixed-$token" || exit 2
+test "$lab" = "/tmp/$name"
+
+avd_name() {
+    "$adb" -s "$serial" emu avd name 2>/dev/null | tr -d '\r' | head -1
+}
+
+owned_process() {
+    case "$1" in ''|*[!0-9]*) return 1 ;; esac
+    ps -ww -p "$1" -o command= | awk -v avd="$name" -v port="$port" '
+        { for (i=1; i<NF; i++) {
+            if ($i == "-avd" && $(i+1) == avd) same_avd=1
+            if ($i == "-port" && $(i+1) == port) same_port=1
+        } }
+        END { exit !(same_avd && same_port) }'
+}
+
+wait_for_exit() {
+    for check in $(seq 1 "$2"); do
+        owned_process "$1" || return 0
+        sleep 1
+    done
+    ! owned_process "$1"
+}
+
+fail() {
+    printf '%s\n' "$*" >&2
+    exit 1
+}
+
+case "$action" in
+    boot)
+        test ! -e "$lab"
+        umask 077
+        mkdir "$lab"
+        test ! -e "$avd_home/$name.avd" && test ! -e "$avd_home/$name.ini" || fail "AVD $name already exists"
+        if "$adb" devices | awk -v serial="$serial" '$1 == serial { found=1 } END { exit !found }'; then
+            fail "An ADB device already uses $serial"
+        fi
+        for candidate in "$port" "$((port + 1))"; do
+            if lsof -nP -t -iTCP:"$candidate" -sTCP:LISTEN >/dev/null; then
+                fail "Emulator port $candidate is already listening"
+            fi
+        done
+        touch "$lab/owns-avd"
+        echo no | "$manager" create avd -n "$name" -k 'system-images;android-35;default;arm64-v8a' -d pixel_6
+        sed -i '' -e 's/^hw.camera.front=.*/hw.camera.front=emulated/' \
+          -e 's/^hw.camera.back=.*/hw.camera.back=virtualscene/' "$avd_home/$name.avd/config.ini"
+        nohup "$ANDROID_HOME/emulator/emulator" -avd "$name" -port "$port" \
+          -no-audio -no-window -no-snapshot -memory 3072 -cores 4 -gpu swiftshader_indirect \
+          -writable-system -qemu -append arm64.nosme >"$lab/emulator.log" 2>&1 </dev/null &
+        emu_pid=$!
+        printf '%s\n' "$emu_pid" > "$lab/emulator.pid"
+        booted=0
+        for check in $(seq 1 90); do
+            if ! kill -0 "$emu_pid" 2>/dev/null; then
+                tail -n 30 "$lab/emulator.log" >&2
+                fail "Emulator $name exited during boot"
+            fi
+            if [ "$(avd_name)" = "$name" ] &&
+               [ "$("$adb" -s "$serial" shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = 1 ]; then
+                booted=1
+                break
+            fi
+            sleep 2
+        done
+        test "$booted" = 1 || fail "Emulator $name did not finish booting"
+        "$adb" -s "$serial" root
+        rooted=0
+        for check in $(seq 1 30); do
+            if [ "$(avd_name)" = "$name" ] &&
+               [ "$("$adb" -s "$serial" shell id -u 2>/dev/null | tr -d '\r')" = 0 ]; then
+                rooted=1
+                break
+            fi
+            sleep 1
+        done
+        test "$rooted" = 1 || fail "ADB root did not become ready on $serial"
+        "$adb" -s "$serial" shell cat /proc/cmdline | tr ' ' '\n' | grep -x 'arm64.nosme'
+        "$adb" -s "$serial" shell cat /proc/cpuinfo | awk '/^Features/ { seen++; for(i=3;i<=NF;i++) if ($i ~ /^sme/) sme++ } END { if (!seen || sme) exit 1; print "Verified guest CPU features without SME on",seen,"vCPUs" }'
+        ;;
+    configure)
+        test -f "$lab/owns-avd"
+        test "$(avd_name)" = "$name"
+        "$adb" -s "$serial" install "$lab/app.apk"
+        "$adb" -s "$serial" shell am force-stop dev.forgesworn.kithmoot
+        sh "$lab/configure-emulator.sh" "$lab" "$serial" "$name"
+        for permission in CAMERA RECORD_AUDIO POST_NOTIFICATIONS; do
+            "$adb" -s "$serial" shell pm grant dev.forgesworn.kithmoot "android.permission.$permission"
+        done
+        "$adb" -s "$serial" shell settings put secure accessibility_interactive_ui_timeout_ms 100000
+        ;;
+    clean)
+        test -d "$lab" || exit 0
+        if test -e "$lab/owns-avd"; then
+            emu_pid=
+            if test -f "$lab/emulator.pid"; then read -r emu_pid < "$lab/emulator.pid"; fi
+            if test "$(avd_name)" = "$name" && "$adb" -s "$serial" emu kill; then
+                if test -n "$emu_pid"; then
+                    wait_for_exit "$emu_pid" 10 || true
+                else
+                    # Allow an emulator launched before PID tracking was added to finish.
+                    for check in $(seq 1 15); do
+                        test "$(avd_name)" = "$name" || break
+                        sleep 1
+                    done
+                fi
+            fi
+            if owned_process "$emu_pid"; then
+                kill -TERM "$emu_pid" 2>/dev/null || true
+                if ! wait_for_exit "$emu_pid" 10 && owned_process "$emu_pid"; then
+                    kill -KILL "$emu_pid" 2>/dev/null || true
+                    wait_for_exit "$emu_pid" 5 || fail "Emulator $name is still running"
+                fi
+            fi
+            test "$(avd_name)" != "$name" || fail "ADB still reports emulator $name"
+            if test -e "$avd_home/$name.ini"; then "$manager" delete avd -n "$name"; fi
+            if test -d "$avd_home/$name.avd"; then rm -r -- "$avd_home/$name.avd"; fi
+        fi
+        rm -rf -- "$lab"
+        ;;
+    *) exit 2 ;;
+esac
