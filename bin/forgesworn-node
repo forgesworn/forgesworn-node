@@ -9,6 +9,16 @@ if [ -d backup/.restore ] && [ "${1:-}" != status ] && [ "${1:-}" != verify ] &&
     exit 1
 fi
 
+# Certbot and the independently scheduled Caddy sync acquire this same lock
+# in their own process (after sudo for Caddy). Setup invokes the locked CLI
+# steps individually; the dashboard takes the lock when an operator restarts.
+case "${1:-}" in
+    init|up|down|pair|restart)
+        . "$ROOT/certbot/reload.sh"
+        lock_node_operation "$ROOT"
+        ;;
+esac
+
 COMPOSE="docker compose --env-file .env"
 ROOM_MANIFEST=""
 ROOM_LINK_HOME=""
@@ -174,7 +184,7 @@ case "${1:-}" in
             sync_certs
         else
             . "$ROOT/certbot/reload.sh"
-            lock_certificates state/tls
+            lock_node_operation "$ROOT"
             if [ "$1" = certify ]; then
                 $COMPOSE run --rm certbot certonly --webroot -w /var/www/certbot \
                     --cert-name "$PUBLIC_HOST" --keep-until-expiring \

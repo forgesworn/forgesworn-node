@@ -1,6 +1,5 @@
 """Offline restore transaction for the node's host state and profile volumes."""
 
-import fcntl
 import json
 import os
 from pathlib import Path
@@ -11,6 +10,8 @@ import subprocess
 import sys
 import tarfile
 import uuid
+
+from operation_lock import OperationConflict, node_operation
 
 
 IMAGE = "debian:trixie-slim@sha256:a72b4433de1cf7d6bae0c4cee74d0547f58601a643b3375f070c51600d63b6b2"
@@ -75,6 +76,13 @@ class Restore:
         self.run("docker", "run", "--rm", "--network", "none", "--read-only",
                  "--name", self.record["id"], *mounts, IMAGE, "sh", "-ec", script, "sh", *args)
 
+    def require_idle_certificates(self, project):
+        # A one-off Certbot container can outlive a killed Compose client.
+        active = self.run("docker", "ps", "-q", "--filter", f"label=com.docker.compose.project={project}",
+                          "--filter", "label=com.docker.compose.service=certbot", capture=True)
+        if active.strip():
+            raise ValueError("A Certbot container is still running for this project. Wait for it to exit and retry.")
+
     def volumes(self):
         return set(self.run("docker", "volume", "ls", "-q", capture=True).splitlines())
 
@@ -133,7 +141,7 @@ class Restore:
             if old:
                 self.helper(["-v", f"{self.work}:/backup:ro", *self.mounts(old)],
                             'for entry do find "/live/$entry" -mindepth 1 -maxdepth 1 '
-                            '-exec rm -rf -- {} +; done; tar -C /live -xpf /backup/original.tar; sync', *old)
+                            '-exec rm -rf -- {} +; done; tar --numeric-owner -C /live -xpf /backup/original.tar; sync', *old)
             for entry, volume in self.record["volumes"].items():
                 if entry not in old and volume in self.volumes():
                     self.run("docker", "volume", "rm", volume)
@@ -156,6 +164,7 @@ class Restore:
             self.work.rmdir()
             return
         self.record = json.loads(self.journal.read_text())
+        self.require_idle_certificates(self.record["project"])
         previous = self.record["phase"]
         self.rollback()
         if previous == "accepted":
@@ -171,6 +180,7 @@ class Restore:
                 raise ValueError("No backup archive found")
             source = max(candidates, key=lambda path: path.stat().st_mtime)
         project, volumes = self.layout()
+        self.require_idle_certificates(project)
         self.work.mkdir(mode=0o700)
         sync_dir(backups)
         self.record = {"id": "forgesworn-restore-" + uuid.uuid4().hex,
@@ -195,6 +205,8 @@ class Restore:
             self.save("stopping")
             self.run(*self.compose, "stop")
             if old:
+                # Keep the private file owned by the host operator on native Linux.
+                (self.work / "original.tar").touch(mode=0o600)
                 self.helper(["-v", f"{self.work}:/backup", *self.mounts(old, readonly=True)],
                             'tar -C /live -cpf /backup/original.tar "$@"; '
                             'tar -C /live -df /backup/original.tar; sync -f /backup/original.tar', *old)
@@ -225,7 +237,7 @@ class Restore:
         # Extract with just the empty staging volume writable. Verify resolved
         # links in the extracted tree, including chains of relative links.
         self.helper(["-v", f"{archive}:/archive:ro", "-v", f"{self.stage}:/stage"],
-                    '''tar -C /stage -xpf /archive
+                    '''tar --numeric-owner -C /stage -xpf /archive
                     cd /stage
                     for root in state spry wildbloom; do test -d "$root"; done
                     if [ "$1" = default ]; then
@@ -248,21 +260,23 @@ def main():
     root, manifest, command, source, *compose = sys.argv[1:]
     root = Path(root)
     backup = root / "backup"
-    backup.mkdir(mode=0o700, exist_ok=True)
-    with (backup / ".operation.lock").open("a") as lock:
-        try:
-            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except BlockingIOError:
-            raise ValueError("Another backup or restore is running") from None
-        operation = Restore(root, bool(manifest), compose, lock.fileno())
+    recovery = command == "restore" and source == "--recover"
+    with node_operation(root, recovery=recovery) as lock:
+        backup.mkdir(mode=0o700, exist_ok=True)
+        operation = Restore(root, bool(manifest), compose, lock)
         if command == "restore" and source == "--recover":
             operation.recover()
-        elif operation.work.exists():
-            raise ValueError("Interrupted restore. Run ./bin/forgesworn-node restore --recover first")
         elif command == "backup":
-            os.set_inheritable(lock.fileno(), True)
+            project, volumes = operation.layout()
+            operation.require_idle_certificates(project)
+            if (root / "state/tls/.restart-pending").exists():
+                raise ValueError("Certificate publication or restart is unfinished. Reconcile the installed "
+                                 "certificate and key pairs with your issued lineage, then run the profile’s "
+                                 "sync-certs or renew command before taking a backup.")
+            os.set_inheritable(lock, True)
             os.execlp("sh", "sh", "-ec", 'ROOT=$1; ROOM_MANIFEST=$2; COMPOSE=$3; '
-                          '. "$ROOT/bin/backup.sh"; backup_create_locked', "sh", str(root), manifest, shlex.join(compose))
+                          'shift 3; . "$ROOT/bin/backup.sh"; backup_create_locked "$@"',
+                          "sh", str(root), manifest, shlex.join(compose), *volumes.values())
         else:
             operation.restore(source)
 
@@ -275,6 +289,6 @@ if __name__ == "__main__":
         signal.signal(sig, interrupted)
     try:
         main()
-    except (OSError, ValueError, tarfile.TarError, subprocess.CalledProcessError, EOFError) as error:
+    except (OSError, ValueError, OperationConflict, tarfile.TarError, subprocess.CalledProcessError, EOFError) as error:
         print(f"Backup/restore: {error}", file=sys.stderr)
         sys.exit(1)

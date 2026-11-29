@@ -3,11 +3,13 @@ from http.server import ThreadingHTTPServer
 import importlib.util
 from pathlib import Path
 from threading import Thread
+import sys
 import unittest
-from unittest.mock import Mock, patch
+from unittest.mock import ANY, Mock, patch
 
 
 SOURCE = Path(__file__).resolve().parents[1] / "bin" / "node-admin.py"
+sys.path.insert(0, str(SOURCE.parent))
 SPEC = importlib.util.spec_from_file_location("node_admin", SOURCE)
 admin = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(admin)
@@ -79,4 +81,4 @@ class RestartScopeTest(unittest.TestCase):
             self.assertEqual(refusal.exception.status, 409)
             run.assert_not_called()
             operator.restart("spry")
-            run.assert_called_once_with("docker", "container", "restart", "room", timeout=45)
+            run.assert_called_once_with("docker", "container", "restart", "room", timeout=45, pass_fds=(ANY,))

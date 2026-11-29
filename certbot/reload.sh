@@ -1,7 +1,7 @@
-# Both certificate profiles hold this lock through publication and restart.
-lock_certificates() {
+# Keep the installation lock through publication and restarting the readers.
+lock_node_operation() {
     exec 9<"$1"
-    python3 -c 'import fcntl; fcntl.flock(9, fcntl.LOCK_EX)'
+    python3 "$1/bin/operation_lock.py" "$1"
 }
 
 restart_for_certificates() {

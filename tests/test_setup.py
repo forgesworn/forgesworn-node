@@ -10,6 +10,7 @@ import unittest
 from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "bin"))
 SPEC = importlib.util.spec_from_file_location("standalone_setup", ROOT / "bin" / "setup.py")
 setup = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(setup)
@@ -72,7 +73,7 @@ class CertificateTest(unittest.TestCase):
         directory = tempfile.TemporaryDirectory()
         self.addCleanup(directory.cleanup)
         self.root = Path(directory.name)
-        for name in ("bin/forgesworn-node", "certbot/deploy-hook.sh", "certbot/reload.sh",
+        for name in ("bin/forgesworn-node", "bin/operation_lock.py", "certbot/deploy-hook.sh", "certbot/reload.sh",
                      "caddy/sync-certs.sh"):
             destination = self.root / name
             destination.parent.mkdir(exist_ok=True)

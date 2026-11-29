@@ -2,10 +2,8 @@
 set -euo pipefail
 
 ROOT=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
-if [[ -d "$ROOT/backup/.restore" ]]; then
-    echo 'Interrupted restore. Run ./bin/forgesworn-node restore --recover first.' >&2
-    exit 1
-fi
+. "$ROOT/certbot/reload.sh"
+lock_node_operation "$ROOT"
 
 set -a
 . "$ROOT/.env"
@@ -13,8 +11,6 @@ set +a
 
 STORE=${CADDY_STORE:-/var/lib/caddy/.local/share/caddy/certificates}
 TLS="$ROOT/state/tls"
-. "$ROOT/certbot/reload.sh"
-lock_certificates "$TLS"
 
 PUBLIC_CERT=$(find "$STORE" -type f -name "$PUBLIC_HOST.crt" -print -quit 2>/dev/null || true)
 TURN_CERT=$(find "$STORE" -type f -name "turn.$PUBLIC_HOST.crt" -print -quit 2>/dev/null || true)

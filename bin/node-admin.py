@@ -19,6 +19,8 @@ from threading import Lock
 import time
 import webbrowser
 
+from operation_lock import OperationConflict, node_operation
+
 
 ASSETS = Path(__file__).resolve().parents[1] / "admin"
 SERVICES = ("spry", "wildbloom", "gateway")
@@ -57,9 +59,9 @@ class AdminError(Exception):
         self.status = status
 
 
-def command(*args, timeout=8, script=None, check=True):
+def command(*args, timeout=8, script=None, check=True, pass_fds=()):
     return subprocess.run(
-        args, input=script, text=True, capture_output=True, check=check, timeout=timeout,
+        args, input=script, text=True, capture_output=True, check=check, timeout=timeout, pass_fds=pass_fds,
     ).stdout
 
 
@@ -399,17 +401,19 @@ class Operator:
         if not self.lock.acquire(timeout=5):
             raise AdminError(409, "A node check or restart is in progress.")
         try:
-            self.last_sample = None
-            containers = self.containers()
-            row = containers.get(service)
-            if not row or row["state"] != "running":
-                raise AdminError(409, "This service is currently stopped.")
-            if shares_network(row, containers.values()):
-                raise AdminError(409, "This service shares its network with other node services.")
-            try:
-                command("docker", "container", "restart", row["id"], timeout=45)
-            except (OSError, subprocess.SubprocessError) as error:
-                raise AdminError(503, "Restart result unavailable. Check the service health.") from error
+            with node_operation(ASSETS.parent) as lock:
+                self.last_sample = None
+                containers = self.containers()
+                row = containers.get(service)
+                if not row or row["state"] != "running":
+                    raise AdminError(409, "This service is currently stopped.")
+                if shares_network(row, containers.values()):
+                    raise AdminError(409, "This service shares its network with other node services.")
+                command("docker", "container", "restart", row["id"], timeout=45, pass_fds=(lock,))
+        except OperationConflict as error:
+            raise AdminError(409, str(error)) from error
+        except (OSError, subprocess.SubprocessError) as error:
+            raise AdminError(503, "Restart result unavailable. Check the service health.") from error
         finally:
             self.lock.release()
 

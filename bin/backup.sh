@@ -57,37 +57,60 @@ backup_verify() {
     openssl enc -d -aes-256-ctr -K "$DERIVED_KEY" -iv "$DERIVED_IV" -in "$input" -out "$2"
 }
 
-backup_project() {
-    $COMPOSE config --format json | python3 -c 'import json, sys; print(json.load(sys.stdin)["name"])'
-}
-
 backup_create_locked() {
+    umask 077
     backup_password
-    project=$(backup_project)
+    spry_volume=$1
+    wildbloom_volume=$2
+    wok_volume=${3:-}
     mkdir -p "$ROOT/backup"
     work=$(mktemp -d "$ROOT/backup/work.XXXXXX")
     trap '$COMPOSE start; rm -rf "$work"' EXIT
     trap 'exit 1' HUP INT TERM
+    # Pre-create as the host user. Docker can fill it even when the
+    # archive contains private files owned by other UIDs inside the volumes.
+    : > "$work/bundle.tar"
     $COMPOSE stop
     set -- \
         -v "$ROOT/state:/state:ro" \
-        -v "${project}_spry-state:/spry:ro" \
-        -v "${project}_wildbloom-state:/wildbloom:ro" \
+        -v "$spry_volume:/spry:ro" \
+        -v "$wildbloom_volume:/wildbloom:ro" \
         -v "$work:/backup"
     entries='state spry wildbloom'
     if [ -z "$ROOM_MANIFEST" ]; then
-        set -- "$@" -v "${project}_wok-state:/wok:ro"
+        set -- "$@" -v "$wok_volume:/wok:ro"
         entries="$entries wok"
     fi
     docker run --rm "$@" \
         debian:trixie-slim@sha256:a72b4433de1cf7d6bae0c4cee74d0547f58601a643b3375f070c51600d63b6b2 \
         tar -C / -cf /backup/bundle.tar $entries
     name=$(date -u +%Y%m%dT%H%M%SZ)
-    backup_encrypt "$work/bundle.tar" "$ROOT/backup/forgesworn-node-$name.tar.enc"
+    destination="$ROOT/backup/forgesworn-node-$name.tar.enc"
+    if [ -e "$destination" ] || [ -e "$destination.meta" ]; then
+        destination="$ROOT/backup/forgesworn-node-$name-${work##*.}.tar.enc"
+    fi
+    backup_encrypt "$work/bundle.tar" "$work/archive.enc"
+    # Publish the authenticated pair only once encryption has completed.
+    python3 - "$work/archive.enc" "$destination" <<'END_PUBLISH'
+import os
+from pathlib import Path
+import sys
+source, destination = map(Path, sys.argv[1:])
+directory = os.open(destination.parent, os.O_RDONLY)
+try:
+    for suffix in (".meta", ""):
+        staged = source.with_name(source.name + suffix)
+        with staged.open("rb") as stream:
+            os.fsync(stream.fileno())
+        staged.rename(destination.with_name(destination.name + suffix))
+        os.fsync(directory)
+finally:
+    os.close(directory)
+END_PUBLISH
     $COMPOSE start
     trap - EXIT HUP INT TERM
     rm -rf "$work"
-    echo "Created backup/forgesworn-node-$name.tar.enc and .meta. Keep the passphrase separately."
+    echo "Created backup/${destination##*/} and .meta. Keep the passphrase separately."
 }
 
 backup_create() {

@@ -12,10 +12,12 @@ import struct
 import subprocess
 import tempfile
 import threading
+import sys
 import unittest
 
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "bin"))
 SPEC = importlib.util.spec_from_file_location("node_admin", ROOT / "bin/node-admin.py")
 admin = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(admin)

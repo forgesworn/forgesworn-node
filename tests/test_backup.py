@@ -84,6 +84,9 @@ class RestoreTest(unittest.TestCase):
                 value = tarfile.TarInfo(entry + "/value")
                 value.size = len(b"candidate")
                 value.mode, value.uid, value.gid = 0o640, 2444, 2555
+                # The recipient helper resolves these names to UID/GID 0.
+                # The archived numeric owner is authoritative on restore.
+                value.uname = value.gname = "root"
                 arc.addfile(value, io.BytesIO(b"candidate"))
             if "wok" not in self.entries:
                 node = tarfile.TarInfo("spry/managed/node.json")
@@ -108,7 +111,9 @@ class RestoreTest(unittest.TestCase):
 
     def test_default_healthy(self):
         self.install(managed=False)
-        self.command(self.cli, "restore", self.archive())
+        archive = self.archive()
+        (self.root / "state/tls/.restart-pending").touch()
+        self.command(self.cli, "restore", archive)
         self.assert_data(original=False)
 
     def test_managed_health_failure_rolls_back(self):
@@ -130,8 +135,19 @@ class RestoreTest(unittest.TestCase):
 
     def test_backup_round_trip_and_early_rejections(self):
         self.install(managed=False)
+        certbot = self.command("docker", "run", "--rm", "-d", "--network", "none",
+                               "--label", f"com.docker.compose.project={self.project}",
+                               "--label", "com.docker.compose.service=certbot", IMAGE, "sleep", "120").stdout.strip()
+        try:
+            refused = self.command(self.cli, "backup", check=False)
+            self.assertIn("Certbot container is still running", refused.stdout)
+        finally:
+            self.command("docker", "rm", "-f", certbot)
         self.command(self.cli, "backup")
         archive, = list((self.root / "backup").glob("*.tar.enc"))
+        for path in (archive, archive.with_name(archive.name + ".meta")):
+            self.assertEqual(path.stat().st_mode & 0o777, 0o600)
+            self.assertEqual(path.stat().st_uid, os.getuid())
         result = self.command(self.cli, "restore", archive, check=False,
                               env=dict(self.env, FORGESWORN_BACKUP_PASSWORD="incorrect"))
         self.assertIn("authentication failed", result.stdout)
