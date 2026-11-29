@@ -7,7 +7,7 @@ import re
 import subprocess
 
 RELEASES = Path(__file__).resolve().parent / "android-releases"
-DEFAULT_RELEASE = "0.6.191"
+DEFAULT_RELEASE = "0.6.192"
 # Public app identity independently verified on the digest-pinned 0.6.191 APK.
 APPLICATION_ID = "dev.forgesworn.kithmoot"
 SIGNER_SHA256 = "135bcabf715216d13b7a596c6f891c3220a7f90826ef8e75930d51b34506a2e9"

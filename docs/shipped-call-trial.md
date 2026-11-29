@@ -4,7 +4,7 @@ A browser keeper, two browser guests, the signed macOS desktop and signed Androi
 
 ## Run the trial
 
-Use the two-Mac [RC5 setup](rc5-call-trial.md#repeat-the-source-built-rc5-trial). The coordinator needs the managed Linux ARM64 room image and the Link relay executable built at `e589d449`. The KithMoot checkout must contain the tag for the selected release. The fixture defaults to the newest verified client release in `tests/mixed-call/client-releases/`. It fetches the RC5 adapter, that release’s macOS archive and matching public web files, and the Android 0.6.191 APK. It checks the archive digests, Apple signing identity and the complete deployed web tree before admitting clients.
+Use the two-Mac [RC5 setup](rc5-call-trial.md#repeat-the-source-built-rc5-trial). The coordinator needs the managed Linux ARM64 room image and the Link relay executable built at `e589d449`. The KithMoot checkout must contain the tag for the selected release. The fixture defaults to the newest verified client release in `tests/mixed-call/client-releases/`. It fetches the RC5 adapter, that release’s macOS archive and matching public web files, and the Android 0.6.192 APK. It checks the archive digests, Apple signing identity and the complete deployed web tree before admitting clients.
 
 ```sh
 TMPDIR=/tmp python3 -B tests/mixed-call/fixture.py \
@@ -13,7 +13,7 @@ TMPDIR=/tmp python3 -B tests/mixed-call/fixture.py \
 
 The command runs three independent calls. The first takes the desktop briefly offline. The second keeps it offline until all four desktop TURN credentials expire. In the third, the operator replaces the certificate during the call. Each gets a new node identity, room, desktop profile, browser profiles and Android AVD. Use `--ordinary-only`, `--expiry-only` or `--rotation-only` to select a single case. To compare a source revision in the same scenario, also supply `--kithmoot-revision COMMIT`.
 
-For an offline copy of the release inputs, pass `--desktop-zip`, `--apk`, `--adapter-package` and `--shipped-web`. The last argument is the complete deployed `j/` directory. Use `--client-release 0.1.195` to repeat the original release trial. Supply its archived web directory once the public app moves on. The original deployment contains 625 files and its tree digest is `5c6e7b3693657e22971da6b9335f82978f2459561d7834a8e1b69a97f14e1593`.
+For an offline copy of the release inputs, pass `--desktop-zip`, `--apk`, `--adapter-package` and `--shipped-web`. The last argument is the complete deployed `j/` directory. Use `--client-release 0.1.195 --android-release 0.6.191` to repeat the original release trial. Supply its archived web directory once the public app moves on. The original deployment contains 625 files and its tree digest is `5c6e7b3693657e22971da6b9335f82978f2459561d7834a8e1b69a97f14e1593`.
 
 ### Signed candidate before publication
 
@@ -23,7 +23,7 @@ The web tree digest covers every regular file in POSIX relative-path order. For 
 
 ### Select the Android package
 
-The Android default is 0.6.191. To repeat that release explicitly, pass `--android-release 0.6.191`. The fixture checks the APK digest, production signing certificate, application ID, version name and version code using the coordinator’s Android SDK Build Tools (`apksigner` and `aapt`). It verifies the installed base APK digest on the disposable emulator’s primary profile. The published checksums and signing identity are recorded in the [KithMoot release metadata](https://github.com/forgesworn/kithmoot/blob/v0.1.195/site/android-release.json).
+The Android default is 0.6.192. To repeat the 0.6.191 trial, pass `--android-release 0.6.191`. The fixture checks the APK digest, production signing certificate, application ID, version name and version code using the coordinator’s Android SDK Build Tools (`apksigner` and `aapt`). It verifies the installed base APK digest on the disposable emulator’s primary profile. The published checksums and signing identity are recorded in the [KithMoot release metadata](https://github.com/forgesworn/kithmoot/blob/v0.1.196/site/android-release.json).
 
 To exercise a signed Android candidate, add `--android-candidate /path/to/record.json --apk /path/to/candidate.apk` to the mixed-client command. Supply a trusted record in the format of the [published Android record](../tests/mixed-call/android-releases/0.6.191.json) using the candidate’s actual version, version code and SHA-256. The candidate must carry the established application ID and production signer. This selection works with `--kithmoot-revision`, `--client-release` and `--candidate-release`.
 
@@ -69,6 +69,8 @@ A short desktop outage lasted 8.551 s. All four desktop paths showed incoming au
 The desktop then spent 214.012 s offline in a separate room, long enough for all four original TURN credentials to expire. At the midpoint, all six directions between unaffected browsers and their three Android links still carried media. No signed access or mint succeeded during the cut. After the restart request, signed access took 3.080 s and the first fresh credential took 3.118 s. All four new desktop connections selected fresh credentials. Incoming audio energy and decoded camera advanced on all four by 39.548 s after the listener returned. Two full room windows completed at 47.229 s. The unaffected browsers recorded zero room socket closes during the cut or recovery. Android subsequently decoded 32–47 additional frames from each of the four senders and received both messages.
 
 Both listeners served the replacement certificate within 1.758 s. All 28 original allocations closed. The call reached two complete windows 42.587 s after the new leaf was served, with 28 replacement allocations. Android’s diagnostic recorded four transport failures, four failure-triggered repairs and four connected replacements in the same app process. The native checkpoint showed all four senders advancing by 30–43 decoded frames. Both recovery messages reached Android and its reply reached the other four clients.
+
+In a separate offline Android 35 upgrade check, 0.6.191 created and reopened a saved Bluetooth-only room. Installing the signed 0.6.192 APK in place preserved the app UID and original install time. The same saved room reopened from Chats. Both installed APK hashes matched the signed release inputs.
 
 The fixture enables the Android app's opt-in `KithMootRepair` tag on the disposable AVD before launch. Android 0.6.192 candidates that emit the tag can report a connection's signalling and transport states and the app's stated reason for requesting repair. The `<scenario>/android-repair` row records native process age when available, clock calibration round trip, process continuity and event times relative to listener return or the replacement certificate becoming available. Negative times fall before that reference. Each `nativeLink` number identifies one object within the observed app process. The tag carries no remote peer identity or retry count. A fresh link alone cannot establish who initiated a replacement.
 
