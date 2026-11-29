@@ -31,7 +31,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     scenarios = parser.add_mutually_exclusive_group()
     scenarios.add_argument("--two-rooms", action="store_true", help="Run ten web clients on this host")
-    scenarios.add_argument("--expiry-only", action="store_true", help="Schedule only the expiry-crossing desktop interruption in a fresh room")
+    scenarios.add_argument("--ordinary-only", action="store_true", help="Run one short desktop interruption in a fresh five-client room")
+    scenarios.add_argument("--expiry-only", action="store_true", help="In a fresh room, take only desktop offline before renewal until all four selected TURN credentials expire")
     parser.add_argument("--m4", help="SSH host alias for the emulator Mac")
     parser.add_argument("--android-port", type=int, default=5592)
     parser.add_argument("--kithmoot", required=True, type=Path, help="KithMoot checkout containing tag v0.1.194")
@@ -65,6 +66,7 @@ def main():
         env = dict(os.environ, KITHMOOT_CHECKOUT=str(kith), CALL_LAB=str(lab),
                    CALL_LAB_ID=token, CALL_AVD=token, CALL_SERIAL=serial,
                    CALL_TWO_ROOMS="1" if args.two_rooms else "0")
+        env["CALL_ORDINARY_ONLY"] = "1" if args.ordinary_only else "0"
         env["CALL_EXPIRY_ONLY"] = "1" if args.expiry_only else "0"
         ssh_socket = str(lab / "ssh")
         ssh_options = ("-o", "BatchMode=yes", "-o", "ConnectTimeout=10",
