@@ -1,4 +1,6 @@
 import { pathToFileURL, fileURLToPath } from 'node:url';
+import { openAndroidRepair } from './android-repair.mjs';
+import { installRecoveryEvents, recoveryClocks, RecoveryTiming } from './recovery-timing.mjs';
 import { desktopPeerStates } from '../desktop-peer-states.mjs';
 import assert from 'node:assert/strict';
 import { execFile, execFileSync } from 'node:child_process';
@@ -25,8 +27,9 @@ const contexts = [];
 const pages = [];
 let browser;
 let app;
+let nativeRepair;
 const credentialRequests = [];
-const desktopAccessResponses = [];
+const accessResponses = [];
 const run = promisify(execFile);
 
 async function android(operation, ...args) {
@@ -59,6 +62,9 @@ async function initContext(context, index, keeper) {
                 const target = new URL(url);
                 if (target.host === roomHost && target.pathname === '/events') {
                     super(url, protocols);
+                    for (const event of ['open', 'close']) this.addEventListener(event, () => {
+                        window.qaRecoveryEvents.push({ at: Date.now(), event: 'room-socket-' + event });
+                    });
                 } else {
                     super('wss://app.call.test/__test-relay', protocols);
                 }
@@ -71,7 +77,7 @@ async function initContext(context, index, keeper) {
         window.RTCPeerConnection = class extends Peer {
             constructor(options) {
                 super(options);
-                window.qaPeers.push(this);
+                window.qaWatchConnection(this, window.qaPeers.push(this) - 1);
                 this.addEventListener('icecandidateerror', e => {
                     const url = String(e.url);
                     window.qaIce.push([e.errorCode, url.startsWith('turns:turn.room.call.test:443')]);
@@ -104,6 +110,7 @@ async function initContext(context, index, keeper) {
             return result;
         };
     }, { roomHost, index });
+    await context.addInitScript(installRecoveryEvents);
     if (keeper) {
         const key = generateSecretKey();
         await context.exposeFunction('qaPubkey', async () => getPublicKey(key));
@@ -124,18 +131,31 @@ async function newPage(index, desktop = index === 1 && desktopMode) {
     let page;
     if (desktop) {
         const desktopRoot = lab + '/kithmoot/desktop';
-        const executable = desktopRoot + '/node_modules/electron/dist/Electron.app/Contents/MacOS/Electron';
+        const packaged = process.env.CALL_SIGNED_DESKTOP;
+        const profile = lab + '/desktop-user-' + index;
+        const executable = packaged ?? desktopRoot + '/node_modules/electron/dist/Electron.app/Contents/MacOS/Electron';
         const spki = execFileSync('sh', ['-c', 'openssl x509 -pubkey -noout -in "$1" | openssl pkey -pubin -outform der | openssl dgst -sha256 -binary | openssl base64 -A',
             'spki', lab + '/cert/room.crt'], { encoding: 'utf8' }).trim();
         app = await electron.launch({
             executablePath: executable,
-            args: [desktopRoot, '--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream',
+            args: [...(packaged ? ['--user-data-dir=' + profile] : [desktopRoot]), '--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream',
                 '--allow-loopback-in-peer-connection', '--autoplay-policy=no-user-gesture-required',
                 '--no-proxy-server', '--ignore-certificate-errors-spki-list=' + spki,
                 '--host-resolver-rules=MAP app.call.test [::1], MAP room.call.test [::1], MAP turn.room.call.test [::1], MAP * ~NOTFOUND',
             ],
-            env: { ...process.env, KITHMOOT_DESKTOP_TEST_PROFILE: lab + '/desktop-user-current-' + Date.now() },
+            env: { ...process.env, KITHMOOT_DESKTOP_TEST_PROFILE: profile },
+            timeout: 30000,
         });
+        if (packaged) {
+            const runtime = await app.evaluate(({ app }) => ({
+                packaged: app.isPackaged, version: app.getVersion(), profile: app.getPath('userData'),
+                electron: process.versions.electron,
+            }));
+            assert.equal(runtime.packaged, true);
+            assert.equal(runtime.version, process.env.CALL_CLIENT_VERSION);
+            assert.equal(runtime.profile, profile);
+            log('desktop-runtime', { packaged: true, version: runtime.version, electron: runtime.electron });
+        }
         context = app.context();
         page = await app.firstWindow();
     } else {
@@ -163,7 +183,7 @@ async function newPage(index, desktop = index === 1 && desktopMode) {
             }
             if (url.hostname !== roomHost) return;
             if (url.pathname === '/node/v1/access') {
-                if (index === 1 && response.request().method() === 'POST' && response.ok()) desktopAccessResponses.push(Date.now());
+                if (response.request().method() === 'POST' && response.ok()) accessResponses.push({ index, receivedAt: Date.now() });
                 if (response.ok()) accessSuccesses++;
                 if (!response.ok() || Date.now() - lastAccessReport >= 15000) {
                     log('access-response', { index, status: response.status(), successes: accessSuccesses });
@@ -383,7 +403,7 @@ function counts(prefix = 'fsn-call') {
     return { sockets, allocations };
 }
 
-async function measure(stage, active, share, seconds = 44, androidInCall = false) {
+async function measure(stage, active, share, seconds = 44, androidInCall = false, timing) {
     const deadline = Date.now() + seconds * 1000;
     const expected = active * (active - 1);
     let best = {};
@@ -391,8 +411,20 @@ async function measure(stage, active, share, seconds = 44, androidInCall = false
     let lastReported = 0;
     while (Date.now() < deadline) {
         const before = await snapshot(active);
-        await delay(2000);
-        const after = await snapshot(active);
+        const windowStart = Date.now();
+        let after;
+        if (timing) {
+            timing.observe(before, windowStart);
+            do {
+                await delay(300);
+                after = await snapshot(active);
+                timing.observe(after, Date.now());
+            } while (Date.now() - windowStart < 2000);
+        } else {
+            await delay(2000);
+            after = await snapshot(active);
+        }
+        const windowEnd = Date.now();
         const row = score(before, after, share);
         const full = row.audio === expected && row.camera === expected && (share < 0 || row.share === active - 1)
             && (!androidInCall || (row.nativeCamera === active && row.sentCameraToNative === active
@@ -400,12 +432,14 @@ async function measure(stage, active, share, seconds = 44, androidInCall = false
         if ((row.audio + row.camera + row.share + row.nativeCamera + row.nativeAudio) >
             ((best.audio ?? -1) + (best.camera ?? -1) + (best.share ?? -1) + (best.nativeCamera ?? -1) + (best.nativeAudio ?? -1))) best = row;
         if (Date.now() - lastReported > 1600 || full) {
-            log(stage + '/sample', { active, ...row, ...counts() });
+            log(stage + '/sample', { active, ...row, windowStartMs: windowStart - start, windowEndMs: windowEnd - start,
+                ...(timing ? {} : counts()) });
             lastReported = Date.now();
         }
         consecutive = full ? consecutive + 1 : 0;
         if (consecutive >= 2) {
-            log(stage, { active, result: 'pass', ...row, ...counts() });
+            if (timing) timing.confirmedAt = windowEnd;
+            log(stage, { active, result: 'pass', confirmedAtMs: windowEnd - start, ...row, ...counts() });
             return true;
         }
     }
@@ -441,6 +475,19 @@ async function selectedDesktopRoutes() {
     return routes;
 }
 
+async function reportRecovery(stage, timing, clocks, faultAt, startRequestAt) {
+    const observed = await timing.report(pages, clocks, faultAt);
+    const firstResponse = (responses, index) => {
+        const response = responses.find(row => row.index === index && row.receivedAt >= startRequestAt);
+        return response ? response.receivedAt - timing.restoredAt : null;
+    };
+    const mints = credentialRequests.filter(row => row.status === 200);
+    const sessionResponsesMs = pages.map((_, index) => ({
+        index, access: firstResponse(accessResponses, index), credentials: firstResponse(mints, index),
+    }));
+    log(stage + '/first-media', { ...observed, sessionResponsesMs });
+}
+
 async function recoverDesktop(stage, targetExpiry = 0, hardExpiry = false) {
     const docker = (...args) => execFileSync('docker', args, { encoding: 'utf8' }).trim();
     const [sidecar, owner] = docker('container', 'inspect', 'fsn-call-desktop-ipv6',
@@ -455,6 +502,7 @@ async function recoverDesktop(stage, targetExpiry = 0, hardExpiry = false) {
         const states = await Promise.all(pages.map(page => page.evaluate(desktopPeerStates)));
         log(stage + '/peers', { phase, states });
     };
+    const clocks = await recoveryClocks(pages);
     await inspectPeers('connected');
     const before = sessions();
     assert(before > 0);
@@ -495,16 +543,19 @@ async function recoverDesktop(stage, targetExpiry = 0, hardExpiry = false) {
         docker('start', sidecar);
     }
     const restartAt = Date.now();
-    await inspectPeers('restored');
+    const timing = new RecoveryTiming(restartAt);
     const expiryOffsets = targetExpiry ? { stoppedMsFromExpiry: cutAt - targetExpiry, restoredMsFromExpiry: restartAt - targetExpiry } : {};
     log(stage + '/restored', { before, restoredAtMs: restartAt - start, interruptionMs: restartAt - cutAt, ...expiryOffsets });
     if (targetExpiry && !(cutAt < targetExpiry && restartAt > targetExpiry)) process.exitCode = 2;
-    const recovered = await measure(stage, wanted, -1, 120, true);
-    log(stage + '/timing', { recoveryMs: Date.now() - restartAt, connections: sessions(), recovered });
+    const recovered = await measure(stage, wanted, -1, 120, true, timing);
+    log(stage + '/timing', { recoveryMs: recovered ? timing.confirmedAt - restartAt : null, observationMs: Date.now() - restartAt,
+        connections: sessions(), recovered });
+    await reportRecovery(stage, timing, clocks, cutAt, restartRequestedAt);
     await inspectPeers(recovered ? 'recovered' : 'timeout');
     if (hardExpiry) {
         const routes = await selectedDesktopRoutes();
         const reissued = credentialRequests.filter(r => r.index === 1 && r.status === 200 && r.receivedAt >= restartRequestedAt);
+        const desktopAccessResponses = accessResponses.filter(row => row.index === 1).map(row => row.receivedAt);
         const laterAccess = desktopAccessResponses.find(time => time >= restartRequestedAt);
         const sockets = sessions();
         const evidence = {
@@ -526,12 +577,22 @@ async function recoverDesktop(stage, targetExpiry = 0, hardExpiry = false) {
         log(stage + '/expired-credentials', { ...evidence, result: passed ? 'pass' : 'shortfall' });
         if (!passed) process.exitCode = 2;
     }
+    await checkRecoveryClients(stage, restartAt);
+    await reportNativeRepair(stage, cutAt, restartAt);
+    if (!recovered) process.exitCode = 2;
+}
+
+async function reportNativeRepair(stage, faultAt, restoredAt) {
+    if (nativeRepair) log(stage + '/android-repair', await nativeRepair.report(faultAt, restoredAt));
+}
+
+async function checkRecoveryClients(stage, restoredAt) {
     const desktopChat = await chat(pages[1], 'Desktop restored ' + stage).then(() => true, () => false);
     const keeperChat = await chat(pages[0], 'Keeper confirmed ' + stage).then(() => true, () => false);
     log(stage + '/chat', { result: desktopChat && keeperChat ? 'pass' : 'shortfall', desktopChat, keeperChat });
     if (!desktopChat || !keeperChat) process.exitCode = 2;
     try {
-        await android('receive');
+        await android('receive', String(restoredAt));
         log(stage + '/android-receive', { result: 'pass' });
     } catch {
         log(stage + '/android-receive', { result: 'shortfall' });
@@ -539,11 +600,36 @@ async function recoverDesktop(stage, targetExpiry = 0, hardExpiry = false) {
     }
     try {
         await android('recovery-chat', stage);
+        if (stage === 'certificate-rotation') {
+            await Promise.all(pages.map(page =>
+                expect(page.locator('#chatLog')).toContainText('Android confirmed certificate-rotation', { timeout: 24000 })));
+            log(stage + '/android-chat', { result: 'pass', recipients: pages.length });
+        }
     } catch {
         log(stage + '/android-chat', { result: 'shortfall' });
         process.exitCode = 2;
     }
-    if (!recovered) process.exitCode = 2;
+}
+
+async function rotateCertificate() {
+    const stage = 'certificate-rotation';
+    await android('receive');
+    if (!(await measure('healthy-before-rotation', wanted, -1, 60, true))) {
+        throw new Error('Five-client precondition unavailable before rotating certificate');
+    }
+    const clocks = await recoveryClocks(pages);
+    const { stdout } = await run('python3', [fileURLToPath(new URL('./rotate.py', import.meta.url))], { timeout: 150000 });
+    const change = JSON.parse(stdout);
+    log(stage + '/operator', change);
+    const timing = new RecoveryTiming(change.servingAt);
+    const recovered = await measure(stage, wanted, -1, 120, true, timing);
+    const allocations = counts().allocations;
+    log(stage + '/timing', { recovered, recoveryMs: recovered ? timing.confirmedAt - change.servingAt : null,
+        observationMs: Date.now() - change.servingAt, newAllocations: allocations });
+    await reportRecovery(stage, timing, clocks, change.requestedAt, change.servingAt);
+    await checkRecoveryClients(stage, change.servingAt);
+    await reportNativeRepair(stage, change.requestedAt, change.servingAt);
+    if (!recovered || !allocations) process.exitCode = 2;
 }
 
 
@@ -597,10 +683,20 @@ async function runMixed() {
         if (!(await measure('healthy-five', wanted, -1, 120, true))) {
             throw new Error('Healthy five-client baseline unavailable');
         }
+        try {
+            nativeRepair = await openAndroidRepair(process.env);
+        } catch {
+            log('android-repair-unavailable');
+        }
         await chat(pages[1], 'Desktop before interruption');
         const originals = new Map();
         for (const r of credentialRequests) {
             if (r.status === 200 && !originals.has(r.index)) originals.set(r.index, r.expiresAt);
+        }
+        if (process.env.CALL_ROTATION_ONLY === '1') {
+            await rotateCertificate();
+            log('done', { result: process.exitCode ? 'shortfall' : 'pass' });
+            return;
         }
         if (process.env.CALL_EXPIRY_ONLY === '1') {
             try {
@@ -658,6 +754,7 @@ async function runMixed() {
 }
 
 async function closeClients() {
+    nativeRepair?.close();
     // Electron may defer normal quit while a call or a tray window is open.
     // Bound shutdown so the outer fixture can always tear down the emulator
     // and Docker project, even when a renderer stops answering Playwright.

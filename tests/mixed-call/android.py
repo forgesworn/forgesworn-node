@@ -2,7 +2,7 @@ from pathlib import Path
 from xml.etree import ElementTree as xml
 from shlex import quote
 from sys import argv
-from time import monotonic, sleep
+from time import monotonic, sleep, time_ns
 import json
 import os
 import re
@@ -154,6 +154,7 @@ elif operation == "receive":
 
     try:
         changes = {}
+        first_observed = {}
         for _ in range(6):
             first = read_visible()
             sleep(2.1)
@@ -161,17 +162,20 @@ elif operation == "receive":
             for name in first.keys() & second.keys():
                 gain = second[name] - first[name]
                 changes[name] = max(changes.get(name, 0), gain)
+                if gain > 0 and len(argv) == 3:
+                    first_observed.setdefault(name, time_ns() // 1_000_000 - int(argv[2]))
             if set(changes) == expected and min(changes.values()) > 0:
                 break
             adb("shell", "input", "swipe", "530", "1720", "530", "1230", "320")
-        print(json.dumps({"androidDecodedFrameAdvances": changes}), flush=True)
+        print(json.dumps({"androidDecodedFrameAdvances": changes,
+                          "firstObservedAtNativeCheckpointMs": first_observed}), flush=True)
         if changes.keys() != expected or min(changes.values()) <= 0:
             raise RuntimeError("Four native receivers did not report advancing decoded video")
     finally:
         adb("shell", "input", "keyevent", "BACK")
 elif operation == "recovery-chat":
     stage = argv[2]
-    if stage not in {"first-cut", "expiry-cut"}:
+    if stage not in {"first-cut", "expiry-cut", "certificate-rotation"}:
         raise ValueError("Unknown recovery checkpoint")
     messages = {"Desktop restored " + stage, "Keeper confirmed " + stage}
     observed = set()
@@ -196,6 +200,11 @@ elif operation == "recovery-chat":
     print(json.dumps({"androidRecoveryChat": stage, "received": len(observed)}), flush=True)
     if observed != messages:
         raise RuntimeError("Android did not display both post-interruption chat messages")
+    if stage == "certificate-rotation":
+        tap(wait_for(lambda node: node.get("class") == "android.widget.EditText"
+                     and node.get("enabled") == "true"))
+        adb("shell", "input", "text", "Android%sconfirmed%scertificate-rotation")
+        tap(wait_for(lambda node: label(node) in {"Send", "Send message"}))
     # Return to the active call without leaving or rejoining it.
     nodes = fields()
     back = next((node for node in nodes if label(node) in {"Return", "Return to call"}), None)

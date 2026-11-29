@@ -2,25 +2,96 @@
 """Exercise mixed clients or two simultaneous browser calls through one disposable Link home node."""
 import argparse
 import hashlib
+import json
 import os
+import plistlib
 from pathlib import Path
 import shlex
 import signal
 import shutil
 import subprocess
-import sys
 import tempfile
 import uuid
 
+from android_release import AndroidRelease, DEFAULT_RELEASE, RELEASES as ANDROID_RELEASES, verify_apk
+from client_release import ClientRelease, published_releases
+
 HERE = Path(__file__).resolve().parent
 ADAPTER = "6a985a75cec1736372a78281d962a5b421434df695a723f04fd2b75ef64c83a0"
-APK = "7a121e81618bf9015a5ef258db7126541fadeced5d10886108f8a5f73b10446c"
+
+
+def file_digest(path):
+    checksum = hashlib.sha256()
+    with path.open("rb") as stream:
+        for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+            checksum.update(chunk)
+    return checksum.digest()
 
 
 def verified(path, digest):
-    if hashlib.sha256(path.read_bytes()).hexdigest() != digest:
+    if file_digest(path).hex() != digest:
         raise ValueError(f"Digest mismatch for {path.name}")
     return path.resolve()
+
+
+def release_asset(path, directory, repo, tag, name, digest):
+    if path is None:
+        path = directory / name
+        url = f"https://github.com/forgesworn/{repo}/releases/download/{tag}/{name}"
+        subprocess.run(["curl", "--fail", "--location", "--silent", "--show-error",
+                        "--retry", "2", "--max-time", "300", "--output", str(path), url], check=True)
+    return verified(path, digest)
+
+
+def web_fingerprint(directory):
+    digest = hashlib.sha256()
+    count = 0
+    for file in sorted(directory.rglob("*"), key=lambda path: path.relative_to(directory).as_posix()):
+        if file.is_symlink() or not (file.is_file() or file.is_dir()):
+            raise ValueError("Shipped web tree must contain only regular files and directories")
+        if file.is_file():
+            digest.update(file.relative_to(directory).as_posix().encode() + b"\0" + file_digest(file))
+            count += 1
+    return count, digest.hexdigest()
+
+
+def verify_web(directory, release, kind):
+    count, digest = web_fingerprint(directory)
+    verified(directory / "sw.js", release.worker_sha256)
+    if count != release.web_files or digest != release.web_sha256:
+        raise ValueError(f"Shipped web tree differs from the pinned {release.version} deployment")
+    print(json.dumps({"stage": kind + "-web", "version": release.version, "files": count,
+                      "sha256": release.web_sha256}), flush=True)
+
+
+def prepare_desktop(archive, directory, release, kind):
+    subprocess.run(["ditto", "-x", "-k", str(archive), str(directory)], check=True)
+    bundle = directory / "KithMoot.app"
+    with (bundle / "Contents/Info.plist").open("rb") as stream:
+        info = plistlib.load(stream)
+    if info["CFBundleShortVersionString"] != release.version:
+        raise ValueError("Unexpected packaged desktop version")
+    requirement = ('identifier "dev.forgesworn.kithmoot.desktop" and anchor apple generic '
+                   'and certificate 1[field.1.2.840.113635.100.6.2.6] exists '
+                   'and certificate leaf[field.1.2.840.113635.100.6.1.13] exists')
+    subprocess.run(["codesign", "--verify", "--deep", "--strict", "-R=" + requirement, str(bundle)], check=True)
+    asar = file_digest(bundle / "Contents/Resources/app.asar").hex()
+    print(json.dumps({"stage": kind + "-desktop", "version": release.version, "developerIdApplication": True,
+                      "archiveSha256": release.desktop_sha256, "asarSha256": asar}), flush=True)
+    return bundle / "Contents/MacOS" / info["CFBundleExecutable"]
+
+
+def driver_revision(args, release):
+    if release:
+        ref = release.driver_commit if args.candidate_release else release.tag
+    else:
+        ref = args.kithmoot_revision or "v0.1.194"
+    revision = subprocess.check_output(
+        ["git", "-C", str(args.kithmoot), "rev-parse", "--verify", "--end-of-options", ref + "^{commit}"],
+        text=True).strip()
+    if release and revision != release.driver_commit:
+        raise ValueError(f"Unexpected KithMoot {release.version} driver revision")
+    return revision
 
 
 def main():
@@ -29,32 +100,107 @@ def main():
     for number in (signal.SIGTERM, signal.SIGHUP):
         signal.signal(number, interrupted)
     parser = argparse.ArgumentParser(description=__doc__)
+    releases = published_releases()
+    latest = next(reversed(releases))
+    clients = parser.add_mutually_exclusive_group()
+    clients.add_argument("--client-release", choices=releases, help=f"Published client release (default: {latest})")
+    clients.add_argument("--candidate-release", type=Path, help="Trusted local release record for a signed, staged candidate")
+    clients.add_argument("--kithmoot-revision", help="Build source clients at the specified revision")
     scenarios = parser.add_mutually_exclusive_group()
     scenarios.add_argument("--two-rooms", action="store_true", help="Run ten web clients on this host")
     scenarios.add_argument("--ordinary-only", action="store_true", help="Run one short desktop interruption in a fresh five-client room")
     scenarios.add_argument("--expiry-only", action="store_true", help="In a fresh room, take only desktop offline before renewal until all four selected TURN credentials expire")
+    scenarios.add_argument("--rotation-only", action="store_true", help="Rotate the active room's TLS certificate")
     parser.add_argument("--m4", help="SSH host alias for the emulator Mac")
     parser.add_argument("--android-port", type=int, default=5592)
-    parser.add_argument("--kithmoot", required=True, type=Path, help="KithMoot checkout containing tag v0.1.194")
-    parser.add_argument("--kithmoot-revision", default="v0.1.194",
-                        help="Client tag or commit to build (default: v0.1.194)")
+    parser.add_argument("--kithmoot", required=True, type=Path, help="KithMoot checkout containing the tagged test-driver dependencies")
     parser.add_argument("--relay", required=True, type=Path, help="e589d449 Link relay ELF for Linux ARM64")
-    parser.add_argument("--adapter-package", required=True, type=Path)
-    parser.add_argument("--apk", type=Path)
+    parser.add_argument("--adapter-package", type=Path, help="Local RC5 Linux ARM64 archive (default: download verified RC5)")
+    parser.add_argument("--desktop-zip", type=Path, help="Local signed macOS ARM64 ZIP (default: download verified release)")
+    parser.add_argument("--shipped-web", type=Path, help="Complete j/ directory from the selected web deployment")
+    android = parser.add_mutually_exclusive_group()
+    android.add_argument("--android-release", choices=sorted(p.stem for p in ANDROID_RELEASES.glob("*.json")),
+                         help=f"Published Android release (default: {DEFAULT_RELEASE})")
+    android.add_argument("--android-candidate", type=Path, help="Trusted local Android candidate record, requires --apk")
+    parser.add_argument("--apk", type=Path, help="Local signed Android APK (default: download the selected published release)")
     args = parser.parse_args()
+    if args.two_rooms and (args.android_candidate or args.android_release):
+        parser.error("Two browser-only rooms do not use an Android package")
+    if args.android_candidate and not args.apk:
+        parser.error("--android-candidate requires --apk")
     if not args.two_rooms:
-        if not args.m4 or args.m4.startswith("-") or not args.apk:
-            parser.error("The mixed-client run requires --m4 and --apk")
+        if not args.m4 or args.m4.startswith("-"):
+            parser.error("The mixed-client run requires --m4")
         if not 5554 <= args.android_port <= 5682 or args.android_port % 2:
             parser.error("Specify an even emulator port in 5554–5682")
-        apk = verified(args.apk, APK)
-    adapter = verified(args.adapter_package, ADAPTER)
+    packaged = not (args.two_rooms or args.kithmoot_revision)
+    if not packaged and (args.shipped_web or args.desktop_zip or args.client_release or args.candidate_release):
+        parser.error("Packaged release options require a mixed-client trial without a source build")
+    kind = "candidate" if args.candidate_release else "shipped"
+    release = None
+    if args.candidate_release:
+        if not args.shipped_web or not args.desktop_zip:
+            parser.error("--candidate-release requires both --desktop-zip and --shipped-web")
+        release = ClientRelease.read(args.candidate_release)
+    elif packaged:
+        release = releases[args.client_release or latest]
+    revision = driver_revision(args, release)
+    with tempfile.TemporaryDirectory(prefix="fsn-call-releases-") as temporary:
+        directory = Path(temporary).resolve()
+        if not args.two_rooms:
+            version = args.android_release or DEFAULT_RELEASE
+            android_record = AndroidRelease.read(args.android_candidate or ANDROID_RELEASES / (version + ".json"))
+            if not args.android_candidate and android_record.version != version:
+                raise ValueError("Published Android release record filename and version differ")
+            # Freeze the inputs for every new room, even if a local build later replaces the APK.
+            if args.apk:
+                args.apk = Path(shutil.copyfile(args.apk, directory / "input.apk"))
+            args.apk = release_asset(args.apk, directory, "kithmoot-android", "v" + android_record.version,
+                                     f"kithmoot-{android_record.version}-production.apk", android_record.apk_sha256)
+            verify_apk(args.apk, android_record)
+            args.apk_sha256 = android_record.apk_sha256
+            print(json.dumps({"stage": "android-package", "kind": "candidate" if args.android_candidate else "published",
+                              "version": android_record.version, "versionCode": android_record.version_code,
+                              "applicationId": android_record.application_id, "signerSha256": android_record.signer_sha256,
+                              "sha256": android_record.apk_sha256}), flush=True)
+        adapter = release_asset(args.adapter_package, directory, "forgesworn-node", "v0.1.0-rc.5",
+                                "forgesworn-room-link-linux-aarch64.tar.gz", ADAPTER)
+        print(json.dumps({"stage": "adapter-package", "release": "v0.1.0-rc.5", "sha256": ADAPTER}), flush=True)
+        desktop = None
+        if release:
+            archive = release_asset(args.desktop_zip, directory, "kithmoot", release.tag,
+                                    f"KithMoot-{release.version}-mac-arm64.zip", release.desktop_sha256)
+            desktop = prepare_desktop(archive, directory, release, kind)
+            web = directory / "site"
+            if args.shipped_web:
+                shutil.copytree(args.shipped_web, web, symlinks=True)
+            else:
+                from shipped_web import stage_web
+                stage_web(web, args.kithmoot.resolve(), release)
+            verify_web(web, release, kind)
+            args.shipped_web = web
+        choices = [name for name, selected in (("ordinary", args.ordinary_only), ("expiry", args.expiry_only),
+                                               ("rotation", args.rotation_only), ("two-rooms", args.two_rooms)) if selected]
+        if not choices:
+            choices = ["ordinary", "expiry", "rotation"] if release else ["combined"]
+        failures = []
+        for choice in choices:
+            try:
+                run_room(args, adapter, desktop, choice, revision, release)
+            except subprocess.CalledProcessError as error:
+                if error.cmd[0] != "node" or error.cmd[-1] != str(HERE / "run.mjs"):
+                    raise
+                failures.append(choice)
+        if failures:
+            raise SystemExit("Trial failed: " + ", ".join(failures))
+
+
+def run_room(args, adapter, desktop, choice, revision, release):
     kith = args.kithmoot.resolve()
-    revision = subprocess.check_output(
-        ["git", "-C", str(kith), "rev-parse", "--verify", "--end-of-options", args.kithmoot_revision + "^{commit}"],
-        text=True).strip()
-    print(f"Building KithMoot client {revision}", flush=True)
+    print(json.dumps({"stage": "fixture-room", "scenario": choice, "driverRevision": revision,
+                      "sourceBuild": not bool(desktop)}), flush=True)
     relay = args.relay.resolve(strict=True)
+    print(json.dumps({"stage": "link-relay-executable", "sha256": file_digest(relay).hex()}), flush=True)
     token = "fsn-mixed-" + uuid.uuid4().hex[:12]
     remote = "/tmp/" + token
     port = str(args.android_port)
@@ -66,15 +212,21 @@ def main():
         env = dict(os.environ, KITHMOOT_CHECKOUT=str(kith), CALL_LAB=str(lab),
                    CALL_LAB_ID=token, CALL_AVD=token, CALL_SERIAL=serial,
                    CALL_TWO_ROOMS="1" if args.two_rooms else "0")
-        env["CALL_ORDINARY_ONLY"] = "1" if args.ordinary_only else "0"
-        env["CALL_EXPIRY_ONLY"] = "1" if args.expiry_only else "0"
+        env["CALL_ORDINARY_ONLY"] = "1" if choice == "ordinary" else "0"
+        env["CALL_EXPIRY_ONLY"] = "1" if choice == "expiry" else "0"
+        env["CALL_ROTATION_ONLY"] = "1" if choice == "rotation" else "0"
+        if desktop:
+            env["CALL_SIGNED_DESKTOP"] = str(desktop)
+            env["CALL_CLIENT_VERSION"] = release.version
+        else:
+            env.pop("CALL_SIGNED_DESKTOP", None)
         ssh_socket = str(lab / "ssh")
         ssh_options = ("-o", "BatchMode=yes", "-o", "ConnectTimeout=10",
                        "-o", "ServerAliveInterval=5", "-o", "ServerAliveCountMax=3")
         remote_attempted = False
         # macOS SSH ControlPath length is limited. Prefer /tmp to a deep TMPDIR.
         if not args.two_rooms and len(ssh_socket.encode()) > 96:
-            parser.error("Use TMPDIR=/tmp for a short SSH control socket path")
+            raise ValueError("Use TMPDIR=/tmp for a short SSH control socket path")
 
         def run(*command, **options):
             return subprocess.run(command, check=True, env=env, **options)
@@ -82,7 +234,10 @@ def main():
         def remote_emulator(action):
             with (HERE / "emulator.sh").open("rb") as script:
                 timeout = {"boot": 260, "configure": 120, "clean": 60}[action]
-                run("ssh", *ssh_options, args.m4, shlex.join(["sh", "-s", "--", action, remote, token, port]),
+                arguments = ["sh", "-s", "--", action, remote, token, port]
+                if action == "configure":
+                    arguments.append(args.apk_sha256)
+                run("ssh", *ssh_options, args.m4, shlex.join(arguments),
                     stdin=script, timeout=timeout)
 
         def cleanup_docker(ls_args, rm_args):
@@ -105,21 +260,26 @@ def main():
             checkout = lab / "kithmoot"
             checkout.mkdir()
             with tempfile.TemporaryFile() as archive:
-                run("git", "-C", str(kith), "archive", revision, stdout=archive)
+                driver_files = ["package.json", "package-lock.json", "packages/context/package.json",
+                                "packages/context-tools/package.json", "test/ws-relay.mjs"] if desktop else []
+                run("git", "-C", str(kith), "archive", revision, *driver_files, stdout=archive)
                 archive.seek(0)
                 run("tar", "-x", "-C", str(checkout), stdin=archive)
             env["KITHMOOT_CHECKOUT"] = str(checkout)
             run("npm", "ci", "--prefer-offline", "--no-audit", "--no-fund", cwd=checkout)
-            if not args.two_rooms:
-                run("npm", "ci", "--prefer-offline", "--no-audit", "--no-fund", cwd=checkout / "desktop")
-                run("npm", "run", "setup", cwd=checkout / "desktop")
-            run("node", "scripts/prepare-camera-vision.mjs", cwd=checkout)
-            run("npm", "run", "build:lib", cwd=checkout)
-            vite = [str(checkout / "node_modules/.bin/vite"), "build", "--config", "app/vite.config.ts"]
-            run(*vite, cwd=checkout)
-            shutil.copytree(checkout / "app/dist", lab / "app-site")
-            if not args.two_rooms:
-                run("env", "VITE_DESKTOP=true", *vite, cwd=checkout)
+            if desktop:
+                (lab / "app-site").symlink_to(args.shipped_web, target_is_directory=True)
+            else:
+                if not args.two_rooms:
+                    run("npm", "ci", "--prefer-offline", "--no-audit", "--no-fund", cwd=checkout / "desktop")
+                    run("npm", "run", "setup", cwd=checkout / "desktop")
+                run("node", "scripts/prepare-camera-vision.mjs", cwd=checkout)
+                run("npm", "run", "build:lib", cwd=checkout)
+                vite = [str(checkout / "node_modules/.bin/vite"), "build", "--config", "app/vite.config.ts"]
+                run(*vite, cwd=checkout)
+                shutil.copytree(checkout / "app/dist", lab / "app-site")
+                if not args.two_rooms:
+                    run("env", "VITE_DESKTOP=true", *vite, cwd=checkout)
             run("sh", str(HERE / "start-node.sh"), cwd=lab)
             env["CALL_BROWSER_ENDPOINT"] = (lab / "browser-endpoint").read_text().strip()
             if args.two_rooms:
@@ -128,7 +288,7 @@ def main():
             remote_attempted = True
             remote_emulator("boot")
             run("ssh", *ssh_options, args.m4, shlex.join(["mkdir", remote + "/cert"]), timeout=30)
-            for src, target in ((apk, "app.apk"), (HERE / "configure-emulator.sh", "configure-emulator.sh"),
+            for src, target in ((args.apk, "app.apk"), (HERE / "configure-emulator.sh", "configure-emulator.sh"),
                                 (lab / "cert/ca.crt", "cert/ca.crt")):
                 run("scp", *ssh_options, "-q", str(src), args.m4 + ":" + remote + "/" + target, timeout=90)
             run("ssh", *ssh_options, "-o", "ExitOnForwardFailure=yes", "-M", "-S", ssh_socket, "-fNT",
@@ -155,6 +315,7 @@ def main():
             if Path(ssh_socket).exists():
                 clean(lambda: run("ssh", *ssh_options, "-S", ssh_socket, "-O", "exit", args.m4, timeout=20))
             clean(lambda: cleanup_docker(["ps", "-aq"], ["rm", "-f"]))
+            clean(lambda: cleanup_docker(["volume", "ls", "-q"], ["volume", "rm"]))
             clean(lambda: cleanup_docker(["network", "ls", "-q"], ["network", "rm"]))
             if subprocess.run(["docker", "image", "inspect", image], capture_output=True).returncode == 0:
                 clean(lambda: run("docker", "image", "rm", image))

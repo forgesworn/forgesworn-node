@@ -105,7 +105,8 @@ are separate integrations. [Private community setup recipe](docs/private-kithmoo
 For a home node behind CGNAT, the opt-in Link gateway publishes the room API,
 Wok and Spry TURN/TLS on TCP 443 through a paired reachable edge. The home
 node keeps the room state and TLS keys. [Home node setup](docs/link-home.md) ·
-[Room and call capacity](docs/room-capacity.md)
+[Room and call capacity](docs/room-capacity.md) ·
+[Five-caller recovery measurements](docs/shipped-call-trial.md)
 
 ## Existing Caddy host
 
