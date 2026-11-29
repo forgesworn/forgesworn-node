@@ -11,6 +11,12 @@ export async function desktopPeerStates() {
         return { track: state.tracks.get(track), kind: track.kind, state: track.readyState, muted: track.muted, enabled: track.enabled }
     }
     const iceGeneration = description => description?.sdp.match(/^a=ice-ufrag:[^\r\n]+/gm)?.join('\n') ?? ''
+    const routeClass = url => {
+        if (typeof url !== 'string') return 'unknown'
+        if (url.startsWith('turns:')) return url.split('?')[0].endsWith(':443') ? 'turn-tls-443' : 'turn-tls'
+        if (url.startsWith('turn:')) return new URLSearchParams(url.split('?')[1]).get('transport') === 'tcp' ? 'turn-tcp' : 'turn-udp'
+        return 'other'
+    }
     return Promise.all(window.qaPeers.map(async (peer, instance) => {
         let last = state.generations.get(peer)
         const local = iceGeneration(peer.currentLocalDescription)
@@ -22,7 +28,8 @@ export async function desktopPeerStates() {
         const result = {
             instance, iceGeneration: last?.number ?? 0, connection: peer.connectionState,
             ice: peer.iceConnectionState, signalling: peer.signalingState, gathering: peer.iceGatheringState,
-            sctp: peer.sctp?.state ?? null, dataChannels: [], selected: [],
+            sctp: peer.sctp?.state ?? null, dataChannels: [], selected: [], localCandidates: [],
+            configuredRoutes: (peer.getConfiguration().iceServers ?? []).flatMap(server => [server.urls].flat().map(routeClass)),
             media: peer.getTransceivers().map(t => ({
                 direction: t.currentDirection, sender: describeTrack(t.sender.track), receiver: describeTrack(t.receiver.track),
             })),
@@ -32,6 +39,8 @@ export async function desktopPeerStates() {
         if (!stats) return result
         for (const entry of stats.values()) {
             if (entry.type === 'data-channel') result.dataChannels.push({ state: entry.state, sent: entry.messagesSent, received: entry.messagesReceived })
+            if (entry.type === 'local-candidate') result.localCandidates.push({ type: entry.candidateType,
+                route: routeClass(entry.url), protocol: entry.protocol, relayProtocol: entry.relayProtocol })
             if (entry.type !== 'transport' || !entry.selectedCandidatePairId) continue
             const pair = stats.get(entry.selectedCandidatePairId)
             if (!pair) continue
