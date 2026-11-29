@@ -105,6 +105,17 @@ in that window. The run peaked at 80 established edge TCP sockets and 48
 Spry allocations, settling to 62 and 40 respectively. Some sampling windows
 during reconnection did not show advancing media on every path.
 
+A second run tracked the selected TURN/TLS connection and the credential
+configured on it for each sender and receiver. All 40 paths carried media
+on replacement connections by 245 seconds. All 40 passed again in two
+consecutive windows after the latest original credential expired. Both
+rooms exchanged chat again at 322 seconds. Of 60 sampled windows, 54
+showed all 40 paths advancing. The remaining windows occurred during
+startup and credential rotation. The peak was 86 edge sockets and 48 Spry
+allocations. In the final window the minimum and median decoded camera frame
+rates were 11.52 and 11.72 frames/s, maximum audio jitter was 11 ms, and the
+receivers reported zero audio packet loss.
+
 #### Repeat the trial
 
 The capacity trial uses ten isolated Chromium profiles on one disposable Link
