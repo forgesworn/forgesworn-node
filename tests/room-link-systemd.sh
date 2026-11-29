@@ -70,9 +70,14 @@ while time.monotonic() < deadline:
 else:
     raise SystemExit('No authenticated end-to-end echo before deadline')
 PY
+    leader=$(machinectl show "$machine" --property=Leader --value)
     for role in home edge; do
-        test -S "$root/run/forgesworn-room-link-$role/status.sock" || \
-            machinectl shell "$machine" /usr/bin/test -S "/run/forgesworn-room-link-$role/status.sock"
+        socket="/proc/$leader/root/run/forgesworn-room-link-$role/status.sock"
+        ./forgesworn-room-link status --status-socket "$socket" | python3 -c '
+import json, sys
+report = json.load(sys.stdin)
+assert report["role"] == sys.argv[1] and report["peerConnected"] and report["maxStreams"] == 128
+' "$role"
     done
     echo "Authenticated package round trip on boot $boot"
     machinectl poweroff "$machine"

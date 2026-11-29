@@ -82,6 +82,7 @@ session starts without recording individual guest requests or connections.
    curl -fLO "$base/$package.tar.gz"
    curl -fLO "$base/SHA256SUMS"
    awk -v archive="$package.tar.gz" '$2 == archive { print }' SHA256SUMS | sha256sum -c -
+   # Continue only after sha256sum reports OK for this archive.
    tar -xzf "$package.tar.gz"
    sudo install -m 0755 "$package/forgesworn-room-link" /usr/local/bin/
    sudo install -m 0644 "$package"/systemd/*.service /etc/systemd/system/

@@ -179,10 +179,13 @@ terminal. The link grants operator access for the life of the dashboard.
 
 The service pages show room and device counts, Spry allocations and transport
 settings, Wok relay connections and storage, Wildbloom quota and upload limits,
-and the gateway's installed HTTPS certificate. **Run checks** runs the node
-doctor from the managed-room container and reports the relevant results for
-that service, including STUN bindings and the relay authentication challenge.
-Public reachability requires a check from a separate network.
+and the gateway's installed HTTPS certificate. **Run checks** tests the local
+services for the selected profile. On a Link home node it checks room
+identity, the Wok WebSocket and TURN/TLS through the loopback Link gateway.
+The Gateway and Network & privacy pages show the home adapter’s paired-edge
+state, active streams, capacity and refusals when its status socket is
+available. The edge has its own counters. Public reachability requires a
+check from a separate network. [Link setup and status](docs/link-home.md)
 
 The **Network & privacy** page takes a local snapshot of host routes and the
 default DNS interface, Tor process and SOCKS handshake, node network mode and
