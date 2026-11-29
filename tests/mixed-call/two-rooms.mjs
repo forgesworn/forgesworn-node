@@ -53,6 +53,31 @@ function sampleQuality(before, after, seconds) {
         maxJitterMs: round(Math.max(...jitter)), maxAudioLossPercent: round(Math.max(...loss)) };
 }
 
+function progressingRelayPaths(before, after, groups) {
+    const paths = new Map();
+    for (const group of groups) {
+        const byOrigin = new Map();
+        for (const page of group) {
+            for (const row of after[page]) if (row.local) byOrigin.set(row.local, { page, row });
+        }
+        for (const receiver of group) {
+            for (const peer of after[receiver]) {
+                const sender = byOrigin.get(peer.peer);
+                if (!peer.route || !peer.relayCandidate || !sender || sender.page === receiver || sender.row.peer !== peer.local) continue;
+                const old = before[receiver].find(row => row.local === peer.local && row.peer === peer.peer);
+                if (!old?.route || old.relayCandidate !== peer.relayCandidate || old.relayExpiresAt !== peer.relayExpiresAt) continue;
+                const camera = Object.entries(peer.inboundVideo).some(([mid, frames]) =>
+                    !sender.row.shareMids.includes(mid) && frames > (old.inboundVideo[mid] ?? 0));
+                if (!camera || peer.incomingAudio <= old.incomingAudio || peer.energy <= old.energy) continue;
+                const direction = `${sender.page}/${receiver}`;
+                if (!paths.has(direction)) paths.set(direction, []);
+                paths.get(direction).push(peer);
+            }
+        }
+    }
+    return paths;
+}
+
 async function run() {
     await connectBrowser(process.env.CALL_BROWSER_ENDPOINT);
     const keeper = await newPage(0, false);
@@ -70,9 +95,10 @@ async function run() {
     }
 
     const groups = rooms.map(group => group.map(page => pages.indexOf(page)));
+    const expectedPaths = groups.reduce((total, group) => total + group.length * (group.length - 1), 0);
     const started = Date.now();
     let deadline = started + 120_000; // Initial connection establishment.
-    let previousAt = started, healthyAt, lastExpiryMs, expiries;
+    let previousAt = started, healthyAt, lastExpiryMs, initialPaths, httpExpiries;
     let healthySamples = 0, afterExpiry = 0;
     let before = await snapshot(pages.length);
     while (Date.now() < deadline) {
@@ -84,34 +110,42 @@ async function run() {
             return { relay: row.relayPaths, audio: row.audio, camera: row.camera };
         });
         const full = media.every(room => room.relay === 20 && room.audio === 20 && room.camera === 20);
-        healthySamples = full ? healthySamples + 1 : 0;
+        const paths = progressingRelayPaths(before, after, groups);
+        healthySamples = full && paths.size === expectedPaths ? healthySamples + 1 : 0;
         if (healthyAt === undefined && healthySamples === 2) {
-            // A device can fetch credentials on admission and again on joining its
-            // call. Only renewals after both rooms are passing qualify this run.
-            expiries = pages.map((_, i) => Math.max(...credentialRequests
-                .filter(r => r.index === i && r.status === 200).map(r => r.expiresAt)));
-            assert(expiries.every(Number.isSafeInteger), 'Missing initial TURN expiry for one of the ten devices');
+            // Only use the TURN credentials configured on progressing relay paths.
+            const expiries = [...paths.values()].flat().map(path => path.relayExpiresAt);
+            assert(expiries.every(expiry => Number.isSafeInteger(expiry) && expiry * 1000 > now),
+                'Missing or expired initial TURN login on an active media path');
+            initialPaths = paths;
             lastExpiryMs = 1000 * Math.max(...expiries);
-            assert(lastExpiryMs > now, 'All initial TURN credentials have already expired');
+            httpExpiries = pages.map((_, i) => Math.max(...credentialRequests
+                .filter(r => r.index === i && r.status === 200 && Number.isSafeInteger(r.expiresAt)).map(r => r.expiresAt)));
             healthyAt = now;
             deadline = Math.max(lastExpiryMs, healthyAt + 300_000) + 90_000;
         }
-        afterExpiry = full && previousAt >= lastExpiryMs ? afterExpiry + 1 : 0;
-        const refreshed = expiries?.filter((old, i) =>
+        const renewedPaths = initialPaths ? [...paths].filter(([direction, peers]) =>
+            peers.every(peer => Number.isSafeInteger(peer.relayExpiresAt)
+                && peer.relayExpiresAt * 1000 > Math.max(lastExpiryMs, now)
+                // Changing an existing peer's configuration can retain its old allocation.
+                && initialPaths.get(direction)?.every(initial => initial.local !== peer.local))).length : 0;
+        const pastOriginalExpiry = previousAt >= lastExpiryMs;
+        afterExpiry = full && pastOriginalExpiry && renewedPaths === expectedPaths ? afterExpiry + 1 : 0;
+        const httpRefreshed = httpExpiries?.filter((old, i) => Number.isFinite(old) &&
             credentialRequests.some(r => r.index === i && r.status === 200 && r.expiresAt > old)).length ?? 0;
 
-        report('sample', { elapsedSeconds: Math.round((now - started) / 1000), rooms: media, refreshed,
-            pastOriginalExpiry: previousAt >= lastExpiryMs, ...sampleQuality(before, after, (now - previousAt) / 1000),
+        report('sample', { elapsedSeconds: Math.round((now - started) / 1000), rooms: media, renewedPaths, httpRefreshed,
+            pastOriginalExpiry, ...sampleQuality(before, after, (now - previousAt) / 1000),
             ...counts(containerPrefix) });
-        if (afterExpiry >= 2 && refreshed === 10 && now - healthyAt >= 300_000) {
+        if (afterExpiry >= 2 && now - healthyAt >= 300_000) {
             await checkChats(rooms, 'after renewal');
-            report('pass', { seconds: Math.round((now - started) / 1000), devices: pages.length });
+            report('pass', { seconds: Math.round((now - started) / 1000), devices: pages.length, renewedPaths, httpRefreshed });
             return;
         }
         before = after;
         previousAt = now;
     }
-    throw Error('Two consecutive full media samples required before and after TURN expiry, with all ten credentials refreshed');
+    throw Error('Two consecutive full media samples required before and after TURN expiry, with a renewed relay candidate on every path');
 }
 
 try {
