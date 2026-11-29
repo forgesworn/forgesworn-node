@@ -233,7 +233,7 @@ your machine.
 TMPDIR=/tmp python3 tests/mixed-call/fixture.py \
   --m4 "$EMULATOR_SSH_HOST" --kithmoot "$KITHMOOT_CHECKOUT" \
   --relay "$LINK_RELAY_ELF" --adapter-package "$RC4_ARM64_ARCHIVE" \
-  --apk "$ANDROID_APK" --kithmoot-revision v0.1.194
+  --android-release 0.6.191 --apk "$ANDROID_APK" --kithmoot-revision v0.1.194
 ```
 
 Pass `--kithmoot-revision` with an immutable commit to exercise a candidate
