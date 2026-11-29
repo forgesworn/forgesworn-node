@@ -43,8 +43,10 @@ Wok relay information and TURNS listener. It is safe to resume after correcting
 a failed step.
 
 The ACME command registers or uses the configured Certbot account and accepts
-its terms. It opens no dashboard. Certificate replacement restarts Spry and
-closes active TURN allocations.
+its terms. It opens no dashboard. The one-shot Certbot container uses Linux
+`DAC_OVERRIDE` to access its mounted state while the operator's directories
+stay private at mode 0700. Certificate replacement restarts Spry and closes
+active TURN allocations.
 
 Leave `ADMIN_BIND=127.0.0.1` to administer through the SSH tunnel printed at the
 end, or set the host's VPN address and restrict that address/port in the host

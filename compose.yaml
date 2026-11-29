@@ -170,6 +170,8 @@ services:
     tmpfs:
       - /tmp:size=16m,mode=1777
     cap_drop: [ALL]
+    # The one-shot client needs to write private state owned by the operator.
+    cap_add: [DAC_OVERRIDE]
     security_opt:
       - no-new-privileges:true
     volumes:
