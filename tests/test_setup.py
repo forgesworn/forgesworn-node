@@ -1,5 +1,6 @@
 import importlib.util
 import io
+import json
 import os
 from pathlib import Path
 import re
@@ -214,6 +215,91 @@ class GatewayTest(unittest.TestCase):
 
 
 class ValidationTest(unittest.TestCase):
+    def test_verify_warns_about_the_stored_link_home_range_without_changing_settings(self):
+        digest = "ab" * 32
+        host = "node.example.org"
+        profile = f"PUBLIC_HOST={host}\nROOM_LINK_HOME=true\nROOM_BUNDLE_SHA256={digest}\n"
+        cases = (
+            (49160, 32, "49160:49287", "32 Spry relay ports (49160:49191)"),
+            (49500, 64, "49500:49563", "64 Spry relay ports (49500:49563)"),
+            (49160, 128, "49160:49191", ""),
+            (49500, 256, "49500:49755", ""),
+            (65535, 2, "49160:49191", ""),
+            (49160, True, "49160:49191", ""),
+        )
+        for first, count, setting, warning in cases:
+            with self.subTest(first=first, count=count), tempfile.TemporaryDirectory() as directory:
+                env = Path(directory) / ".env"
+                original = profile + f"SPRY_RELAY_PORTS={setting}\n"
+                env.write_text(original)
+                stored = json.dumps({"host": host, "relayPortFirst": first, "relayPortCount": count})
+                with mock.patch.object(sys, "argv", ["setup.py", "verify", "--public-host", host]), \
+                     mock.patch.object(setup, "ENV", env), mock.patch.object(setup, "verify") as verify, \
+                     mock.patch.object(setup.subprocess, "check_output", return_value=stored) as read_config, \
+                     mock.patch("sys.stderr", new_callable=io.StringIO) as stderr:
+                    setup.main()
+
+                read_config.assert_called_once()
+                self.assertEqual(read_config.call_args.args[0][-5:],
+                                 ("exec", "-T", "spry", "cat", "/data/managed/node.json"))
+                verify.assert_called_once_with({
+                    "PUBLIC_HOST": host, "ROOM_LINK_HOME": "true", "ROOM_BUNDLE_SHA256": digest,
+                    "SPRY_RELAY_PORTS": setting,
+                }, ca_file=None)
+                self.assertEqual(env.read_text(), original)
+                if warning:
+                    self.assertIn(warning, stderr.getvalue())
+                    self.assertIn("between calls", stderr.getvalue())
+                else:
+                    self.assertEqual(stderr.getvalue(), "")
+
+    def test_verify_does_not_infer_link_home_capacity_for_remote_or_non_link_hosts(self):
+        digest = "ab" * 32
+        profiles = (
+            ("", "remote.example.org"),
+            (f"PUBLIC_HOST=local.example.org\nROOM_LINK_HOME=true\nROOM_BUNDLE_SHA256={digest}\n",
+             "remote.example.org"),
+            (f"PUBLIC_HOST=remote.example.org\nROOM_BUNDLE_SHA256={digest}\n", "remote.example.org"),
+        )
+        for profile, target in profiles:
+            with self.subTest(profile=profile), tempfile.TemporaryDirectory() as directory:
+                env = Path(directory) / ".env"
+                if profile:
+                    env.write_text(profile + "SPRY_RELAY_PORTS=49160:49191\n")
+                argv = ["setup.py", "verify", "--link-home", "--public-host", target]
+                with mock.patch.object(sys, "argv", argv), mock.patch.object(setup, "ENV", env), \
+                     mock.patch.object(setup, "verify") as verify, \
+                     mock.patch.object(setup.subprocess, "check_output") as read_config, \
+                     mock.patch("sys.stderr", new_callable=io.StringIO) as stderr:
+                    setup.main()
+
+                read_config.assert_not_called()
+                self.assertEqual(stderr.getvalue(), "")
+                self.assertEqual(verify.call_args.args[0]["PUBLIC_HOST"], target)
+                self.assertEqual(verify.call_args.args[0]["ROOM_LINK_HOME"], "true")
+
+    def test_verify_keeps_checking_the_route_when_local_capacity_is_unavailable(self):
+        host = "node.example.org"
+        results = (subprocess.TimeoutExpired("docker", 5),
+                   subprocess.CalledProcessError(1, "docker"),
+                   FileNotFoundError("docker"), "not JSON",
+                   '{"host":"another.example.org","relayPortFirst":49160,"relayPortCount":32}')
+        with tempfile.TemporaryDirectory() as directory:
+            env = Path(directory) / ".env"
+            env.write_text(f"PUBLIC_HOST={host}\nROOM_LINK_HOME=true\nROOM_BUNDLE_SHA256={'ab' * 32}\n")
+            for result in results:
+                with self.subTest(result=result), mock.patch.object(sys, "argv", ["setup.py", "verify"]), \
+                     mock.patch.object(setup, "ENV", env), mock.patch.object(setup, "verify") as verify, \
+                     mock.patch.object(setup.subprocess, "check_output",
+                                       side_effect=result if isinstance(result, Exception) else None,
+                                       return_value=result) as read_config, \
+                     mock.patch("sys.stderr", new_callable=io.StringIO) as stderr:
+                    setup.main()
+
+                read_config.assert_called_once()
+                verify.assert_called_once()
+                self.assertEqual(stderr.getvalue(), "")
+
     def test_link_home_setup_sizes_spry_before_initialisation(self):
         digest = "ab" * 32
         legacy = {"ROOM_BUNDLE_SHA256": digest, "ROOM_LINK_HOME": "true"}
