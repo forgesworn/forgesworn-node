@@ -156,6 +156,17 @@ class RestoreTest(unittest.TestCase):
         self.command(self.cli, "restore")
         self.assert_data(original=True)
 
+    def test_backup_refuses_a_missing_source_without_creating_an_empty_volume(self):
+        self.install(managed=False)
+        self.command(*self.compose, "down")
+        volume = self.project + "_wildbloom-state"
+        self.command("docker", "volume", "rm", volume)
+        result = self.command(self.cli, "backup", check=False)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("Missing backup source volume(s): " + volume, result.stdout)
+        self.assertNotEqual(self.command("docker", "volume", "inspect", volume, check=False).returncode, 0)
+        self.assertFalse(list((self.root / "backup").glob("*.tar.enc")))
+
     def test_failed_original_snapshot_leaves_writers_and_state_intact(self):
         self.install(managed=False)
         archive = self.archive()

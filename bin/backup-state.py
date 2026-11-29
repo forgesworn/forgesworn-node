@@ -273,6 +273,11 @@ def main():
                 raise ValueError("Certificate publication or restart is unfinished. Reconcile the installed "
                                  "certificate and key pairs with your issued lineage, then run the profile’s "
                                  "sync-certs or renew command before taking a backup.")
+            missing = set(volumes.values()) - operation.volumes()
+            if missing:
+                raise ValueError("Missing backup source volume(s): " + ", ".join(sorted(missing)))
+            if not (root / "state").is_dir():
+                raise ValueError("Missing backup source directory: state")
             os.set_inheritable(lock, True)
             os.execlp("sh", "sh", "-ec", 'ROOT=$1; ROOM_MANIFEST=$2; COMPOSE=$3; '
                           'shift 3; . "$ROOT/bin/backup.sh"; backup_create_locked "$@"',
