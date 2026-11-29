@@ -1,0 +1,16 @@
+{
+  "version": "0.1.195",
+  "driver_commit": "c5bb203cc226c038f45760928a4caca42e44923b",
+  "desktop_sha256": "f8d4daa3d1e267f3eba5e2f8e499a644f6baa9a1701a78375fce89a34d0aca9f",
+  "web_sha256": "5c6e7b3693657e22971da6b9335f82978f2459561d7834a8e1b69a97f14e1593",
+  "worker_sha256": "dac7dfe916d6f92fed03274b33a12a0bc4a8e20a129bb115b67d28ec310e4bb4",
+  "web_files": 625,
+  "web_extras": [
+    "assets/600-cult-cutout-Cjh-z3Go.png",
+    "assets/600-facepalm-DycPQhkX.png",
+    "assets/600-laser-hmDDVMsG.png",
+    "assets/600-moon-BlsDhgFn.png",
+    "whats-new.json",
+    "workbox-a81574c5.js"
+  ]
+}

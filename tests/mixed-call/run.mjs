@@ -150,7 +150,7 @@ async function newPage(index, desktop = index === 1 && desktopMode) {
                 electron: process.versions.electron,
             }));
             assert.equal(runtime.packaged, true);
-            assert.equal(runtime.version, '0.1.195');
+            assert.equal(runtime.version, process.env.CALL_CLIENT_VERSION);
             assert.equal(runtime.profile, profile);
             log('desktop-runtime', { packaged: true, version: runtime.version, electron: runtime.electron });
         }
