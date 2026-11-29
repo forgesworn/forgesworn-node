@@ -19,6 +19,23 @@ def bech32_npub(key):
 
 
 class BundleTest(unittest.TestCase):
+    def test_link_home_overlay_takes_precedence_over_the_managed_gateway(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "bin").mkdir()
+            command = root / "bin" / "forgesworn-node"
+            command.write_bytes((ROOT / "bin" / "forgesworn-node").read_bytes())
+            (root / ".env").write_text(f"ROOM_BUNDLE_SHA256={'ab' * 32}\nROOM_LINK_HOME=true\n")
+            docker = root / "docker"
+            docker.write_text('#!/bin/sh\nprintf "%s\\n" "$*"\n')
+            docker.chmod(0o700)
+            args = subprocess.check_output(
+                ["sh", str(command), "status"], env={"PATH": f"{root}:/usr/bin:/bin"}, text=True
+            )
+
+        self.assertEqual(args.strip(), "compose --env-file .env "
+                         "-f compose.yaml -f compose.rooms.yaml -f compose.link-home.yaml ps")
+
     def test_certify_installs_the_active_lineage_before_restarting(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -75,6 +92,34 @@ class BundleTest(unittest.TestCase):
 
 
 class ValidationTest(unittest.TestCase):
+    def test_link_home_setup_starts_the_room_profile_without_webroot_acme(self):
+        profile = {"ROOM_BUNDLE_SHA256": "ab" * 32}
+        argv = ["setup.py", "setup", "--link-home", "--non-interactive", "--public-host", "node.example.org",
+                "--public-ip", "8.8.4.4", "--owner-key", "ab" * 32]
+        with mock.patch.object(sys, "argv", argv), mock.patch.object(setup, "preflight"), \
+             mock.patch.object(setup, "read_env", return_value=profile), \
+             mock.patch.object(setup, "check_dns") as check_dns, \
+             mock.patch.object(setup, "check_link_home") as check_home, \
+             mock.patch.object(setup, "write_env") as write_env, mock.patch.object(setup, "run") as run, \
+             mock.patch.object(setup, "verify") as verify, mock.patch("sys.stdout", new_callable=io.StringIO):
+            setup.main()
+
+        check_dns.assert_called_once_with("node.example.org", "8.8.4.4")
+        check_home.assert_called_once_with("8.8.4.4")
+        self.assertEqual(write_env.call_args.args[0]["ROOM_LINK_HOME"], "true")
+        self.assertEqual(run.call_args_list, [mock.call("init"), mock.call("up")])
+        verify.assert_not_called()
+
+    def test_link_home_verifier_refuses_a_public_wildbloom_health_route(self):
+        configuration = {"ROOM_LINK_HOME": "true", "PUBLIC_HOST": "node.example.org"}
+
+        def response(_host, _port, path, _ca):
+            return 200 if path == "/healthz" else 404
+
+        with mock.patch.object(setup, "request", side_effect=response), \
+             self.assertRaisesRegex(RuntimeError, "exposed the private Wildbloom path /healthz"):
+            setup.verify(configuration)
+
     def test_turn_verification_checks_stun_over_the_tls_connection(self):
         host = "turn.relay.example.org"
         transaction = bytes(range(12))

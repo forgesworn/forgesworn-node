@@ -1,0 +1,130 @@
+# Room and call capacity
+
+ForgeSworn Node hosts rooms independently. A room uses the node named in its
+signed invitation. If four friends host their own family rooms, each node
+serves its own rooms and the friends choose a host for each shared room. Size
+the host for its busiest calls and the chat connections that stay open during
+them. [Community setup](private-kithmoot-between-nodes.md#choose-a-host-for-each-room)
+
+## Measured capacity
+
+| Route | Measured result | Test conditions |
+| --- | --- | --- |
+| Direct managed node, group call | Six people on seven browser profiles, including five guests, for 45 minutes. Media progressed on all 42 directed paths across TURN credential renewals. | Earlier loopback fixture, synthetic capture and a 512-port Spry profile. Peak of 212 allocations. [Group endurance](https://github.com/forgesworn/kithmoot/blob/main/docs/node-call-endurance.md) |
+| Direct managed node, separate rooms | 64 hosted rooms and 191 device grants with no calls. Four simultaneous two-person calls passed in a separate trial. | Earlier loopback fixture. Enrolments were paced. A synthetic audio-source stall made the six- and eight-call runs inconclusive. [Concurrent room and call report](https://github.com/forgesworn/kithmoot/blob/main/docs/node-room-capacity.md) |
+| Home node through Link with the original stream budget | One keeper and four guests exchanged chat. Two callers passed audio, camera and a screen share. Adding a third caller with all five chat profiles open left two of six directed media paths working. | Link `61299b4`, client UDP blocked. The three-caller sample had 15 established edge TCP sockets. |
+| Home node through Link with the larger stream budget | Five web callers exchanged audio and camera video on all 20 directed paths. A keeper and a guest each shared to all four peers in turn. Chat passed during the call. | Link `e589d449`, client UDP blocked. Sampled 31 established edge sockets and 20 Spry allocations during each share. |
+| RelaySwarm and Sapflow realtime preview | Eight participants decoded audio and video through public Spry UDP. At eight, average sender upload was about 17 kB/s forwarded and 119 kB/s on the same-codec direct mesh. | Synthetic 320×180 video at 12 fps. The preview covers a separate path. Normal KithMoot calls still use their configured call route. [Realtime preview measurements](https://github.com/forgesworn/kithmoot/blob/main/docs/research/realtime-adapter-qualification-20261024.md) |
+
+### Link home-node load test
+
+The five-caller test used the Linux ARM64 KithMoot Node `0.1.0-rc.1` bundle
+(manifest `2a5b6d8e`), KithMoot web `f5ae6377` and the Link home gateway.
+One Chromium `156.0.8078.114` process ran five isolated profiles on Docker
+Desktop with 2 vCPUs and 3.8 GiB available. The browser could reach the app
+and edge on TCP 443. The Link relay and the home node shared a separate
+Docker network. The test trusted a disposable CA and used a synthetic
+microphone, 320×240 cameras at up to 12 fps and a 640×360 share at 10 fps.
+Spry had 128 relay ports and an 8 MB/s aggregate budget. Carrier speed,
+latency and packet loss require field measurements.
+
+Link opens one QUIC stream for each guest TCP connection. Its initial budget
+is 16 incoming bidirectional streams, including the one reserved for Link
+control. With the original dependency, HTTPS, Wok WebSockets and TURN/TLS
+shared the remaining 15. The five chat profiles used 11 established TCP
+connections at the first measurement. With those profiles active, the third
+caller needed more streams than could be opened. [Link transport settings](https://github.com/forgesworn/forgesworn-link/blob/61299b4e53284be569c76b2d2c9de92dcba4600f/crates/link-endpoint/src/endpoint.rs#L968) · [Control stream](https://github.com/forgesworn/forgesworn-link/blob/61299b4e53284be569c76b2d2c9de92dcba4600f/crates/link-endpoint/src/session.rs#L239)
+
+The home adapter uses `Session::set_incoming_application_stream_limit(128)`
+on each authenticated connection. This matches its connection limit. The
+Rust bridge test holds 24 TCP sockets concurrently, checking data and the
+forwarded source header before and after reconnect. A separate Link test
+checks the default credit and verifies that a session granted 24 application
+streams can use all 24 while the next stream waits. An earlier transport
+probe held 36 TURN/TLS connections open after STUN Binding exchanges. A
+separate connection still read the room API. The probe used zero allocations.
+
+An earlier four-caller run used about 2 Mbit/s in each direction on the home
+interface during the short share sample, including Link framing and ACKs.
+Early five-caller runs had patchy audio even with spare stream and allocation
+capacity. The passing run generated sound with an output-free Web Audio sink
+so that the synthetic microphone could run without a speaker device. Each
+directed path had to show decoded video frames or advancing audio packets and
+energy across consecutive samples. Candidate stats confirmed TURN/TLS on TCP
+443 on both sides of the call. The trial was short and used light synthetic
+streams.
+
+`verify --link-home` also passed from a separate container. It reached the
+room API, upgraded the Wok WebSocket and received a STUN Binding reply over
+trusted TURN/TLS on TCP 443. The edge refused unsigned status and the storage
+routes exercised by the verifier.
+
+### Mixed clients
+
+Three browsers, the macOS desktop build from `f5ae6377` and the signed
+Android release `0.6.190` exchanged chat in one room. Desktop and the three
+browsers passed all 12 audio and camera paths at 28–29 edge sockets and 15
+Spry allocations before Android joined the call. The desktop fixture
+forwarded local port 19443 to TCP 443 at the edge because the Mac already
+had a service on 443.
+
+The Android API 35 emulator first resolved the room hostname to a private
+address. Its public-node policy refused the room after keeper approval.
+The passing admission used a public-shaped address translated inside the
+emulator to the lab edge, with packets confined to the lab. The Android app's
+address checks stayed active. After joining the call, Android showed remote
+camera video and detected an active speaker. The emulator's synthetic
+microphone injector crashed. Android microphone output, camera publishing
+and screen-share playback still need end-to-end confirmation on a phone.
+
+## Size the node for the call route
+
+The managed Compose profile starts at 16 rooms and 32 Spry allocation ports.
+Set `SPRY_RELAY_PORTS` in `.env` before initialisation. The five-caller trial
+used `SPRY_RELAY_PORTS=49160:49287` and the default
+`AGGREGATE_BYTES_PER_SECOND=8000000`. During a relay-only mesh call, each
+participant sends one copy to every other participant. With
+one selected allocation per side of each peer connection, the call needs at
+least the following. Parallel ICE attempts, reconnects, credential renewals
+and simultaneous calls can use more.
+
+| Devices publishing | Directed media paths and minimum TURN allocations |
+| ---: | ---: |
+| 2 | 2 |
+| 4 | 12 |
+| 5 | 20 |
+| 7 | 42 |
+| 8 | 56 |
+| 12 | 132 |
+
+On the TCP-only home route each selected TURN/TLS allocation uses a Link
+stream. Wok and HTTPS also need slots to stay responsive while calls run.
+Twelve devices using full mesh would exceed the current adapter's 128
+connections with media alone, even after increasing the QUIC stream budget.
+Monitor home uplink and downlink, Spry allocations and refusals, and Link
+stream occupancy during active calls. Per-room device counts alone give
+no picture of current media demand.
+
+## First-party path to larger rooms
+
+- **Small private rooms.** Use KithMoot with ForgeSworn Node as the primary
+  host, Wok for chat, Spry for media and Link for a home node that requires
+  a reachable edge. Qualify the equivalent room package on Archipelago with
+  the same call and guest checks.
+- **Larger calls.** The RelaySwarm and Sapflow preview carries encrypted audio
+  and video with one publication upload per sender. The chosen operator
+  forwards copies to recipients and still needs enough outbound bandwidth.
+  Qualify it in the normal KithMoot call flow, including restrictive networks
+  and the native clients. Large rooms also need explicit counts for concurrent
+  publishers and listening guests. [Realtime preview delivery](https://github.com/forgesworn/kithmoot/blob/main/docs/research/realtime-release-20261024.md)
+- **Storage and protected messaging.** Wildbloom provides owner storage. Room
+  attachments need room-scoped Wildbloom grants, encrypted file keys and
+  revocation before they share this route. Vennel's protected profile has
+  separate membership, metadata and mixed-client qualification. [Wildbloom group grants](https://github.com/forgesworn/wildbloom-node/blob/main/docs/GROUP-GRANTS.md) · [Vennel status](https://github.com/forgesworn/vennel/blob/main/STATUS.md)
+
+For the first field run, put four friends and a browser guest in the same room
+with desktop, Android and web represented. Keep chat running during the call
+and rotate the screen sharer. Run through a TURN credential renewal and a
+reconnect. Repeat with a second room calling on the same node, then use
+separate hosts to check that busy or unavailable nodes leave the other rooms
+usable. Measure paths and peak usage before setting a supported headcount.

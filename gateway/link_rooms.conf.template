@@ -1,0 +1,14 @@
+include /etc/nginx/room_routes.conf;
+
+# The keeper still uses this API with a signed POST. Keep the unsigned
+# readiness and room/device counts on the operator side of the bridge.
+location = /node/v1/status {
+    limit_except POST OPTIONS { deny all; }
+    client_max_body_size 64k;
+    proxy_pass http://127.0.0.1:3745;
+    include /etc/nginx/room_proxy_params;
+}
+
+location / {
+    return 404;
+}

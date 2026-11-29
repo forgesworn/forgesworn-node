@@ -30,6 +30,7 @@ services:
       - ./gateway/http.rooms.conf.template:/etc/nginx/templates/http.conf.template:ro
       - ./gateway/stream.rooms.conf.template:/etc/nginx/templates/stream.conf.template:ro
       - ./gateway/public_rooms.conf.template:/etc/nginx/templates/public_routes.conf.template:ro
+      - ./gateway/room_routes.conf:/etc/nginx/room_routes.conf:ro
       - ./gateway/room_proxy_params:/etc/nginx/room_proxy_params:ro
     depends_on: !override
       spry:

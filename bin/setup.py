@@ -230,9 +230,21 @@ def check_dns(host, address):
             raise RuntimeError(f"{name} resolves to {sorted(addresses) or 'no IPv4 address'}, not {address}")
 
 
+def check_link_home(address):
+    if not shutil.which("ip"):
+        raise RuntimeError("install iproute2 before setting up the Link home gateway")
+    interfaces = subprocess.check_output(["ip", "-4", "-o", "addr", "show", "dev", "lo"], text=True)
+    if f"{address}/32" not in interfaces.split():
+        raise RuntimeError("assign the edge's IPv4 address as a /32 on the home node's loopback interface")
+    tls = ROOT / "state" / "tls"
+    if any(not (tls / name).is_file() for name in ("fullchain.pem", "privkey.pem")):
+        raise RuntimeError("install the DNS-validated room and TURN certificate in state/tls first")
+    ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER).load_cert_chain(tls / "fullchain.pem", tls / "privkey.pem")
+
+
 def request(host, port, path, ca_file, method="GET", body=None, headers=None,
             connect_host=None, expected_json=None):
-    context = ssl.create_default_context(cafile=str(ca_file))
+    context = ssl.create_default_context(cafile=os.fspath(ca_file) if ca_file is not None else None)
     if connect_host:
         connection = http.client.HTTPConnection(host, port, timeout=10)
         raw = socket.create_connection((connect_host, port), timeout=10)
@@ -262,7 +274,7 @@ def verify_turn_tls(host, ca_file):
     header = struct.Struct("!HHI12s")
     cookie = 0x2112A442
     transaction = os.urandom(12)
-    context = ssl.create_default_context(cafile=str(ca_file))
+    context = ssl.create_default_context(cafile=os.fspath(ca_file) if ca_file is not None else None)
     with socket.create_connection((host, 443), timeout=10) as raw:
         with context.wrap_socket(raw, server_hostname=host) as tls:
             tls.sendall(header.pack(0x0001, 0, cookie, transaction))
@@ -282,16 +294,23 @@ def verify_turn_tls(host, ca_file):
     raise RuntimeError(f"{host}:443 did not return a matching STUN Binding response over TLS")
 
 
-def verify(values, tls_dir=None):
+def verify(values, tls_dir=None, ca_file=None):
     host = values["PUBLIC_HOST"]
-    managed = bool(values.get("ROOM_BUNDLE_SHA256"))
-    if tls_dir is None:
-        tls_dir = ROOT / "state" / "tls"
-    ca_file = tls_dir / "fullchain.pem"
+    link_home = values.get("ROOM_LINK_HOME") == "true"
+    managed = link_home or bool(values.get("ROOM_BUNDLE_SHA256"))
+    turn_ca_file = ca_file
+    if ca_file is None and (not link_home or tls_dir is not None):
+        tls_dir = tls_dir or ROOT / "state" / "tls"
+        ca_file = tls_dir / "fullchain.pem"
+        turn_ca_file = tls_dir / "turn-fullchain.pem"
     for path in ("/", "/v1/status", "/v1/public/credentials", "/v1/owner/stats"):
         if request(host, 443, path, ca_file) != 404:
             raise RuntimeError(f"public gateway did not hide {path}")
-    if request(host, 443, "/healthz", ca_file) != 200:
+    if link_home:
+        for path in ("/healthz", "/upload", "/mirror", "/list/" + "0" * 64):
+            if request(host, 443, path, ca_file) != 404:
+                raise RuntimeError(f"Link edge exposed the private Wildbloom path {path}")
+    elif request(host, 443, "/healthz", ca_file) != 200:
         raise RuntimeError("Wildbloom health is unavailable")
     if request(host, 443, "/" + "0" * 64, ca_file) != 404:
         raise RuntimeError("an unknown blob was not refused")
@@ -300,7 +319,11 @@ def verify(values, tls_dir=None):
             "profile": "kithmoot-node/1", "origin": f"https://{host}",
             "relay": f"wss://{host}/events", "calls": "relay-only", "files": "off",
         })
-        request(host, 443, "/node/v1/status", ca_file, expected_json={"ready": True})
+        if link_home:
+            if request(host, 443, "/node/v1/status", ca_file) != 403:
+                raise RuntimeError("Link edge exposed unsigned room status")
+        else:
+            request(host, 443, "/node/v1/status", ca_file, expected_json={"ready": True})
         if request(host, 443, "/node/v1/claim", ca_file, "POST", "{}") != 401:
             raise RuntimeError("unsigned room pairing was not refused")
         if request(host, 443, "/v1/pairings/claim", ca_file, "POST", "{}") != 404:
@@ -320,9 +343,10 @@ def verify(values, tls_dir=None):
         admin_bind = values.get("ADMIN_BIND", "127.0.0.1")
         if request(host, 8443, "/", ca_file, connect_host=admin_bind) != 200:
             raise RuntimeError("private owner UI did not answer")
-    turn_ca_file = tls_dir / "turn-fullchain.pem"
     verify_turn_tls("turn." + host, turn_ca_file)
-    if managed:
+    if link_home:
+        print("Verified the Link edge's restricted room API, Wok WebSocket and trusted TURNS on 443.")
+    elif managed:
         print("Verified managed room readiness, restricted public API, Wok WebSocket, Wildbloom health and trusted TURNS on 443.")
     else:
         print("Verified public API restrictions, Wok relay information, Wildbloom health, private owner UI and trusted TURNS on 443.")
@@ -340,6 +364,8 @@ def main():
                         help="build the managed room service from a verified Linux KithMoot node bundle")
     parser.add_argument("--room-bundle-sha256", help="the expected SHA-256 of the bundle's release.json")
     parser.add_argument("--shared-proxy", action="store_true", help="use an existing Caddy HTTPS and SNI proxy")
+    parser.add_argument("--link-home", action="store_true", help="use an operator-paired Link edge for managed rooms")
+    parser.add_argument("--ca-file", type=Path, help="trust this CA file when verifying a test gateway")
     parser.add_argument("--self-signed", action="store_true")
     parser.add_argument("--skip-dns-check", action="store_true")
     parser.add_argument("--skip-verify", action="store_true")
@@ -347,7 +373,16 @@ def main():
     args = parser.parse_args()
     current = read_env()
     if args.command == "verify":
-        verify(current)
+        if args.link_home:
+            current["ROOM_LINK_HOME"] = "true"
+        try:
+            if args.public_host:
+                current["PUBLIC_HOST"] = hostname(args.public_host)
+            if not current.get("PUBLIC_HOST"):
+                parser.error("provide --public-host or a configured .env for verification")
+            verify(current, ca_file=args.ca_file)
+        except (OSError, RuntimeError, ValueError) as error:
+            parser.exit(1, f"Verification failed: {error}\n")
         return
     try:
         preflight()
@@ -357,32 +392,38 @@ def main():
     shared = args.shared_proxy or current.get("SHARED_PROXY") == "true"
     manifest_digest = args.room_bundle_sha256 or current.get("ROOM_BUNDLE_SHA256", "")
     managed = bool(manifest_digest)
+    link_home = args.link_home or current.get("ROOM_LINK_HOME") == "true"
     if bool(args.room_bundle) != bool(args.room_bundle_sha256):
         parser.error("provide --room-bundle and --room-bundle-sha256 together")
     if managed and not re.fullmatch(r"[a-f0-9]{64}", manifest_digest):
         parser.error("use the lowercase SHA-256 printed when building the KithMoot node bundle")
     if managed and shared:
         parser.error("managed rooms require the dedicated gateway and a certificate covering both node names")
+    if link_home and (not managed or local_test):
+        parser.error("Link home setup requires managed rooms and an installed DNS-validated certificate")
     if managed and (ROOT / "state" / "wokd.toml").exists():
         parser.error("use a separate install for managed rooms: the existing Wok state has a different room profile")
     interactive = not args.non_interactive
     host = args.public_host or (ask("Public hostname", current.get("PUBLIC_HOST", "")) if interactive else current.get("PUBLIC_HOST", ""))
     address = args.public_ip or current.get("PUBLIC_IP", "")
     if not address and interactive:
-        address = detect_ip() or ask("Public IPv4 address")
+        address = ask("Link edge IPv4 address") if link_home else detect_ip() or ask("Public IPv4 address")
     owner = args.owner_key or (ask("Owner npub or hex public key", current.get("OWNER_KEYS", "")) if interactive else current.get("OWNER_KEYS", ""))
     relays = "[]" if managed else args.control_relays or (ask("Your Nostr relays, comma-separated", current.get("CONTROL_RELAYS", "")) if interactive else current.get("CONTROL_RELAYS", ""))
-    contact = args.acme_email or ("" if shared else (ask("Email for certificate notices", current.get("ACME_EMAIL", "")) if interactive else current.get("ACME_EMAIL", "")))
+    contact = args.acme_email or ("" if shared or link_home else (ask("Email for certificate notices", current.get("ACME_EMAIL", "")) if interactive else current.get("ACME_EMAIL", "")))
     try:
         host = hostname(host)
         address = public_ip(address, local_test)
         owner = owner_keys(owner)
         if not managed:
             relays = control_relays(relays)
-        contact = "" if shared and not contact else email(contact)
+        if contact or not (shared or link_home):
+            contact = email(contact)
         if not args.skip_dns_check and not local_test:
             check_dns(host, address)
-    except (ValueError, RuntimeError) as error:
+        if link_home:
+            check_link_home(address)
+    except (ValueError, RuntimeError, OSError, subprocess.CalledProcessError) as error:
         parser.exit(1, f"Setup cannot continue: {error}\n")
     current.update(PUBLIC_HOST=host, ADMIN_HOST=host, PUBLIC_IP=address,
                    OWNER_KEYS=owner, CONTROL_RELAYS=relays, ACME_EMAIL=contact,
@@ -395,17 +436,22 @@ def main():
         if managed:
             current["ROOM_BUNDLE_SHA256"] = manifest_digest
             current.setdefault("ALLOWED_ORIGINS", "https://kithmoot.app,https://kithmoot.forgesworn.dev")
+        if link_home:
+            current["ROOM_LINK_HOME"] = "true"
         write_env(current)
         run("init")
         run("up")
-        if not args.self_signed:
+        if not args.self_signed and not link_home:
             run("certify")
-        if not args.skip_verify:
+        if not args.skip_verify and not link_home:
             verify(current)
     except (subprocess.CalledProcessError, OSError, RuntimeError, ssl.SSLError) as error:
         print(f"Setup has not completed: {error}", file=sys.stderr)
         print("Configuration and private state are retained. Correct the problem and run setup again.", file=sys.stderr)
         raise SystemExit(1)
+    if link_home:
+        print("\nYour managed room node is listening locally for its Link adapter.")
+        print(f"Start the paired Link processes, then verify from another network with: ./bin/forgesworn-node verify --link-home --public-host {host}")
     if managed:
         print("\nYour managed KithMoot room node and Wildbloom are running.")
         print("Run ./bin/forgesworn-node pair from your terminal and open the one-use link with your owner signer.")
