@@ -108,6 +108,7 @@ case "$action" in
         test "$installed_sha" = "${5:?Expected the host-verified APK digest}" || fail "Installed APK differs from trial input"
         echo "Verified installed KithMoot APK on $serial user 0: $installed_sha"
         "$adb" -s "$serial" shell am force-stop dev.forgesworn.kithmoot
+        "$adb" -s "$serial" shell setprop log.tag.KithMootRepair DEBUG
         sh "$lab/configure-emulator.sh" "$lab" "$serial" "$name"
         for permission in CAMERA RECORD_AUDIO POST_NOTIFICATIONS; do
             "$adb" -s "$serial" shell pm grant dev.forgesworn.kithmoot "android.permission.$permission"
