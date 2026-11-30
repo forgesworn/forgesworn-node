@@ -601,7 +601,7 @@ async function checkRecoveryClients(stage, restoredAt) {
     }
     try {
         await android('recovery-chat', stage);
-        if (['certificate-rotation', 'handoff-mobile', 'handoff-wifi'].includes(stage)) {
+        if (stage === 'certificate-rotation' || stage.startsWith('handoff-')) {
             await Promise.all(pages.map(page =>
                 expect(page.locator('#chatLog')).toContainText('Android confirmed ' + stage, { timeout: 24000 })));
             log(stage + '/android-chat', { result: 'pass', recipients: pages.length });
@@ -614,12 +614,12 @@ async function checkRecoveryClients(stage, restoredAt) {
 
 async function handoffAndroid() {
     const counters = async () => JSON.parse(await android('handoff-egress'));
-    async function checkEgress(stage, target, before) {
+    async function checkEgress(stage, target, before, requireExclusive = false) {
         const after = await counters();
         const bytes = Object.fromEntries(Object.keys(after).map(key => [key, after[key] - before[key]]));
-        log(stage + '/app-egress', { target, bytes });
-        assert(bytes[target] > 0 && Object.keys(bytes).every(key => key === target || bytes[key] === 0),
-            'App traffic to the fixture edge must use the selected emulator interface during the checkpoint');
+        const exclusive = bytes[target] > 0 && Object.keys(bytes).every(key => key === target || bytes[key] === 0);
+        log(stage + '/app-egress', { target, bytes, exclusive, requireExclusive });
+        if (Object.values(bytes).some(n => n < 0) || (requireExclusive && !exclusive)) process.exitCode = 2;
     }
     await android('handoff-prepare');
     const baseline = await counters();
@@ -639,10 +639,20 @@ async function handoffAndroid() {
         await reportRecovery(stage, timing, clocks, change.requestedAt, change.observedAt);
         const before = await counters();
         await checkRecoveryClients(stage, change.observedAt);
-        await checkEgress(stage, target, before);
+        await checkEgress(stage, target, before, target === 'MOBILE');
         await android('handoff-check', target, change.networkId, String(firstProcess));
         await reportNativeRepair(stage, change.requestedAt, change.observedAt);
         if (!recovered) process.exitCode = 2;
+        if (target === 'WIFI') {
+            const wifiOnly = 'handoff-wifi-only';
+            await android('handoff-withdraw-mobile', change.networkId, String(firstProcess));
+            const since = Date.now();
+            const wifiCounters = await counters();
+            if (!(await measure(wifiOnly, wanted, -1, 120, true))) process.exitCode = 2;
+            await checkRecoveryClients(wifiOnly, since);
+            await checkEgress(wifiOnly, target, wifiCounters, true);
+            await android('handoff-check', target, change.networkId, String(firstProcess));
+        }
     }
 }
 

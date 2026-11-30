@@ -130,6 +130,9 @@ elif operation == "handoff":
 elif operation == "handoff-check":
     from android_handoff import verify_handoff
     verify_handoff(adb, argv[2], argv[3], int(argv[4]))
+elif operation == "handoff-withdraw-mobile":
+    from android_handoff import withdraw_mobile
+    withdraw_mobile(adb, argv[2], int(argv[3]))
 elif operation == "receive":
     # The fixture assigns each guest a unique synthetic display name. Scroll
     # the native sheet and correlate counters by name across both readings.
@@ -187,7 +190,7 @@ elif operation == "receive":
         adb("shell", "input", "keyevent", "BACK")
 elif operation == "recovery-chat":
     stage = argv[2]
-    if stage not in {"first-cut", "expiry-cut", "certificate-rotation", "handoff-mobile", "handoff-wifi"}:
+    if stage not in {"first-cut", "expiry-cut", "certificate-rotation", "handoff-mobile", "handoff-wifi", "handoff-wifi-only"}:
         raise ValueError("Unknown recovery checkpoint")
     messages = {"Desktop restored " + stage, "Keeper confirmed " + stage}
     observed = set()
@@ -212,7 +215,7 @@ elif operation == "recovery-chat":
     print(json.dumps({"androidRecoveryChat": stage, "received": len(observed)}), flush=True)
     if observed != messages:
         raise RuntimeError("Android did not display both post-interruption chat messages")
-    if stage in {"certificate-rotation", "handoff-mobile", "handoff-wifi"}:
+    if stage == "certificate-rotation" or stage.startswith("handoff-"):
         tap(wait_for(lambda node: node.get("class") == "android.widget.EditText"
                      and node.get("enabled") == "true"))
         adb("shell", "input", "text", "Android%sconfirmed%s" + stage)

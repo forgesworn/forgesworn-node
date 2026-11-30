@@ -4,7 +4,7 @@ from pathlib import Path
 from unittest.mock import Mock
 
 sys.path.insert(0, str(Path(__file__).parent / "mixed-call"))
-from android_handoff import default_network, egress_bytes, handoff, prepare_counters
+from android_handoff import default_network, egress_bytes, handoff, prepare_counters, withdraw_mobile
 
 
 def connectivity(active):
@@ -50,3 +50,11 @@ class AndroidHandoffTest(unittest.TestCase):
             handoff(Mock(side_effect=["42", connectivity(100)]), "MOBILE")
         with self.assertRaisesRegex(RuntimeError, "restarted"):
             handoff(Mock(side_effect=["42", connectivity(101), "", connectivity(100), connectivity(100), "43"]), "MOBILE")
+
+    def test_final_wifi_check_waits_for_mobile_to_disconnect(self):
+        before = connectivity(101)
+        wifi_only = "\n".join(line for line in before.splitlines() if "ni{MOBILE" not in line)
+        adb = Mock(side_effect=[before, "42", "", before, wifi_only])
+        withdraw_mobile(adb, "101", 42)
+        adb.assert_any_call("shell", "svc", "data", "disable")
+        self.assertEqual(adb.call_count, 5)
