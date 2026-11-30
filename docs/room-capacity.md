@@ -273,6 +273,17 @@ on all three checkpoints. Android reported its in-call recording session
 as active and unsilenced. The fixture returned a shortfall for outgoing
 Android audio.
 
+A separate five-caller diagnostic used the same signed clients. Android's
+own microphone meter showed Quiet while all four remote speakers showed
+Speaking. Muting and re-enabling the Android microphone produced a short
+burst above −50 dBFS on all four receivers. Silencing all four remote tone
+generators for 27 seconds did not restore sustained outgoing speech. During
+the same call a direct read at the emulator's audio input measured −16.0 dBFS.
+In a separate two-peer call using the production Android WebRTC library, the
+same synthetic speech measured −11.4 dBFS at the receiver with normal audio
+processing enabled. The five-caller result therefore leaves sustained
+microphone capture on the emulated Android path unresolved.
+
 ### Physical GrapheneOS handoff
 
 Use a disposable room on a public Link edge. Join with a physical GrapheneOS
