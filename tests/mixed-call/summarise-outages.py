@@ -1,13 +1,50 @@
 """Write comparable, identity-free media observations from ordinary five-caller logs."""
 import argparse
 import json
+import math
 import re
 from pathlib import Path
+
+
+def last_positive_bounds(audio, window, outage):
+    """Bracket the last observed signal relative to restoration from retained samples."""
+    positives = [i for i, count in enumerate(audio.get("positivePerThird") or []) if count]
+    if not positives:
+        return None
+    i = positives[-1]
+    lower = i * window / 3 - outage
+    upper = (i + 1) * window / 3 - outage
+    # The trailing interval from the last signal to the end cannot be longer
+    # than the maximum interval reported across this path.
+    if audio.get("longestObservationGapMs") is not None:
+        lower = max(lower, window - outage - audio["longestObservationGapMs"])
+    if audio.get("firstAfterReturnMs") is not None:
+        lower = max(lower, audio["firstAfterReturnMs"])
+    else:
+        upper = min(upper, 0)
+    return [math.floor(lower), math.ceil(upper)]
+
+
+def direction_counts(rows, thirds, transport):
+    audible = {name for name, row in rows.items() if row[0] is not None and row[1] is not None}
+    android_sends = {name for name in rows if name.endswith("<-android")}
+    android_receives = {name for name in rows if name.startswith("android<-")}
+    healthy_android = android_sends - {"desktop<-android"}
+    return {
+        "decodedFrameAdvance": sum(row[3] is not None for row in rows.values()),
+        "audioBeforeCutAndAfterReturn": len(audible),
+        "audioWithPassingSpeakerTransportWhereRelevant": len(audible if transport["passed"] else audible - android_receives),
+        "androidUplinkWithPreAndPostAudio": len(audible & android_sends),
+        "androidUplinkWithSignalInFinalThird": sum(bool(thirds[k] and thirds[k][-1]) for k in android_sends),
+        "unaffectedAndroidUplinkWithSignalEveryThird": sum(bool(thirds[k] and all(thirds[k])) for k in healthy_android),
+        "nativeSpeakerWithPreAndPostTone": len(audible & android_receives),
+    }
 
 
 def summary(path):
     events = []
     text = path.read_text()
+    multiplier = re.search(r"^Verified guest emulated audio HAL period multiplier ([0-9]+)$", text, re.MULTILINE)
     speech = re.search(r"^Virtual Android speech input SHA-256: ([a-f0-9]{64})$", text, re.MULTILINE)
     for line in text.splitlines():
         if line.startswith("{"):
@@ -51,7 +88,42 @@ def summary(path):
         uncertainty = speaker["periodMs"] + (speaker["startRoundTripMs"] + speaker["stopRoundTripMs"]) / 2
         speaker["endpointToleranceMs"] = uncertainty
         speaker["endpointWithinTolerance"] = abs(speaker["audioEndMinusStopMs"]) <= uncertainty
+    window = (output.get("transport") or {}).get("requestedWindowMs")
+    outage = stages.get("first-cut/restored", {}).get("interruptionMs")
+    last_android_signal = {}
+    if window is not None and outage is not None:
+        for name, data in paths.items():
+            if name.endswith("<-android"):
+                bounds = last_positive_bounds(data["audio"], window, outage)
+                if bounds is not None:
+                    last_android_signal[name] = bounds
+    transport = output.get("transport")
+    thirds = {name: path["audio"].get("positivePerThird") for name, path in sorted(paths.items())}
+    selection = stages.get("fixture-room", {}).get("androidInput") or media.get("androidInput")
+    input_report = {}
+    if selection:
+        speech_source = stages.get("android-input-speech", {})
+        routes = {}
+        for stage, event in stages.items():
+            if not stage.endswith("/android-input"):
+                continue
+            route = {k: event[k] for k in ("source", "applicationId", "capturePreset", "passed", "reason") if k in event}
+            route["recordings"] = [{k: row[k] for k in ("deviceType", "rateHz", "silenced") if k in row}
+                                   for row in event.get("recordings", [])]
+            routes[stage.split("/")[0]] = route
+        input_report = {"androidInput": {
+            "selection": selection,
+            "source": {k: speech_source[k] for k in ("source", "speakerSource", "rateHz", "channels", "pcmSha256")
+                       if k in speech_source},
+            "routes": routes,
+        }}
+    if "waveforms" in media:
+        input_report["waveformCompleteness"] = media["waveforms"]
+    observer = stages.get("first-cut/android-audio-input")
+    if observer:
+        input_report["androidAudioInputObserver"] = {k: v for k, v in observer.items() if k not in {"stage", "elapsedMs"}}
     return {
+        **input_report,
         "log": path.name,
         "desktopWeb": stages.get("shipped-desktop", {}).get("version"),
         "android": stages.get("android-package", {}).get("version"),
@@ -65,6 +137,7 @@ def summary(path):
         },
         "interruptionMs": stages.get("first-cut/restored", {}).get("interruptionMs"),
         "completeRoomMs": stages.get("first-cut/timing", {}).get("recoveryMs"),
+        "twoRoomWindowsPassed": stages.get("first-cut/timing", {}).get("recovered"),
         "roomCheck": stages.get("done", {}).get("result"),
         "failure": stages.get("fixture-failed", {}).get("reason"),
         "positiveAndroidFrameCheckpoint": stages.get("first-cut/android-receive", {}).get("result"),
@@ -77,6 +150,14 @@ def summary(path):
         "desktopFirstConnectedMs": connected,
         "rendererSampling": media.get("sampling"),
         "nativeSpeaker": speaker,
+        "nativeSpeakerTransport": transport,
+        "measuredDirections": direction_counts(rows, thirds, transport) if transport is not None else None,
+        "lastAndroidPositiveBoundsAfterReturnMs": last_android_signal,
+        "androidTransportEvents": [{"ms": e["ms"], "state": e["value"], "link": e["nativeLink"]}
+                                   for e in stages.get("first-cut/android-repair", {}).get("events", [])
+                                   if e.get("event") == "transport"],
+        "audioPositivesByThird": thirds,
+        "androidHalPeriodMultiplier": int(multiplier[1]) if multiplier else None,
         "nativeToneWindows": {name: {"analysed": data["analysedWindows"], "detected": data["detectedWindows"]}
                               for name, data in output.get("paths", {}).items()},
         "nativeFrameReadingGapsMs": {k: v.get("longestReadingGapMs") for k, v in media.get("androidVideo", {}).items()},

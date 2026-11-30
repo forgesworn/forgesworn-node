@@ -112,6 +112,8 @@ def main():
     scenarios.add_argument("--expiry-only", action="store_true", help="In a fresh room, take only desktop offline before renewal until all four selected TURN credentials expire")
     scenarios.add_argument("--rotation-only", action="store_true", help="Rotate the active room's TLS certificate")
     scenarios.add_argument("--handoff-only", action="store_true", help="Switch the M4 Android emulator from Wi-Fi to mobile and back during one five-client call")
+    parser.add_argument("--observe-android-audio", action="store_true",
+                        help="Include emulator input HAL and signed recorder counts during the ordinary outage")
     parser.add_argument("--m4", help="SSH host alias for the emulator Mac")
     parser.add_argument("--android-port", type=int, default=5592)
     parser.add_argument("--kithmoot", required=True, type=Path, help="KithMoot checkout containing the tagged test-driver dependencies")
@@ -129,6 +131,8 @@ def main():
     args = parser.parse_args()
     if args.android_input == "framework" and not (args.ordinary_only or args.handoff_only):
         parser.error("--android-input framework requires an explicit --ordinary-only or --handoff-only trial")
+    if args.observe_android_audio and not args.ordinary_only:
+        parser.error("--observe-android-audio requires --ordinary-only")
     if args.two_rooms and (args.android_candidate or args.android_release):
         parser.error("Two browser-only rooms do not use an Android package")
     if args.android_candidate and not args.apk:
@@ -224,6 +228,7 @@ def run_room(args, adapter, desktop, choice, revision, release):
                    CALL_LAB_ID=token, CALL_AVD=token, CALL_SERIAL=serial, CALL_M4_HOST=args.m4 or "",
                    CALL_TWO_ROOMS="1" if args.two_rooms else "0")
         env["CALL_ANDROID_INPUT"] = args.android_input
+        env["CALL_OBSERVE_ANDROID_AUDIO"] = "1" if args.observe_android_audio else "0"
         env["CALL_ORDINARY_ONLY"] = "1" if choice == "ordinary" else "0"
         env["CALL_EXPIRY_ONLY"] = "1" if choice == "expiry" else "0"
         env["CALL_ROTATION_ONLY"] = "1" if choice == "rotation" else "0"

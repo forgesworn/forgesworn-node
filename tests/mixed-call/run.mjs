@@ -1,6 +1,7 @@
 import { pathToFileURL, fileURLToPath } from 'node:url';
 import { nativeFrameReport, recordAndroidOutput } from './android-output.mjs';
-import { receiverReport, startReceiverSampling } from './receiver-sampling.mjs';
+import { receiverReport, startReceiverSampling, waveformCompleteness } from './receiver-sampling.mjs';
+import { openAndroidAudioObserver } from './android-audio-observer.mjs';
 import { openAndroidRepair } from './android-repair.mjs';
 import { installRecoveryEvents, recoveryClocks, RecoveryTiming } from './recovery-timing.mjs';
 import { desktopPeerStates } from '../desktop-peer-states.mjs';
@@ -30,6 +31,7 @@ const pages = [];
 let browser;
 let app;
 let nativeRepair;
+let androidAudioObserver;
 const credentialRequests = [];
 const accessResponses = [];
 const run = promisify(execFile);
@@ -581,9 +583,12 @@ async function recoverDesktop(stage, targetExpiry = 0, hardExpiry = false) {
             finishAndroidOutput(cutAt, restartAt, endAt), stopVideo,
         ]);
         const androidVideo = nativeFrameReport(nativeSamples, cutAt, restartAt, Date.now());
-        log(stage + '/receiver-media', { ...receiverReport(recordings, clocks, cutAt, restartAt, endAt),
-            androidInput: process.env.CALL_ANDROID_INPUT, androidOutput, androidVideo });
-        if (!androidOutput.transport.passed) process.exitCode = 2;
+        const observed = receiverReport(recordings, clocks, cutAt, restartAt, endAt);
+        const waveforms = waveformCompleteness(observed.paths, androidOutput.paths);
+        log(stage + '/receiver-media', { ...observed, androidInput: process.env.CALL_ANDROID_INPUT,
+            androidOutput, androidVideo, waveforms });
+        if (androidAudioObserver) log(stage + '/android-audio-input', await androidAudioObserver.report(cutAt, restartAt, endAt));
+        if (!androidOutput.transport.passed || !waveforms.passed) process.exitCode = 2;
     }
     await reportRecovery(stage, timing, clocks, cutAt, restartRequestedAt);
     await inspectPeers(recovered ? 'recovered' : 'timeout');
@@ -795,6 +800,7 @@ async function runMixed() {
                 throw new Error('Browser and desktop baseline unavailable');
             }
         }
+        if (process.env.CALL_OBSERVE_ANDROID_AUDIO === '1') androidAudioObserver = await openAndroidAudioObserver(process.env);
         await android('call');
         await joinCall(pages.at(-1));
         if (!(await measure('healthy-five', wanted, -1, 120, true))) {
@@ -877,6 +883,7 @@ async function runMixed() {
 }
 
 async function closeClients() {
+    androidAudioObserver?.close();
     nativeRepair?.close();
     // Electron may defer normal quit while a call or a tray window is open.
     // Bound shutdown so the outer fixture can always tear down the emulator
