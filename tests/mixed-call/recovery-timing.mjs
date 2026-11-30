@@ -127,3 +127,11 @@ export function observationsByThird(times, start, end) {
     }
     return counts;
 }
+
+// A positive window close to the reference can include only pre-return audio.
+// Use the measured clock uncertainty and the full detector window for timing.
+export function boundedFirstSound(times, faultAt, restoredAt, clockUncertaintyMs, detectorWindowMs) {
+    if (!times.some(at => at + clockUncertaintyMs < faultAt)) return null;
+    const observed = times.find(at => at - detectorWindowMs - clockUncertaintyMs >= restoredAt);
+    return observed === undefined ? null : Math.round(observed - restoredAt);
+}

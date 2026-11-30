@@ -411,7 +411,8 @@ function counts(prefix = 'fsn-call') {
 }
 
 async function measure(stage, active, share, seconds = 44, androidInCall = false, timing) {
-    const deadline = Date.now() + seconds * 1000;
+    const deadline = (timing?.restoredAt ?? Date.now()) + seconds * 1000;
+    if (timing) timing.deadline = deadline;
     const expected = active * (active - 1);
     let best = {};
     let consecutive = 0;
@@ -442,6 +443,10 @@ async function measure(stage, active, share, seconds = 44, androidInCall = false
             log(stage + '/sample', { active, ...row, windowStartMs: windowStart - start, windowEndMs: windowEnd - start,
                 ...(timing ? {} : counts()) });
             lastReported = Date.now();
+        }
+        if (windowEnd > deadline) {
+            log(stage + '/late-window', { overBudgetMs: windowEnd - deadline });
+            break;
         }
         consecutive = full ? consecutive + 1 : 0;
         if (consecutive >= 2) {
@@ -588,7 +593,7 @@ async function recoverDesktop(stage, targetExpiry = 0, hardExpiry = false) {
             reportRecovery(stage, timing, clocks, cutAt, restartRequestedAt),
         ]);
         const androidVideo = nativeFrameReport(nativeSamples, cutAt, restartAt, Date.now());
-        const observed = receiverReport(recordings, clocks, cutAt, restartAt, endAt);
+        const observed = receiverReport(recordings, clocks, cutAt, restartAt, endAt, afterClocks);
         const waveforms = waveformCompleteness(observed.paths, androidOutput.paths);
         const endpoint = androidOutput.virtualSpeaker ?? androidOutput;
         const endpointWaveforms = waveformCompleteness(observed.paths, endpoint.paths);
@@ -597,7 +602,7 @@ async function recoverDesktop(stage, targetExpiry = 0, hardExpiry = false) {
             androidOutput, androidVideo, waveforms, virtualSpeakerPassed: endpointPassed });
         log(stage + '/reconnect-stages', reconnectStages({ affected: 'desktop', reference: 'desktop-listener-return',
             faultAt: cutAt, restoredAt: restartAt, endAt, beforeClocks: clocks, afterClocks, recovery,
-            receivers: observed, speaker: androidOutput, confirmedAt: timing.confirmedAt }));
+            receivers: observed, speaker: androidOutput, confirmedAt: timing.confirmedAt, deadline: timing.deadline }));
         if (androidAudioObserver) log(stage + '/android-audio-input', await androidAudioObserver.report(cutAt, restartAt, endAt));
         if (!endpointPassed || !androidOutput.transport.passed || !waveforms.passed) process.exitCode = 2;
     } else {
@@ -757,10 +762,10 @@ async function handoffAndroid() {
             finishOutput(change.requestedAt, change.observedAt, endAt), recoveryClocks(pages),
             reportRecovery(stage, timing, clocks, change.requestedAt, change.requestedAt),
         ]);
-        const receivers = receiverReport(recordings, clocks, change.requestedAt, change.observedAt, endAt);
+        const receivers = receiverReport(recordings, clocks, change.requestedAt, change.observedAt, endAt, afterClocks);
         log(stage + '/reconnect-stages', reconnectStages({ affected: 'android', reference,
             faultAt: change.requestedAt, restoredAt: change.observedAt, endAt, beforeClocks: clocks, afterClocks,
-            recovery, receivers, speaker, confirmedAt: timing.confirmedAt }));
+            recovery, receivers, speaker, confirmedAt: timing.confirmedAt, deadline: timing.deadline }));
         if (!recovered) process.exitCode = 2;
         return change;
     }

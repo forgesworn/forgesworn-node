@@ -5,7 +5,7 @@ const renderers = ['keeper', 'desktop', 'guest-2', 'guest-3'];
 const clients = [...renderers, 'android'];
 
 export function reconnectStages({ affected, reference, faultAt, restoredAt, endAt,
-    beforeClocks, afterClocks, recovery, receivers, speaker, confirmedAt }) {
+    beforeClocks, afterClocks, recovery, receivers, speaker, confirmedAt, deadline }) {
     const clocks = beforeClocks.map((before, index) => {
         const after = afterClocks[index];
         const offsetChangeMs = after.offset - before.offset;
@@ -34,6 +34,8 @@ export function reconnectStages({ affected, reference, faultAt, restoredAt, endA
             const audio = native ? speaker.paths[key] : receivers.paths[key]?.audio;
             const hasBaseline = Number.isFinite(audio?.beforeCutMs);
             const raw = audio?.firstAfterReturnMs ?? null;
+            const bounded = audio?.boundedFirstSoundMs ?? null;
+            const inBudget = Number.isFinite(bounded) && bounded + audio.clockUncertaintyMs <= deadline - restoredAt;
             const clockQualified = native ? speaker.transport.passed : clocks[renderers.indexOf(receiver)].offsetsConsistent;
             const peerEvents = native ? [] : events.filter(event => event.index === renderers.indexOf(receiver) &&
                 event.peer === (sender === 'android' ? sender : renderers.indexOf(sender)));
@@ -47,12 +49,18 @@ export function reconnectStages({ affected, reference, faultAt, restoredAt, endA
                 firstConnectingTransitionMs: connecting?.ms ?? null,
                 firstConnectedTransitionMs: connected?.ms ?? null, connectedInstance: connected?.instance ?? null,
                 lastSoundBeforeFaultMs: audio?.beforeCutMs ?? null,
-                firstObservedSoundMs: raw, qualifiedFirstSoundMs: hasBaseline && clockQualified ? raw : null,
+                firstObservedSoundMs: raw,
+                qualifiedFirstSoundMs: hasBaseline && clockQualified && inBudget ? bounded : null,
+                clockUncertaintyMs: audio?.clockUncertaintyMs ?? null,
                 clockQualified, positiveInFinalThird: Boolean(audio?.positivePerThird[2]),
             };
         }
     }
-    return { reference, faultMs: faultAt - restoredAt, observationEndMs: endMs,
+    const impacted = Object.entries(paths).filter(([, path]) => path.affected);
+    const missing = impacted.filter(([, path]) => path.qualifiedFirstSoundMs === null).map(([direction]) => direction);
+    return { reference, timingBudgetMs: deadline - restoredAt,
+        affectedSoundCoverage: { complete: !missing.length, qualified: impacted.length - missing.length,
+            expected: impacted.length, missing }, faultMs: faultAt - restoredAt, observationEndMs: endMs,
         twoFullWindowsMs: confirmedAt === undefined ? null : confirmedAt - restoredAt,
         clocks, signalling, sampling: receivers.sampling, speaker: { source: speaker.source, periodMs: speaker.periodMs,
             startRoundTripMs: speaker.startRoundTripMs, stopRoundTripMs: speaker.stopRoundTripMs,

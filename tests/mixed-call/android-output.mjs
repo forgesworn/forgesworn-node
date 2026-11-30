@@ -1,6 +1,6 @@
 // Reduce the disposable emulator's virtual speaker mix to positive tone
 // observations. Synthetic caller i transmits a triangle wave at 350+40*i Hz.
-import { observationsByThird } from './recovery-timing.mjs';
+import { boundedFirstSound, observationsByThird } from './recovery-timing.mjs';
 import { execFile, spawn } from 'node:child_process';
 import { createInterface } from 'node:readline';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -150,18 +150,21 @@ async function recordVirtualSpeaker(env) {
             const expectedEnd = origin + durationMs;
             const transport = speakerCoverage(intervals, cutAt - origin, endAt - origin,
                 stopRequested - started, stopped - startRequested);
+            const endSkew = expectedEnd - (stopRequested + stopped) / 2;
+            const uncertainty = Math.ceil(Math.max((started - startRequested) / 2,
+                Math.abs(endSkew) + (stopped - stopRequested) / 2) + 1);
             const count = Math.max(0, Math.floor((Math.min(endAt, expectedEnd) - origin) / periodMs)
                 - Math.max(0, Math.ceil((cutAt - origin) / periodMs)) + 1);
-            const paths = reportTones(toneWindows(stdout).map(times => times.map(t => t + origin)), count, cutAt, restoredAt, endAt);
+            const paths = reportTones(toneWindows(stdout).map(times => times.map(t => t + origin)), count, cutAt, restoredAt, endAt, uncertainty);
             return { paths, source, transport, periodMs, durationMs, startRoundTripMs: started - startRequested,
-                stopRoundTripMs: stopped - stopRequested, audioEndMinusStopMs: Math.round(expectedEnd - (stopRequested + stopped) / 2) };
+                stopRoundTripMs: stopped - stopRequested, audioEndMinusStopMs: Math.round(endSkew) };
         } finally {
             await rm(file, { force: true });
         }
     };
 }
 
-function reportTones(detections, analysedWindows, cutAt, restoredAt, endAt) {
+function reportTones(detections, analysedWindows, cutAt, restoredAt, endAt, clockUncertaintyMs) {
     const paths = {};
     detections.forEach((times, i) => {
         const hits = times.filter(t => t <= endAt).sort((a, b) => a - b);
@@ -171,6 +174,7 @@ function reportTones(detections, analysedWindows, cutAt, restoredAt, endAt) {
         const bracket = [baseline, ...hits.filter(t => t >= cutAt), endAt].filter(Number.isFinite);
         paths['android<-' + callers[i]] = {
             positivePerThird: observationsByThird(hits, cutAt, endAt),
+            clockUncertaintyMs, boundedFirstSoundMs: boundedFirstSound(hits, cutAt, restoredAt, clockUncertaintyMs, periodMs),
             analysedWindows,
             detectedWindows: hits.filter(t => t >= cutAt).length,
             beforeCutMs: baseline === undefined ? null : Math.round(baseline - cutAt),
@@ -266,7 +270,9 @@ async function recordPlayback(env, calibration) {
         const mapped = detections.map(times => times.map(t => t + offset));
         const analysedWindows = frames.reduce((total, [s]) => total + [100, 200, 300, 400]
             .filter(ms => s + ms + offset >= cut && s + ms + offset <= end).length, 0);
-        return { paths: reportTones(mapped, analysedWindows, cut, restored, end), source: 'android-framework-playback-loopback',
+        const uncertainty = Math.ceil(Math.max(firstClock.roundTripMs / 2,
+            Math.abs(clockOffsetChangeMs) + lastClock.roundTripMs / 2) + 1);
+        return { paths: reportTones(mapped, analysedWindows, cut, restored, end, uncertainty), source: 'android-framework-playback-loopback',
             transport, periodMs, durationMs: transport.decodedSampleMs, startRoundTripMs: firstClock.roundTripMs,
             stopRoundTripMs: stopped - stopRequested, targetUid, finished, recorderError: !finished || malformed,
             clockOffsetChangeMs, clockConsistent, clockRoundTripMs: [firstClock.roundTripMs, lastClock.roundTripMs],
