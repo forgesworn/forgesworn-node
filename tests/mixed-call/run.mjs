@@ -582,7 +582,7 @@ async function recoverDesktop(stage, targetExpiry = 0, hardExpiry = false) {
         ]);
         const androidVideo = nativeFrameReport(nativeSamples, cutAt, restartAt, Date.now());
         log(stage + '/receiver-media', { ...receiverReport(recordings, clocks, cutAt, restartAt, endAt),
-            androidOutput, androidVideo });
+            androidInput: process.env.CALL_ANDROID_INPUT, androidOutput, androidVideo });
         if (!androidOutput.transport.passed) process.exitCode = 2;
     }
     await reportRecovery(stage, timing, clocks, cutAt, restartRequestedAt);
@@ -621,7 +621,21 @@ async function reportNativeRepair(stage, faultAt, restoredAt) {
     if (nativeRepair) log(stage + '/android-repair', await nativeRepair.report(faultAt, restoredAt));
 }
 
+async function logInputRoute(stage) {
+    if (process.env.CALL_ANDROID_INPUT === 'framework') {
+        try {
+            const capture = JSON.parse(await android('framework-input-status'));
+            log(stage + '/android-input', capture);
+            if (!capture.passed) process.exitCode = 2;
+        } catch {
+            log(stage + '/android-input', { passed: false, reason: 'Android recording configuration unavailable' });
+            process.exitCode = 2;
+        }
+    }
+}
+
 async function checkRecoveryClients(stage, restoredAt) {
+    await logInputRoute(stage);
     const desktopChat = await chat(pages[1], 'Desktop restored ' + stage).then(() => true, () => false);
     const keeperChat = await chat(pages[0], 'Keeper confirmed ' + stage).then(() => true, () => false);
     log(stage + '/chat', { result: desktopChat && keeperChat ? 'pass' : 'shortfall', desktopChat, keeperChat });
@@ -676,7 +690,7 @@ async function handoffAndroid() {
             [receiver, paths[receiver + '<-android'].audio.positiveSamples]));
         const positivePerThird = Object.fromEntries(sampling.map(({ receiver }) =>
             [receiver, paths[receiver + '<-android'].audio.positivePerThird]));
-        log(stage + '/android-microphone', { positive, positivePerThird, sampling });
+        log(stage + '/android-microphone', { input: process.env.CALL_ANDROID_INPUT, positive, positivePerThird, sampling });
         if (!detected || sampling.length !== wanted ||
             Object.values(positivePerThird).some(counts => counts.includes(0))) process.exitCode = 2;
         await checkEgress(stage, target, before, requireExclusive);
@@ -786,6 +800,7 @@ async function runMixed() {
         if (!(await measure('healthy-five', wanted, -1, 120, true))) {
             throw new Error('Healthy five-client baseline unavailable');
         }
+        await logInputRoute('healthy-five');
         try {
             nativeRepair = await openAndroidRepair(process.env);
         } catch {

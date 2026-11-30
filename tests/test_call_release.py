@@ -100,6 +100,13 @@ class AndroidReleaseTests(unittest.TestCase):
                     with self.assertRaisesRegex(ValueError, message):
                         android_release.verify_apk(Path("candidate.apk"), self.release)
 
+    def test_framework_input_requires_an_isolated_audio_scenario(self):
+        for scenario in ([], ["--two-rooms"], ["--rotation-only"]):
+            result = subprocess.run([sys.executable, "-B", str(MIXED / "fixture.py"), "--android-input", "framework",
+                                     "--kithmoot", ".", "--relay", ".", *scenario], capture_output=True, text=True)
+            self.assertEqual(result.returncode, 2)
+            self.assertIn("--android-input framework requires", result.stderr)
+
     def test_android_candidate_requires_local_apk(self):
         result = subprocess.run([sys.executable, "-B", str(MIXED / "fixture.py"), "--android-candidate", "local.json",
                                  "--m4", "unused", "--kithmoot", ".", "--relay", "."], capture_output=True, text=True)

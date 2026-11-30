@@ -119,12 +119,16 @@ def main():
     parser.add_argument("--adapter-package", type=Path, help="Local RC5 Linux ARM64 archive (default: download verified RC5)")
     parser.add_argument("--desktop-zip", type=Path, help="Local signed macOS ARM64 ZIP (default: download verified release)")
     parser.add_argument("--shipped-web", type=Path, help="Complete j/ directory from the selected web deployment")
+    parser.add_argument("--android-input", choices=("wav", "framework"), default="wav",
+                        help="Ordinary/handoff speech source. Framework routes a UID-filtered API 35 test mix to the signed client's AudioRecord.")
     android = parser.add_mutually_exclusive_group()
     android.add_argument("--android-release", choices=sorted(p.stem for p in ANDROID_RELEASES.glob("*.json")),
                          help=f"Published Android release (default: {DEFAULT_RELEASE})")
     android.add_argument("--android-candidate", type=Path, help="Trusted local Android candidate record, requires --apk")
     parser.add_argument("--apk", type=Path, help="Local signed Android APK (default: download the selected published release)")
     args = parser.parse_args()
+    if args.android_input == "framework" and not (args.ordinary_only or args.handoff_only):
+        parser.error("--android-input framework requires an explicit --ordinary-only or --handoff-only trial")
     if args.two_rooms and (args.android_candidate or args.android_release):
         parser.error("Two browser-only rooms do not use an Android package")
     if args.android_candidate and not args.apk:
@@ -148,6 +152,10 @@ def main():
     revision = driver_revision(args, release)
     with tempfile.TemporaryDirectory(prefix="fsn-call-releases-") as temporary:
         directory = Path(temporary).resolve()
+        args.policy_jar = None
+        if args.android_input == "framework":
+            from audio_policy.build import build
+            args.policy_jar = build(directory)
         if not args.two_rooms:
             version = args.android_release or DEFAULT_RELEASE
             android_record = AndroidRelease.read(args.android_candidate or ANDROID_RELEASES / (version + ".json"))
@@ -200,7 +208,8 @@ def main():
 def run_room(args, adapter, desktop, choice, revision, release):
     kith = args.kithmoot.resolve()
     print(json.dumps({"stage": "fixture-room", "scenario": choice, "driverRevision": revision,
-                      "sourceBuild": not bool(desktop)}), flush=True)
+                      "sourceBuild": not bool(desktop),
+                      "androidInput": args.android_input if choice in {"ordinary", "handoff"} else None}), flush=True)
     relay = args.relay.resolve(strict=True)
     print(json.dumps({"stage": "link-relay-executable", "sha256": file_digest(relay).hex()}), flush=True)
     token = "fsn-mixed-" + uuid.uuid4().hex[:12]
@@ -214,6 +223,7 @@ def run_room(args, adapter, desktop, choice, revision, release):
         env = dict(os.environ, KITHMOOT_CHECKOUT=str(kith), CALL_LAB=str(lab),
                    CALL_LAB_ID=token, CALL_AVD=token, CALL_SERIAL=serial, CALL_M4_HOST=args.m4 or "",
                    CALL_TWO_ROOMS="1" if args.two_rooms else "0")
+        env["CALL_ANDROID_INPUT"] = args.android_input
         env["CALL_ORDINARY_ONLY"] = "1" if choice == "ordinary" else "0"
         env["CALL_EXPIRY_ONLY"] = "1" if choice == "expiry" else "0"
         env["CALL_ROTATION_ONLY"] = "1" if choice == "rotation" else "0"
@@ -239,7 +249,7 @@ def run_room(args, adapter, desktop, choice, revision, release):
                 timeout = {"boot": 260, "configure": 120, "clean": 60}[action]
                 arguments = ["sh", "-s", "--", action, remote, token, port]
                 if action == "boot" and choice in {"ordinary", "handoff"}:
-                    arguments.append("synthetic-audio")
+                    arguments.append("framework-audio" if args.android_input == "framework" else "synthetic-audio")
                 if action == "configure":
                     arguments.append(args.apk_sha256)
                 run("ssh", *ssh_options, args.m4, shlex.join(arguments),
@@ -293,6 +303,8 @@ def run_room(args, adapter, desktop, choice, revision, release):
             remote_attempted = True
             remote_emulator("boot")
             run("ssh", *ssh_options, args.m4, shlex.join(["mkdir", remote + "/cert"]), timeout=30)
+            if args.policy_jar:
+                run("scp", *ssh_options, "-q", str(args.policy_jar), args.m4 + ":" + remote + "/voice-input.jar", timeout=90)
             for src, target in ((args.apk, "app.apk"), (HERE / "configure-emulator.sh", "configure-emulator.sh"),
                                 (lab / "cert/ca.crt", "cert/ca.crt")):
                 run("scp", *ssh_options, "-q", str(src), args.m4 + ":" + remote + "/" + target, timeout=90)

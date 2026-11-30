@@ -79,7 +79,10 @@ def read_visible():
 
 assert adb("emu", "avd", "name").splitlines()[0] == os.environ["CALL_AVD"]
 operation = argv[1]
-if operation == "ask":
+if operation == "framework-input-status":
+    print(adb("shell", "su", "2000", "env", "CLASSPATH=/data/local/tmp/fsn-qa/voice-input.jar",
+              "app_process", "/", "VoiceInput", "status", "dev.forgesworn.kithmoot").strip())
+elif operation == "ask":
     fragment = urlsplit((LAB / "android-invite.txt").read_text()).fragment
     assert fragment
     address = "https://kithmoot.forgesworn.dev/j/#" + fragment

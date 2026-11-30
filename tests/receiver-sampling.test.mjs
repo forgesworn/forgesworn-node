@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { nativeFrameReport, speakerCoverage, toneWindows } from './mixed-call/android-output.mjs';
+import { nativeFrameReport, speakerCoverage, speakerSource, toneWindows } from './mixed-call/android-output.mjs';
 import { observationsByThird } from './mixed-call/recovery-timing.mjs';
 import { receiverReport } from './mixed-call/receiver-sampling.mjs';
 
@@ -60,4 +60,12 @@ test('speaker coverage rejects truncated audio and timestamp holes in the listen
     assert.deepEqual(missing.coveredByThirdMs, [10000, 7500, 10000]);
     assert.equal(missing.passed, false);
     assert.equal(speakerCoverage([[25, 29990]], 120, 29800, 29900, 30200).passed, true);
+});
+
+test('requires the selected virtual speaker transport for each Android input', () => {
+    assert.equal(speakerSource('framework', -1), 'emulator-screenrecord');
+    assert.equal(speakerSource('wav', 44), 'virtual-speaker-wav');
+    for (const [mode, bytes] of [['framework', 44], ['wav', -1], ['wav', 0], [undefined, -1]]) {
+        assert.throws(() => speakerSource(mode, bytes), /Unexpected Android speaker capture/);
+    }
 });

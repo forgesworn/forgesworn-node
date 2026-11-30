@@ -315,6 +315,13 @@ None of the four remote receivers detected Android's microphone in any
 third of this run. The larger buffer demonstrated sustained speech in the
 previous room and did not make capture reliable across fresh rooms.
 
+For an independent measurement of the signed client's audio path, the
+ordinary and handoff fixtures accept `--android-input framework`. Android
+routes synthetic speech to the installed KithMoot UID's voice communication
+recorder and the emulator console records its speaker.
+Use `--android-input wav` to repeat the virtual hardware measurements above. Each trial names
+the selected source. [Framework input setup and evidence](../tests/mixed-call/audio_policy/README.md)
+
 ### Physical GrapheneOS handoff
 
 Use a disposable room on a public Link edge. Join with a physical GrapheneOS
