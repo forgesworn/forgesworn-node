@@ -108,7 +108,7 @@ PYTHON
             /usr/bin/say -v Samantha -r 185 --file-format=WAVE --data-format="LEI16@$rate" \
               -o "$lab/voice.wav" 'This is the Android call. Four remote callers receive my voice. We keep speaking while the network reconnects.'
             python3 - "$lab" "$audio_mode" "$rate" <<'PYTHON'
-import array, hashlib, json, sys, wave
+import array, hashlib, json, os, sys, wave
 from pathlib import Path
 lab, mode, rate = Path(sys.argv[1]), sys.argv[2], int(sys.argv[3])
 with wave.open(str(lab / "voice.wav"), "rb") as voice:
@@ -116,8 +116,9 @@ with wave.open(str(lab / "voice.wav"), "rb") as voice:
     pcm = voice.readframes(voice.getnframes())
 if mode == "framework-audio":
     (lab / "voice.pcm").write_bytes(pcm)
+    speaker = "emulator-grpc-stream-audio" if os.environ.get("CALL_GRPC_SPEAKER") == "1" else "emulator-screenrecord"
     print(json.dumps({"stage": "android-input-speech", "source": "framework-audiopolicy-remote-submix",
-                      "speakerSource": "android-framework-playback-loopback", "virtualSpeakerSource": "emulator-screenrecord",
+                      "speakerSource": "android-framework-playback-loopback", "virtualSpeakerSource": speaker,
                       "expectedPcmPeriodMultiplier": 8 if (lab / "audio-system").exists() else 2, "rateHz": rate, "channels": 1,
                       "pcmSha256": hashlib.sha256(pcm).hexdigest()}))
 else:

@@ -227,9 +227,18 @@ def main():
 
 def run_room(args, adapter, desktop, choice, revision, release):
     kith = args.kithmoot.resolve()
+    speaker_source = None
+    if choice in {"ordinary", "handoff"}:
+        if args.android_input == "wav":
+            speaker_source = "virtual-speaker-wav"
+        elif args.grpc_speaker:
+            speaker_source = "emulator-grpc-stream-audio"
+        else:
+            speaker_source = "emulator-screenrecord"
     print(json.dumps({"stage": "fixture-room", "scenario": choice, "driverRevision": revision,
                       "sourceBuild": not bool(desktop),
                       "emulatorHost": None if args.two_rooms else "local" if args.local_emulator else "ssh",
+                      "virtualSpeakerSource": speaker_source,
                       "androidInput": args.android_input if choice in {"ordinary", "handoff"} else None}), flush=True)
     relay = args.relay.resolve(strict=True)
     print(json.dumps({"stage": "link-relay-executable", "sha256": file_digest(relay).hex()}), flush=True)

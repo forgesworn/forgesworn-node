@@ -3,6 +3,7 @@ import { calibrateAndroidOutput, nativeFrameReport, preflightAndroidOutput, reco
 import { receiverReport, startReceiverSampling, waveformCompleteness } from './receiver-sampling.mjs';
 import { openAndroidAudioObserver } from './android-audio-observer.mjs';
 import { openAndroidRepair } from './android-repair.mjs';
+import { countDesktopTlsSockets, observeDesktopListener } from './desktop-listener.mjs';
 import { reconnectStages } from './reconnect-stages.mjs';
 import { installRecoveryEvents, recoveryClocks, RecoveryTiming } from './recovery-timing.mjs';
 import { chatPassed, chatProbe, nativeChatReport, rendererReceipts, submitRendererChat } from './recovery-chat.mjs';
@@ -511,10 +512,7 @@ async function recoverDesktop(stage, targetExpiry = 0, hardExpiry = false) {
         '--format', '{{.Id}} {{index .Config.Labels "fsn-call"}}').split(' ');
     assert.equal(owner, process.env.CALL_LAB_ID);
     assert.match(sidecar, /^[a-f0-9]{64}$/);
-    const sessions = () => docker('exec', sidecar, 'cat', '/proc/net/tcp').split('\n').filter(line => {
-        const words = line.trim().split(/\s+/);
-        return words[1]?.endsWith(':01BB') && words[3] === '01';
-    }).length;
+    const sessions = () => countDesktopTlsSockets(docker('exec', sidecar, 'cat', '/proc/net/tcp'), '01');
     const inspectPeers = async phase => {
         const states = await Promise.all(pages.map(page => page.evaluate(desktopPeerStates)));
         log(stage + '/peers', { phase, states });
@@ -572,12 +570,25 @@ async function recoverDesktop(stage, targetExpiry = 0, hardExpiry = false) {
         }
     } finally {
         restartRequestedAt = Date.now();
-        docker('start', sidecar);
+        await run('docker', ['start', sidecar], { timeout: 15000 });
     }
-    const restartAt = Date.now();
+    const dockerStartCompletedAt = Date.now();
+    const listener = await observeDesktopListener(restartRequestedAt, async timeout => {
+        const { stdout } = await run('docker', ['exec', sidecar, 'cat', '/proc/net/tcp'], { timeout });
+        return stdout;
+    });
+    const restartAt = listener.observedReadyAt;
+    const fromStart = at => at === null ? null : at - start;
+    log(stage + '/listener-readiness', { probe: 'desktop-ingress-tcp-443-listen',
+        dockerStartRequestedAtMs: fromStart(restartRequestedAt), dockerStartCompletedAtMs: fromStart(dockerStartCompletedAt),
+        earliestPossibleReadyAtMs: fromStart(listener.earliestPossibleReadyAt), readyProbeStartedAtMs: fromStart(listener.readyProbeStartedAt),
+        observedReadyAtMs: fromStart(restartAt), readinessBoundMs: listener.readinessBoundMs,
+        probes: listener.probes, failedProbes: listener.failedProbes });
+    if (restartAt === null) throw Error('Desktop TLS listener was not observed after Docker start');
     const timing = new RecoveryTiming(restartAt);
     const expiryOffsets = targetExpiry ? { stoppedMsFromExpiry: cutAt - targetExpiry, restoredMsFromExpiry: restartAt - targetExpiry } : {};
-    log(stage + '/restored', { before, restoredAtMs: restartAt - start, interruptionMs: restartAt - cutAt, ...expiryOffsets });
+    log(stage + '/restored', { before, restoredAtMs: restartAt - start, interruptionMs: restartAt - cutAt,
+        interruptionBoundsMs: [listener.earliestPossibleReadyAt - cutAt, restartAt - cutAt], ...expiryOffsets });
     if (targetExpiry && !(cutAt < targetExpiry && restartAt > targetExpiry)) process.exitCode = 2;
     const recovered = await measure(stage, wanted, -1, 120, true, timing);
     log(stage + '/timing', { recoveryMs: recovered ? timing.confirmedAt - restartAt : null, observationMs: Date.now() - restartAt,
@@ -603,7 +614,7 @@ async function recoverDesktop(stage, targetExpiry = 0, hardExpiry = false) {
         const endpointPassed = endpoint.transport.passed && endpointWaveforms.passed;
         log(stage + '/receiver-media', { ...observed, androidInput: process.env.CALL_ANDROID_INPUT,
             androidOutput, androidVideo, waveforms, virtualSpeakerPassed: endpointPassed });
-        const stages = reconnectStages({ affected: 'desktop', reference: 'desktop-listener-return',
+        const stages = reconnectStages({ affected: 'desktop', reference: 'desktop-listener-ready-observed',
             faultAt: cutAt, restoredAt: restartAt, endAt, beforeClocks: clocks, afterClocks, recovery,
             receivers: observed, speaker: endpoint, confirmedAt: timing.confirmedAt, deadline: timing.deadline });
         log(stage + '/reconnect-stages', stages);
