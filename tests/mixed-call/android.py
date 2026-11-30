@@ -157,6 +157,7 @@ elif operation == "sample-video":
     # sheet open. Scroll between rows that do not fit on this emulator.
     open_connections()
     samples = []
+    all_fit = False
     deadline = monotonic() + 175
     try:
         while monotonic() < deadline and not (LAB / "stop-native-video").exists():
@@ -164,7 +165,10 @@ elif operation == "sample-video":
             samples.append({"at": time_ns() // 1_000_000, "frames": rows})
             if rows:
                 (LAB / "native-video-ready").touch()
-            if set(rows) != expected_senders:
+            all_fit = all_fit or rows.keys() == expected_senders
+            # A peer disappearing during the outage leaves an empty row. A
+            # downward swipe on a sheet that already fits can dismiss it.
+            if not all_fit and rows.keys() != expected_senders:
                 y1, y2 = (1750, 1000) if len(samples) % 2 else (1000, 1750)
                 adb("shell", "input", "swipe", "530", str(y1), "530", str(y2), "220")
             sleep(0.25)

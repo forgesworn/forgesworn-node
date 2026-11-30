@@ -16,7 +16,7 @@ test('measures the interrupted track across replacement and keeps known silence 
     ];
     const result = receiverReport(records, [{ offset: 10, roundTripMs: 4 }, { offset: 0, roundTripMs: 3 }], 250, 350, 520);
     assert.deepEqual(result.paths['keeper<-desktop'].audio, { beforeCutMs: -50, firstAfterReturnMs: 150,
-        gapAcrossReturnMs: 300, longestObservationGapMs: 300, quietSamples: 2, missingSamples: 0, longestQuietSampleSpanMs: 100 });
+        gapAcrossReturnMs: 300, longestObservationGapMs: 300, quietSamples: 2, missingSamples: 0, peakWindowDbfs: null, longestQuietSampleSpanMs: 100 });
     assert.equal(result.paths['keeper<-desktop'].video.firstAfterReturnMs, 150);
     assert.equal(result.paths['keeper<-android'].audio.longestObservationGapMs, 100);
     assert.equal(result.paths['keeper<-guest-2'].audio.longestObservationGapMs, null);
