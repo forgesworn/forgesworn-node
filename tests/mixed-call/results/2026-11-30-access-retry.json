@@ -1,0 +1,316 @@
+{
+  "vitest": "4.1.11",
+  "node": "v24.21.0",
+  "specSha256": "0b1c964100fd374148e2041f079e06097e9f134efc5e35dafe668bc741c79b01",
+  "matrixSpecSha256": "5b3cd589c41393034aa12af709f7eae4b6398319e47fb655050adca75e89ce32",
+  "arms": {
+    "2918b0d35cb7dc26ed6921f8bc1f8152c97f690a": {
+      "regressionExit": 1,
+      "regression": {
+        "access": "fail",
+        "credentials": "pass"
+      },
+      "regressionFailure": "AssertionError: expected \"vi.fn()\" to be called 1 times, but got 0 times",
+      "trace": [
+        {
+          "mode": "lost-access",
+          "phase": 1000,
+          "faultMs": 1000,
+          "accessResponseMs": 5000,
+          "accessActiveMs": 5000,
+          "rebuildWithFreshTurnMs": 6000,
+          "deltaMs": 1000,
+          "successfulMints": [
+            0,
+            6000
+          ],
+          "rebuildTargets": 1,
+          "healthyConnected": true,
+          "sharedReconnects": 0
+        },
+        {
+          "mode": "access-429",
+          "phase": 1000,
+          "faultMs": 1000,
+          "accessResponseMs": 5000,
+          "accessActiveMs": 5000,
+          "rebuildWithFreshTurnMs": 6000,
+          "deltaMs": 1000,
+          "successfulMints": [
+            0,
+            6000
+          ],
+          "rebuildTargets": 1,
+          "healthyConnected": true,
+          "sharedReconnects": 0
+        },
+        {
+          "mode": "turn-429",
+          "phase": 1000,
+          "faultMs": 1000,
+          "accessResponseMs": 5000,
+          "accessActiveMs": 5000,
+          "rebuildWithFreshTurnMs": 6000,
+          "deltaMs": 1000,
+          "successfulMints": [
+            0,
+            6000
+          ],
+          "rebuildTargets": 1,
+          "healthyConnected": true,
+          "sharedReconnects": 0
+        },
+        {
+          "mode": "lost-access",
+          "phase": 2000,
+          "faultMs": 2000,
+          "accessResponseMs": 5000,
+          "accessActiveMs": 5000,
+          "rebuildWithFreshTurnMs": 7000,
+          "deltaMs": 2000,
+          "successfulMints": [
+            0,
+            7000
+          ],
+          "rebuildTargets": 1,
+          "healthyConnected": true,
+          "sharedReconnects": 0
+        },
+        {
+          "mode": "access-429",
+          "phase": 2000,
+          "faultMs": 2000,
+          "accessResponseMs": 5000,
+          "accessActiveMs": 5000,
+          "rebuildWithFreshTurnMs": 7000,
+          "deltaMs": 2000,
+          "successfulMints": [
+            0,
+            7000
+          ],
+          "rebuildTargets": 1,
+          "healthyConnected": true,
+          "sharedReconnects": 0
+        },
+        {
+          "mode": "turn-429",
+          "phase": 2000,
+          "faultMs": 2000,
+          "accessResponseMs": 5000,
+          "accessActiveMs": 5000,
+          "rebuildWithFreshTurnMs": 7000,
+          "deltaMs": 2000,
+          "successfulMints": [
+            0,
+            7000
+          ],
+          "rebuildTargets": 1,
+          "healthyConnected": true,
+          "sharedReconnects": 0
+        },
+        {
+          "mode": "lost-access",
+          "phase": 4000,
+          "faultMs": 4000,
+          "accessResponseMs": 5000,
+          "accessActiveMs": 5000,
+          "rebuildWithFreshTurnMs": 9000,
+          "deltaMs": 4000,
+          "successfulMints": [
+            0,
+            9000
+          ],
+          "rebuildTargets": 1,
+          "healthyConnected": true,
+          "sharedReconnects": 0
+        },
+        {
+          "mode": "access-429",
+          "phase": 4000,
+          "faultMs": 4000,
+          "accessResponseMs": 5000,
+          "accessActiveMs": 5000,
+          "rebuildWithFreshTurnMs": 9000,
+          "deltaMs": 4000,
+          "successfulMints": [
+            0,
+            9000
+          ],
+          "rebuildTargets": 1,
+          "healthyConnected": true,
+          "sharedReconnects": 0
+        },
+        {
+          "mode": "turn-429",
+          "phase": 4000,
+          "faultMs": 4000,
+          "accessResponseMs": 5000,
+          "accessActiveMs": 5000,
+          "rebuildWithFreshTurnMs": 9000,
+          "deltaMs": 4000,
+          "successfulMints": [
+            0,
+            9000
+          ],
+          "rebuildTargets": 1,
+          "healthyConnected": true,
+          "sharedReconnects": 0
+        }
+      ]
+    },
+    "1c48f83ea6f601e9c4df3009958fbb354dab535d": {
+      "regressionExit": 0,
+      "regression": {
+        "access": "pass",
+        "credentials": "pass"
+      },
+      "regressionFailure": null,
+      "trace": [
+        {
+          "mode": "lost-access",
+          "phase": 1000,
+          "faultMs": 1000,
+          "accessResponseMs": 5000,
+          "accessActiveMs": 5000,
+          "rebuildWithFreshTurnMs": 5000,
+          "deltaMs": 0,
+          "successfulMints": [
+            0,
+            5000
+          ],
+          "rebuildTargets": 1,
+          "healthyConnected": true,
+          "sharedReconnects": 0
+        },
+        {
+          "mode": "access-429",
+          "phase": 1000,
+          "faultMs": 1000,
+          "accessResponseMs": 5000,
+          "accessActiveMs": 5000,
+          "rebuildWithFreshTurnMs": 6000,
+          "deltaMs": 1000,
+          "successfulMints": [
+            0,
+            6000
+          ],
+          "rebuildTargets": 1,
+          "healthyConnected": true,
+          "sharedReconnects": 0
+        },
+        {
+          "mode": "turn-429",
+          "phase": 1000,
+          "faultMs": 1000,
+          "accessResponseMs": 5000,
+          "accessActiveMs": 5000,
+          "rebuildWithFreshTurnMs": 6000,
+          "deltaMs": 1000,
+          "successfulMints": [
+            0,
+            6000
+          ],
+          "rebuildTargets": 1,
+          "healthyConnected": true,
+          "sharedReconnects": 0
+        },
+        {
+          "mode": "lost-access",
+          "phase": 2000,
+          "faultMs": 2000,
+          "accessResponseMs": 5000,
+          "accessActiveMs": 5000,
+          "rebuildWithFreshTurnMs": 5000,
+          "deltaMs": 0,
+          "successfulMints": [
+            0,
+            5000
+          ],
+          "rebuildTargets": 1,
+          "healthyConnected": true,
+          "sharedReconnects": 0
+        },
+        {
+          "mode": "access-429",
+          "phase": 2000,
+          "faultMs": 2000,
+          "accessResponseMs": 5000,
+          "accessActiveMs": 5000,
+          "rebuildWithFreshTurnMs": 7000,
+          "deltaMs": 2000,
+          "successfulMints": [
+            0,
+            7000
+          ],
+          "rebuildTargets": 1,
+          "healthyConnected": true,
+          "sharedReconnects": 0
+        },
+        {
+          "mode": "turn-429",
+          "phase": 2000,
+          "faultMs": 2000,
+          "accessResponseMs": 5000,
+          "accessActiveMs": 5000,
+          "rebuildWithFreshTurnMs": 7000,
+          "deltaMs": 2000,
+          "successfulMints": [
+            0,
+            7000
+          ],
+          "rebuildTargets": 1,
+          "healthyConnected": true,
+          "sharedReconnects": 0
+        },
+        {
+          "mode": "lost-access",
+          "phase": 4000,
+          "faultMs": 4000,
+          "accessResponseMs": 5000,
+          "accessActiveMs": 5000,
+          "rebuildWithFreshTurnMs": 5000,
+          "deltaMs": 0,
+          "successfulMints": [
+            0,
+            5000
+          ],
+          "rebuildTargets": 1,
+          "healthyConnected": true,
+          "sharedReconnects": 0
+        },
+        {
+          "mode": "access-429",
+          "phase": 4000,
+          "faultMs": 4000,
+          "accessResponseMs": 5000,
+          "accessActiveMs": 5000,
+          "rebuildWithFreshTurnMs": 9000,
+          "deltaMs": 4000,
+          "successfulMints": [
+            0,
+            9000
+          ],
+          "rebuildTargets": 1,
+          "healthyConnected": true,
+          "sharedReconnects": 0
+        },
+        {
+          "mode": "turn-429",
+          "phase": 4000,
+          "faultMs": 4000,
+          "accessResponseMs": 5000,
+          "accessActiveMs": 5000,
+          "rebuildWithFreshTurnMs": 9000,
+          "deltaMs": 4000,
+          "successfulMints": [
+            0,
+            9000
+          ],
+          "rebuildTargets": 1,
+          "healthyConnected": true,
+          "sharedReconnects": 0
+        }
+      ]
+    }
+  }
+}

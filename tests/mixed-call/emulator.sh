@@ -62,10 +62,9 @@ case "$action" in
         sed -i '' -e 's/^hw.camera.front=.*/hw.camera.front=emulated/' \
           -e 's/^hw.camera.back=.*/hw.camera.back=virtualscene/' "$avd_home/$name.avd/config.ini"
         audio_mode=${5:-}
-        if [ "$audio_mode" = synthetic-audio ]; then
-            # AudioRecord receives silence when the stock ranchu capture ring
-            # overruns under five simultaneous callers. Clone the SDK image onto
-            # this run's APFS volume before touching the guest's vendor settings.
+        if [ "$audio_mode" = synthetic-audio ] || [ "${6:-}" = wide-ring ]; then
+            # Both TinyalsaSink and TinyalsaSource use the guest PCM period
+            # multiplier. Only change the disposable hash-pinned image clone.
             sdk_image="$ANDROID_HOME/system-images/android-35/default/arm64-v8a"
             audio_system="$lab/audio-system"
             mkdir "$audio_system"
@@ -109,7 +108,7 @@ PYTHON
             /usr/bin/say -v Samantha -r 185 --file-format=WAVE --data-format="LEI16@$rate" \
               -o "$lab/voice.wav" 'This is the Android call. Four remote callers receive my voice. We keep speaking while the network reconnects.'
             python3 - "$lab" "$audio_mode" "$rate" <<'PYTHON'
-import array, hashlib, json, sys, wave
+import array, hashlib, json, os, sys, wave
 from pathlib import Path
 lab, mode, rate = Path(sys.argv[1]), sys.argv[2], int(sys.argv[3])
 with wave.open(str(lab / "voice.wav"), "rb") as voice:
@@ -117,8 +116,13 @@ with wave.open(str(lab / "voice.wav"), "rb") as voice:
     pcm = voice.readframes(voice.getnframes())
 if mode == "framework-audio":
     (lab / "voice.pcm").write_bytes(pcm)
+    grpc = os.environ.get("CALL_GRPC_SPEAKER") == "1"
+    speaker = "emulator-grpc-stream-audio" if grpc else "emulator-screenrecord"
+    diagnostic = "skipped" if os.environ.get("CALL_SKIP_CONSOLE_DIAGNOSTIC") == "1" else "enabled"
     print(json.dumps({"stage": "android-input-speech", "source": "framework-audiopolicy-remote-submix",
-                      "speakerSource": "emulator-screenrecord", "rateHz": rate, "channels": 1,
+                      "speakerSource": "android-framework-playback-loopback", "virtualSpeakerSource": speaker,
+                      **({"consoleSpeakerDiagnostic": diagnostic} if grpc else {}),
+                      "expectedPcmPeriodMultiplier": 8 if (lab / "audio-system").exists() else 2, "rateHz": rate, "channels": 1,
                       "pcmSha256": hashlib.sha256(pcm).hexdigest()}))
 else:
     mono = array.array("h")
@@ -137,19 +141,32 @@ PYTHON
             else
                 export QEMU_WAV_IN_PATH="$lab/input.wav" QEMU_WAV_PATH="$lab/output.wav"
                 export QEMU_AUDIO_DRV=wav QEMU_AUDIO_IN_DRV=wav QEMU_AUDIO_OUT_DRV=wav
-                set -- "$@" -audio wav -allow-host-audio -sysdir "$audio_system" -system "$audio_system/system.img"
+                set -- "$@" -audio wav -allow-host-audio
             fi
+            if test -d "$lab/audio-system"; then set -- "$@" -sysdir "$audio_system" -system "$audio_system/system.img"; fi
         else
             set -- "$ANDROID_HOME/emulator/emulator" -avd "$name" -port "$port" -no-audio
         fi
-        nohup "$@" -no-window -no-snapshot -memory 3072 -cores 4 -gpu swiftshader_indirect \
+        if [ "${CALL_GRPC_SPEAKER:-0}" = 1 ]; then
+            test "${CALL_LOCAL_EMULATOR:-0}" = 1 && test "$audio_mode" = framework-audio
+            # The emulator restricts token authentication to loopback without TLS.
+            # Allocate the service port independently of the ADB console pair.
+            grpc_port=$(python3 -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1",0)); print(s.getsockname()[1])')
+            set -- "$@" -grpc "$grpc_port" -grpc-use-token
+        fi
+        gpu=swiftshader_indirect
+        if [ "${CALL_HOST_GPU:-0}" = 1 ]; then
+            test "${CALL_LOCAL_EMULATOR:-0}" = 1 || fail "Host GPU trials require the local emulator"
+            gpu=host
+        fi
+        nohup "$@" -no-window -no-snapshot -memory 3072 -cores 4 -gpu "$gpu" \
           -writable-system -qemu -append arm64.nosme >"$lab/emulator.log" 2>&1 </dev/null &
         emu_pid=$!
         printf '%s\n' "$emu_pid" > "$lab/emulator.pid"
         booted=0
         for check in $(seq 1 90); do
             if ! kill -0 "$emu_pid" 2>/dev/null; then
-                tail -n 30 "$lab/emulator.log" >&2
+                if [ "${CALL_GRPC_SPEAKER:-0}" != 1 ]; then tail -n 30 "$lab/emulator.log" >&2; fi
                 fail "Emulator $name exited during boot"
             fi
             if [ "$(avd_name)" = "$name" ] &&
@@ -173,10 +190,12 @@ PYTHON
             sleep 1
         done
         test "$rooted" = 1 || fail "ADB root did not become ready on $serial"
-        if test -f "$lab/input.wav"; then
+        if test -d "$lab/audio-system"; then
             multiplier=$("$adb" -s "$serial" shell getprop ro.hardware.audio.tinyalsa.period_size_multiplier | tr -d '\r')
             test "$multiplier" = 8 || fail "Expected an eight-period-size audio ring in the running guest"
             echo "Verified guest emulated audio HAL period multiplier $multiplier"
+        fi
+        if test -f "$lab/input.wav"; then
             # Require an open WAV output on this process before selecting its
             # matching file input. Keep all connection rows on the phone layout.
             lsof -a -p "$emu_pid" "$lab/output.wav" >/dev/null || fail "Virtual WAV output unavailable"
@@ -198,8 +217,12 @@ PYTHON
         # Confirm that the exact verified bytes are installed on the named AVD's primary profile.
         package_path=$("$adb" -s "$serial" shell pm path --user 0 dev.forgesworn.kithmoot | tr -d '\r')
         case "$package_path" in package:/data/app/*/base.apk) ;; *) fail "Expected the KithMoot base APK" ;; esac
-        installed_sha=$("$adb" -s "$serial" exec-out cat "${package_path#package:}" | shasum -a 256 | cut -d' ' -f1)
-        test "$installed_sha" = "${5:?Expected the host-verified APK digest}" || fail "Installed APK differs from trial input"
+        # Hash where PackageManager installed the file, without streaming the
+        # full signed APK through ADB or masking a truncated transfer.
+        installed_row=$("$adb" -s "$serial" shell sha256sum "${package_path#package:}") || fail "Could not hash installed APK"
+        installed_sha=${installed_row%% *}
+        test "$installed_sha" = "${5:?Expected the host-verified APK digest}" ||
+            fail "Installed APK digest $installed_sha differs from expected $5"
         echo "Verified installed KithMoot APK on $serial user 0: $installed_sha"
         "$adb" -s "$serial" shell am force-stop dev.forgesworn.kithmoot
         "$adb" -s "$serial" shell setprop log.tag.KithMootRepair DEBUG

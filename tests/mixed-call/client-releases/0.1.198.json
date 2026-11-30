@@ -1,0 +1,20 @@
+{
+  "version": "0.1.198",
+  "driver_commit": "2918b0d35cb7dc26ed6921f8bc1f8152c97f690a",
+  "desktop_sha256": "cf6b3d67ea4e3b031fc174b218a4414dbf9fdcc1b4107e503c8e7ea18bbdea11",
+  "web_sha256": "43f2e884f51be62a3939ca26dc779ca82ed049845ba347c1cba661958b7da22e",
+  "worker_sha256": "d10fbff9f7415d81b23fbd7fadd19bc28d45338a04a3f1d256459d674d5912c6",
+  "web_files": 632,
+  "web_extras": [
+    "assets/600-cult-cutout-Cjh-z3Go.png",
+    "assets/600-facepalm-DycPQhkX.png",
+    "assets/600-laser-hmDDVMsG.png",
+    "assets/600-moon-BlsDhgFn.png",
+    "camera-vision/runtime/438d1fe8ff7f4d946025bc211c291543c037d8a3785ed4eee60f1f521b236296/vision_wasm_nosimd_internal.js",
+    "camera-vision/runtime/6a5c64584c2ab61c763b6e204afbdbc7ce1caf7f5216187322bca8df94f646bc/vision_wasm_internal.wasm",
+    "camera-vision/runtime/8a3092d34c79d3f57e6ba8592105e8a90f6b07c27891ffecd14cca428bfd3e31/vision_wasm_nosimd_internal.wasm",
+    "camera-vision/runtime/e7fd9858e8e8f221d9b96eddc11f8e077f263e0b7bbd79d3cbe882b134274f8c/vision_wasm_internal.js",
+    "whats-new.json",
+    "workbox-0db3c779.js"
+  ]
+}

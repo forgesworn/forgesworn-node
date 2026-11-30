@@ -1,0 +1,75 @@
+
+it.each([1000, 2000, 4000].flatMap(phase =>
+  ['lost-access', 'access-429', 'turn-429'].map(mode => ({ phase, mode }))
+))('phase trace $phase $mode', async ({ phase, mode }) => {
+  const f = admitted(), normal = f.fetcher.getMockImplementation()!
+  const origin = f.options.now() * 1000
+  vi.setSystemTime(origin)
+  f.options.now = () => Math.floor(Date.now() / 1000)
+  const elapsed = () => Date.now() - origin
+  let failing = false, restored = false, poll: number | undefined, minted = 0
+  const activeAt: number[] = []
+  f.options.available.mockImplementation(() => { activeAt.push(elapsed()) })
+  const faults: number[] = [], mintedAt: number[] = [], rebuilt: number[] = []
+  class MeasuredPeer extends CallConnection {
+    constructor(readonly configuration: RTCConfiguration) { super() }
+    username() { return this.configuration.iceServers![0].username }
+  }
+  vi.stubGlobal('RTCPeerConnection', MeasuredPeer)
+  f.fetcher.mockImplementation(async (...args) => {
+    const url = String(args[0])
+    const auth = new Headers(args[1]?.headers).get('Authorization')!
+    const event = JSON.parse(atob(auth.slice('Nostr '.length)))
+    expect((await import('nostr-tools/pure')).verifyEvent(event)).toBe(true)
+    expect(event.kind).toBe(27235)
+    expect(event.tags).toContainEqual(['u', url])
+    const access = url.endsWith('/access')
+    if (failing && (mode === 'turn-429' ? !access : access)) {
+      faults.push(elapsed())
+      if (mode === 'lost-access') throw new TypeError('Network unavailable')
+      return new Response(null, { status: 429 })
+    }
+    const response = await normal(...args)
+    if (access && restored && poll === undefined) poll = elapsed()
+    if (!url.endsWith('/credentials')) return response
+    const credential = await response.json()
+    mintedAt.push(elapsed())
+    credential.username = credential.username.replace(/:[^:]+$/, ':' + (++minted).toString(16).padStart(24, '0'))
+    return Response.json(credential)
+  })
+  const runtime = await openBrowserNodeRoom(f.store, f.state, f.options)
+  try {
+    const ctx = { tier: 'turn' as const, remoteDevice: 'ab'.repeat(32) }
+    const failed = runtime.factory(ctx) as unknown as MeasuredPeer
+    const healthy = runtime.factory({ ...ctx, remoteDevice: 'cd'.repeat(32) }) as unknown as MeasuredPeer
+    const fresh: MeasuredPeer[] = []
+    const callback = vi.fn((remote: string) => {
+      expect(remote).toBe(ctx.remoteDevice)
+      const pc = runtime.factory(ctx) as unknown as MeasuredPeer
+      fresh.push(pc)
+      rebuilt.push(elapsed())
+      return true
+    })
+    runtime.attach({ refreshNodeCallConnections: callback } as unknown as Parameters<typeof runtime.attach>[0])
+    failed.state('connected'); healthy.state('connected')
+    await vi.advanceTimersByTimeAsync(phase)
+    failing = true
+    failed.state('disconnected')
+    await vi.advanceTimersByTimeAsync(0)
+    expect(faults).toEqual([phase])
+    failing = false; restored = true
+    await vi.advanceTimersByTimeAsync(11000 - phase)
+    expect(poll).toBe(5000)
+    expect(activeAt).toEqual([poll])
+    expect(callback).toHaveBeenCalledExactlyOnceWith(ctx.remoteDevice, undefined)
+    expect(healthy.connectionState).toBe('connected')
+    expect(healthy.signalingState).toBe('stable')
+    expect(healthy.username()).toBe(failed.username())
+    expect(fresh[0].username()).not.toBe(failed.username())
+    expect(mintedAt).toEqual([0, rebuilt[0]])
+    expect(runtime.pool.reconnect).not.toHaveBeenCalled()
+    console.log('ABTRACE ' + JSON.stringify({mode, phase, faultMs: faults[0], accessResponseMs: poll, accessActiveMs: activeAt[0],
+      rebuildWithFreshTurnMs: rebuilt[0], deltaMs: rebuilt[0] - poll!, successfulMints: mintedAt,
+      rebuildTargets: callback.mock.calls.length, healthyConnected: true, sharedReconnects: 0}))
+  } finally { runtime.close() }
+})

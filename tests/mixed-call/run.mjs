@@ -1,9 +1,12 @@
 import { pathToFileURL, fileURLToPath } from 'node:url';
-import { nativeFrameReport, recordAndroidOutput } from './android-output.mjs';
+import { calibrateAndroidOutput, nativeFrameReport, preflightAndroidOutput, recordAndroidOutput } from './android-output.mjs';
 import { receiverReport, startReceiverSampling, waveformCompleteness } from './receiver-sampling.mjs';
 import { openAndroidAudioObserver } from './android-audio-observer.mjs';
 import { openAndroidRepair } from './android-repair.mjs';
+import { countDesktopTlsSockets, observeDesktopListener } from './desktop-listener.mjs';
+import { reconnectStages } from './reconnect-stages.mjs';
 import { installRecoveryEvents, recoveryClocks, RecoveryTiming } from './recovery-timing.mjs';
+import { chatPassed, chatProbe, nativeChatReport, rendererReceipts, submitRendererChat } from './recovery-chat.mjs';
 import { desktopPeerStates } from '../desktop-peer-states.mjs';
 import assert from 'node:assert/strict';
 import { execFile, execFileSync } from 'node:child_process';
@@ -43,10 +46,10 @@ async function android(operation, ...args) {
         return stdout.trim();
     } catch (error) {
         for (const line of String(error.stdout ?? '').trim().split('\n')) {
-            if (line.startsWith('{"androidDecodedFrameAdvances":') || line.startsWith('{"androidRecoveryChat":') || line.startsWith('{"androidCallControls":')) console.log(line);
+            if (line.startsWith('{"androidDecodedFrameAdvances":') || line.startsWith('{"androidRecoveryChat') || line.startsWith('{"androidCallControls":') || line.startsWith('{"androidAdmissionControls":')) console.log(line);
         }
         console.log(String(error.stderr ?? '').split('\n').filter(line => line.startsWith('RuntimeError:')).join('\n'));
-        throw new Error('Android fixture step failed: ' + operation);
+        throw new Error('Android fixture step failed: ' + operation, { cause: error });
     }
 }
 
@@ -173,10 +176,7 @@ async function newPage(index, desktop = index === 1 && desktopMode) {
     }
     page.setDefaultTimeout(16000);
     await initContext(context, index, index === 0);
-    if (desktop) {
-        await page.waitForURL(desktopHome);
-        await page.reload({ waitUntil: 'domcontentloaded' });
-    }
+    if (desktop) await page.waitForURL(desktopHome, { waitUntil: 'commit' });
     let accessSuccesses = 0;
     let lastAccessReport = 0;
     page.on('response', async response => {
@@ -266,7 +266,13 @@ async function admit(keeper) {
 
 async function join(page, invite, desktop, keeper = pages[0]) {
     const destination = desktop ? desktopHome + new URL(invite).hash : invite;
-    await page.goto(destination);
+    const fragmentOnly = desktop && page.url().split('#')[0] === destination.split('#')[0];
+    await page.goto(destination, { waitUntil: 'commit' });
+    // The invitation is the first document that needs the fixture init scripts.
+    // Re-enter a fragment-only invitation as the signed deep-link handler does.
+    if (fragmentOnly) await page.reload({ waitUntil: 'commit', timeout: 45000 });
+    if (desktop) await page.waitForFunction(() => window.qaRecoveryIdentities instanceof Map &&
+        Array.isArray(window.qaPeers), null, { timeout: 30000 });
     await page.locator('#actionConfirm').click();
     await admit(keeper);
     await expect(page.locator('#chatInput')).toBeVisible({ timeout: 30000 });
@@ -409,7 +415,8 @@ function counts(prefix = 'fsn-call') {
 }
 
 async function measure(stage, active, share, seconds = 44, androidInCall = false, timing) {
-    const deadline = Date.now() + seconds * 1000;
+    const deadline = (timing?.restoredAt ?? Date.now()) + seconds * 1000;
+    if (timing) timing.deadline = deadline;
     const expected = active * (active - 1);
     let best = {};
     let consecutive = 0;
@@ -440,6 +447,10 @@ async function measure(stage, active, share, seconds = 44, androidInCall = false
             log(stage + '/sample', { active, ...row, windowStartMs: windowStart - start, windowEndMs: windowEnd - start,
                 ...(timing ? {} : counts()) });
             lastReported = Date.now();
+        }
+        if (windowEnd > deadline) {
+            log(stage + '/late-window', { overBudgetMs: windowEnd - deadline });
+            break;
         }
         consecutive = full ? consecutive + 1 : 0;
         if (consecutive >= 2) {
@@ -490,7 +501,9 @@ async function reportRecovery(stage, timing, clocks, faultAt, startRequestAt) {
     const sessionResponsesMs = pages.map((_, index) => ({
         index, access: firstResponse(accessResponses, index), credentials: firstResponse(mints, index),
     }));
-    log(stage + '/first-media', { ...observed, sessionResponsesMs });
+    const recovery = { ...observed, sessionResponsesMs };
+    log(stage + '/first-media', recovery);
+    return recovery;
 }
 
 async function recoverDesktop(stage, targetExpiry = 0, hardExpiry = false) {
@@ -499,10 +512,7 @@ async function recoverDesktop(stage, targetExpiry = 0, hardExpiry = false) {
         '--format', '{{.Id}} {{index .Config.Labels "fsn-call"}}').split(' ');
     assert.equal(owner, process.env.CALL_LAB_ID);
     assert.match(sidecar, /^[a-f0-9]{64}$/);
-    const sessions = () => docker('exec', sidecar, 'cat', '/proc/net/tcp').split('\n').filter(line => {
-        const words = line.trim().split(/\s+/);
-        return words[1]?.endsWith(':01BB') && words[3] === '01';
-    }).length;
+    const sessions = () => countDesktopTlsSockets(docker('exec', sidecar, 'cat', '/proc/net/tcp'), '01');
     const inspectPeers = async phase => {
         const states = await Promise.all(pages.map(page => page.evaluate(desktopPeerStates)));
         log(stage + '/peers', { phase, states });
@@ -560,12 +570,25 @@ async function recoverDesktop(stage, targetExpiry = 0, hardExpiry = false) {
         }
     } finally {
         restartRequestedAt = Date.now();
-        docker('start', sidecar);
+        await run('docker', ['start', sidecar], { timeout: 15000 });
     }
-    const restartAt = Date.now();
+    const dockerStartCompletedAt = Date.now();
+    const listener = await observeDesktopListener(restartRequestedAt, async timeout => {
+        const { stdout } = await run('docker', ['exec', sidecar, 'cat', '/proc/net/tcp'], { timeout });
+        return stdout;
+    });
+    const restartAt = listener.observedReadyAt;
+    const fromStart = at => at === null ? null : at - start;
+    log(stage + '/listener-readiness', { probe: 'desktop-ingress-tcp-443-listen',
+        dockerStartRequestedAtMs: fromStart(restartRequestedAt), dockerStartCompletedAtMs: fromStart(dockerStartCompletedAt),
+        earliestPossibleReadyAtMs: fromStart(listener.earliestPossibleReadyAt), readyProbeStartedAtMs: fromStart(listener.readyProbeStartedAt),
+        observedReadyAtMs: fromStart(restartAt), readinessBoundMs: listener.readinessBoundMs,
+        probes: listener.probes, failedProbes: listener.failedProbes });
+    if (restartAt === null) throw Error('Desktop TLS listener was not observed after Docker start');
     const timing = new RecoveryTiming(restartAt);
     const expiryOffsets = targetExpiry ? { stoppedMsFromExpiry: cutAt - targetExpiry, restoredMsFromExpiry: restartAt - targetExpiry } : {};
-    log(stage + '/restored', { before, restoredAtMs: restartAt - start, interruptionMs: restartAt - cutAt, ...expiryOffsets });
+    log(stage + '/restored', { before, restoredAtMs: restartAt - start, interruptionMs: restartAt - cutAt,
+        interruptionBoundsMs: [listener.earliestPossibleReadyAt - cutAt, restartAt - cutAt], ...expiryOffsets });
     if (targetExpiry && !(cutAt < targetExpiry && restartAt > targetExpiry)) process.exitCode = 2;
     const recovered = await measure(stage, wanted, -1, 120, true, timing);
     log(stage + '/timing', { recoveryMs: recovered ? timing.confirmedAt - restartAt : null, observationMs: Date.now() - restartAt,
@@ -578,19 +601,29 @@ async function recoverDesktop(stage, targetExpiry = 0, hardExpiry = false) {
             writeFileSync(lab + '/stop-native-video', '');
             return nativeVideo;
         });
-        const [recordings, androidOutput, nativeSamples] = await Promise.all([
+        const [recordings, androidOutput, nativeSamples, afterClocks, recovery] = await Promise.all([
             Promise.all(pages.map(page => page.evaluate(() => window.qaStopReceiverSampling()))),
-            finishAndroidOutput(cutAt, restartAt, endAt), stopVideo,
+            finishAndroidOutput(cutAt, restartAt, endAt), stopVideo, recoveryClocks(pages),
+            reportRecovery(stage, timing, clocks, cutAt, restartRequestedAt),
         ]);
         const androidVideo = nativeFrameReport(nativeSamples, cutAt, restartAt, Date.now());
-        const observed = receiverReport(recordings, clocks, cutAt, restartAt, endAt);
+        const observed = receiverReport(recordings, clocks, cutAt, restartAt, endAt, afterClocks);
         const waveforms = waveformCompleteness(observed.paths, androidOutput.paths);
+        const endpoint = androidOutput.virtualSpeaker ?? androidOutput;
+        const endpointWaveforms = waveformCompleteness(observed.paths, endpoint.paths);
+        const endpointPassed = endpoint.transport.passed && endpointWaveforms.passed;
         log(stage + '/receiver-media', { ...observed, androidInput: process.env.CALL_ANDROID_INPUT,
-            androidOutput, androidVideo, waveforms });
+            androidOutput, androidVideo, waveforms, virtualSpeakerPassed: endpointPassed });
+        const stages = reconnectStages({ affected: 'desktop', reference: 'desktop-listener-ready-observed',
+            faultAt: cutAt, restoredAt: restartAt, endAt, beforeClocks: clocks, afterClocks, recovery,
+            receivers: observed, speaker: endpoint, confirmedAt: timing.confirmedAt, deadline: timing.deadline });
+        log(stage + '/reconnect-stages', stages);
+        if (!stages.allSoundCoverage.complete) process.exitCode = 2;
         if (androidAudioObserver) log(stage + '/android-audio-input', await androidAudioObserver.report(cutAt, restartAt, endAt));
-        if (!androidOutput.transport.passed || !waveforms.passed) process.exitCode = 2;
+        if (!endpointPassed || !androidOutput.transport.passed || !waveforms.passed) process.exitCode = 2;
+    } else {
+        await reportRecovery(stage, timing, clocks, cutAt, restartRequestedAt);
     }
-    await reportRecovery(stage, timing, clocks, cutAt, restartRequestedAt);
     await inspectPeers(recovered ? 'recovered' : 'timeout');
     if (hardExpiry) {
         const routes = await selectedDesktopRoutes();
@@ -641,10 +674,6 @@ async function logInputRoute(stage) {
 
 async function checkRecoveryClients(stage, restoredAt) {
     await logInputRoute(stage);
-    const desktopChat = await chat(pages[1], 'Desktop restored ' + stage).then(() => true, () => false);
-    const keeperChat = await chat(pages[0], 'Keeper confirmed ' + stage).then(() => true, () => false);
-    log(stage + '/chat', { result: desktopChat && keeperChat ? 'pass' : 'shortfall', desktopChat, keeperChat });
-    if (!desktopChat || !keeperChat) process.exitCode = 2;
     try {
         await android('receive', String(restoredAt));
         log(stage + '/android-receive', { result: 'pass' });
@@ -652,17 +681,40 @@ async function checkRecoveryClients(stage, restoredAt) {
         log(stage + '/android-receive', { result: 'shortfall' });
         process.exitCode = 2;
     }
-    try {
-        await android('recovery-chat', stage);
-        if (stage === 'certificate-rotation' || stage.startsWith('handoff-')) {
-            await Promise.all(pages.map(page =>
-                expect(page.locator('#chatLog')).toContainText('Android confirmed ' + stage, { timeout: 24000 })));
-            log(stage + '/android-chat', { result: 'pass', recipients: pages.length });
-        }
-    } catch {
-        log(stage + '/android-chat', { result: 'shortfall' });
-        process.exitCode = 2;
-    }
+    const desktop = chatProbe('desktop');
+    const keeper = chatProbe('keeper');
+    const phone = chatProbe('android');
+    const native = android('recovery-chat', stage, String(restoredAt), desktop.messageId, keeper.messageId, phone.messageId)
+        .catch(error => String(error.cause?.stdout ?? ''));
+    const browserProbes = [await submitRendererChat(pages, desktop, restoredAt), await submitRendererChat(pages, keeper, restoredAt)];
+    const nativeReport = nativeChatReport(await native, stage, [desktop, keeper]);
+    const androidActions = nativeReport.actions.filter(action => action.messageId === undefined);
+    const actions = nativeReport.actions.filter(action => action.messageId === phone.messageId)
+        .map(({ messageId, ...action }) => action);
+    const outbound = { ...phone, actions, recipients: await rendererReceipts(pages, phone, restoredAt,
+        actions.some(action => action.action === 'submit' && action.result !== 'not-attempted')) };
+    const inbound = await Promise.all(browserProbes.map(async ({ receipts, ...probe }) => {
+        const observed = await receipts;
+        return { ...probe, recipients: [...observed, {
+            recipient: 'android', observation: 'remote-chat-hierarchy',
+            result: 'unavailable', firstObservedAfterReferenceMs: null,
+            ...nativeReport.receipts.get(probe.messageId),
+        }] };
+    }));
+    const webPassed = probe => chatPassed({ ...probe, recipients: probe.recipients.slice(0, pages.length) });
+    const [desktopChat, keeperChat] = inbound.map(webPassed);
+    log(stage + '/chat', { result: desktopChat && keeperChat ? 'pass' : 'shortfall', desktopChat, keeperChat });
+    const androidReceived = inbound.every(probe => probe.recipients.at(-1).result === 'observed');
+    const androidReplied = actions.some(action => action.action === 'submit') && chatPassed(outbound);
+    const replyRequired = stage === 'certificate-rotation' || stage.startsWith('handoff-');
+    const returnChecked = androidActions.some(({ action, result }) =>
+        action === 'return-to-call' && (result === 'pass' || result === 'no-control'));
+    const androidChat = androidReceived && returnChecked && (!replyRequired || androidReplied);
+    const recipients = outbound.recipients.filter(receipt => receipt.result === 'observed').length;
+    log(stage + '/android-chat', { result: androidChat ? 'pass' : 'shortfall', recipients, expectedRecipients: pages.length,
+        androidReceived, androidReplied });
+    log(stage + '/chat-probes', { probes: [...inbound, outbound], androidActions });
+    if (!desktopChat || !keeperChat || !androidChat) process.exitCode = 2;
 }
 
 async function handoffAndroid() {
@@ -687,9 +739,12 @@ async function handoffAndroid() {
             finishOutput(start, since, end),
             Promise.all(pages.map(page => page.evaluate(() => window.qaStopReceiverSampling()))),
         ]);
-        const tones = Object.values(output.paths);
-        const detected = output.transport.passed && tones.length === wanted && tones.every(path => path.positivePerThird.every(count => count > 0));
-        log(stage + '/android-speaker', { detected, recordingBeganAfterReferenceMs: start - since, ...output });
+        const heardAllFour = recording => recording.transport.passed &&
+            Object.keys(recording.paths).length === wanted &&
+            Object.values(recording.paths).every(path => path.positivePerThird.every(count => count > 0));
+        const virtualSpeakerPassed = heardAllFour(output.virtualSpeaker ?? output);
+        const detected = heardAllFour(output) && virtualSpeakerPassed;
+        log(stage + '/android-speaker', { detected, virtualSpeakerPassed, recordingBeganAfterReferenceMs: start - since, ...output });
         const { paths, sampling } = receiverReport(recordings, clocks, start, start, end);
         const positive = Object.fromEntries(sampling.map(({ receiver }) =>
             [receiver, paths[receiver + '<-android'].audio.positiveSamples]));
@@ -701,33 +756,52 @@ async function handoffAndroid() {
         await checkEgress(stage, target, before, requireExclusive);
         log(stage + '/checkpoint-finished', { elapsedSinceReferenceMs: Date.now() - since });
     }
-    await android('handoff-prepare');
     const baseline = await counters();
     await android('receive');
     await checkEgress('before-handoff', 'WIFI', baseline);
     let firstProcess;
-    for (const target of ['MOBILE', 'WIFI']) {
-        const stage = 'handoff-' + target.toLowerCase();
+    async function measureChange(stage, reference, apply) {
         const clocks = await recoveryClocks(pages);
-        const change = JSON.parse(await android('handoff', target));
+        const finishOutput = await recordAndroidOutput(process.env);
+        await Promise.all(pages.map(page => page.evaluate(startReceiverSampling)));
+        await delay(2000);
+        const change = JSON.parse(await apply());
         firstProcess ??= change.processId;
-        assert.equal(change.processId, firstProcess, 'Android must stay in the same app process across both handoffs');
+        assert.equal(change.processId, firstProcess, 'Android must stay in the same process across network changes');
         const timing = new RecoveryTiming(change.observedAt);
         const recovered = await measure(stage, wanted, -1, 120, true, timing);
-        log(stage + '/timing', { recovered, defaultNetworkChangeMs: change.observedAt - change.requestedAt,
+        const endAt = Date.now();
+        log(stage + '/timing', { recovered, networkObservationMs: change.observedAt - change.requestedAt,
+            ...(change.defaultNetworkChanged ? { defaultNetworkChangeMs: change.observedAt - change.requestedAt } : {}),
             receiverWindowsMs: recovered ? timing.confirmedAt - change.observedAt : null, ...counts() });
-        await reportRecovery(stage, timing, clocks, change.requestedAt, change.observedAt);
+        const [recordings, speaker, afterClocks, recovery] = await Promise.all([
+            Promise.all(pages.map(page => page.evaluate(() => window.qaStopReceiverSampling()))),
+            finishOutput(change.requestedAt, change.observedAt, endAt), recoveryClocks(pages),
+            reportRecovery(stage, timing, clocks, change.requestedAt, change.requestedAt),
+        ]);
+        const receivers = receiverReport(recordings, clocks, change.requestedAt, change.observedAt, endAt, afterClocks);
+        const stages = reconnectStages({ affected: 'android', reference,
+            faultAt: change.requestedAt, restoredAt: change.observedAt, endAt, beforeClocks: clocks, afterClocks,
+            recovery, receivers, speaker: speaker.virtualSpeaker ?? speaker, confirmedAt: timing.confirmedAt, deadline: timing.deadline });
+        log(stage + '/reconnect-stages', stages);
+        if (!stages.allSoundCoverage.complete) process.exitCode = 2;
+        if (speaker.consoleSpeaker) log(stage + '/console-speaker', speaker.consoleSpeaker);
+        if (!recovered) process.exitCode = 2;
+        return change;
+    }
+    for (const target of ['MOBILE', 'WIFI']) {
+        const stage = 'handoff-' + target.toLowerCase();
+        const change = await measureChange(stage, 'android-default-network-observed', () => android('handoff', target));
         await checkHandoffClients(stage, target, change.observedAt, target === 'MOBILE');
         await android('handoff-check', target, change.networkId, String(firstProcess));
         await reportNativeRepair(stage, change.requestedAt, change.observedAt);
-        if (!recovered) process.exitCode = 2;
         if (target === 'WIFI') {
             const wifiOnly = 'handoff-wifi-only';
-            await android('handoff-withdraw-mobile', change.networkId, String(firstProcess));
-            const since = Date.now();
-            if (!(await measure(wifiOnly, wanted, -1, 120, true))) process.exitCode = 2;
-            await checkHandoffClients(wifiOnly, target, since, true);
+            const withdrawn = await measureChange(wifiOnly, 'android-mobile-withdrawal-observed',
+                () => android('handoff-withdraw-mobile', change.networkId, String(firstProcess)));
+            await checkHandoffClients(wifiOnly, target, withdrawn.observedAt, true);
             await android('handoff-check', target, change.networkId, String(firstProcess));
+            await reportNativeRepair(wifiOnly, withdrawn.requestedAt, withdrawn.observedAt);
         }
     }
 }
@@ -763,6 +837,14 @@ async function connectBrowser(endpoint) {
 }
 
 async function runMixed() {
+    const qualifySpeaker = process.env.CALL_ANDROID_INPUT === 'framework' &&
+        (process.env.CALL_ORDINARY_ONLY === '1' || process.env.CALL_HANDOFF_ONLY === '1');
+    if (qualifySpeaker) {
+        const receipt = await calibrateAndroidOutput(process.env);
+        log('android-speaker-calibration', receipt);
+        if (!receipt.passed) throw Error('Android speaker calibration failed');
+        if (!receipt.virtualSpeaker.passed) process.exitCode = 2;
+    }
     if (process.env.CALL_HANDOFF_ONLY === '1') await android('handoff-radios');
     await connectBrowser();
     const keeper = await newPage(0);
@@ -779,7 +861,12 @@ async function runMixed() {
         writeFileSync(lab + '/android-invite.txt', invite, { mode: 0o600, flag: 'w' });
         log('waiting-android', {});
         const asking = android('ask');
-        await Promise.all([asking, admit(keeper)]);
+        try {
+            await Promise.all([asking, admit(keeper)]);
+        } catch (error) {
+            log('android-admission-failed', { keeperKnocks: await keeper.locator('.approvalCard.knock').count() });
+            throw error;
+        }
     }
 
     await chat(keeper, 'Keeper test message');
@@ -807,6 +894,12 @@ async function runMixed() {
             throw new Error('Healthy five-client baseline unavailable');
         }
         await logInputRoute('healthy-five');
+        if (qualifySpeaker) {
+            const receipt = await preflightAndroidOutput(process.env);
+            log('healthy-five/android-speaker-preflight', receipt);
+            if (!receipt.passed) throw Error('Five-caller Android speaker preflight failed');
+            if (!receipt.virtualSpeaker.passed) process.exitCode = 2;
+        }
         try {
             nativeRepair = await openAndroidRepair(process.env);
         } catch {

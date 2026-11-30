@@ -5,6 +5,7 @@ import hashlib
 import json
 import os
 import plistlib
+import re
 from pathlib import Path
 import shlex
 import signal
@@ -18,6 +19,46 @@ from client_release import ClientRelease, published_releases
 
 HERE = Path(__file__).resolve().parent
 ADAPTER = "6a985a75cec1736372a78281d962a5b421434df695a723f04fd2b75ef64c83a0"
+
+
+def gpu_receipt(summary):
+    rows = {line.strip()[5:].strip() for line in summary.splitlines() if line.lstrip().startswith("GLES:")}
+    receipt = {"stage": "android-gpu", "requested": "host", "probe": "SurfaceFlinger GLES",
+               "passed": False, "rendererRows": len(rows)}
+    if len(rows) != 1:
+        return {**receipt, "result": "missing-or-ambiguous"}
+    row = rows.pop()
+    # SurfaceFlinger prints GL_VENDOR, GL_RENDERER, GL_VERSION. Do not
+    # accept an Apple name in the vendor or driver version as a GPU device.
+    _, separator, remainder = row.partition(",")
+    renderer = re.split(r",\s*OpenGL ES\b", remainder, flags=re.IGNORECASE)[0]
+    software = re.search(r"swiftshader|llvmpipe|lavapipe|softpipe|software|swrast|swangle|\bcpu\b", row, re.IGNORECASE)
+    if software:
+        return {**receipt, "result": "software", "backend": software[0].lower()}
+    model = re.search(r"\bApple M[1-9][0-9]*(?: (?:Pro|Max|Ultra))?\b", renderer, re.IGNORECASE)
+    if not separator or not model:
+        return {**receipt, "result": "unverified-renderer"}
+    return {**receipt, "passed": True, "result": "apple-hardware", "gpu": model[0],
+            "metalReported": bool(re.search(r"\bmetal\b", row, re.IGNORECASE))}
+
+
+def verify_host_gpu(adb, serial, name):
+    if not re.fullmatch(r"emulator-[0-9]+", serial) or not re.fullmatch(r"fsn-mixed-[a-f0-9]{12}", name):
+        raise RuntimeError("Expected the owned local emulator for the host GPU probe")
+    base = [str(adb), "-s", serial]
+    owner = subprocess.run([*base, "emu", "avd", "name"], capture_output=True, text=True, timeout=8, check=True)
+    if owner.stdout.splitlines()[:1] != [name]:
+        raise RuntimeError("Host GPU probe did not find the owned AVD on the requested serial")
+    # Read the renderer line only. Other SurfaceFlinger output can name layers.
+    try:
+        probe = subprocess.run([*base, "shell", "dumpsys SurfaceFlinger | grep -E '^[[:space:]]*GLES:'"],
+                               capture_output=True, text=True, timeout=12)
+        receipt = gpu_receipt(probe.stdout if probe.returncode == 0 else "")
+    except subprocess.TimeoutExpired:
+        receipt = {**gpu_receipt(""), "result": "probe-timeout"}
+    print(json.dumps(receipt), flush=True)
+    if not receipt["passed"]:
+        raise RuntimeError("The owned guest did not report a verified Apple hardware GLES renderer")
 
 
 def file_digest(path):
@@ -114,7 +155,12 @@ def main():
     scenarios.add_argument("--handoff-only", action="store_true", help="Switch the M4 Android emulator from Wi-Fi to mobile and back during one five-client call")
     parser.add_argument("--observe-android-audio", action="store_true",
                         help="Include emulator input HAL and signed recorder counts during the ordinary outage")
-    parser.add_argument("--m4", help="SSH host alias for the emulator Mac")
+    emulator = parser.add_mutually_exclusive_group()
+    emulator.add_argument("--m4", help="SSH host alias for the emulator Mac")
+    emulator.add_argument("--local-emulator", action="store_true",
+                          help="Run the disposable Android AVD on the coordinator Mac")
+    parser.add_argument("--host-gpu", action="store_true",
+                        help="Use and verify the local Apple hardware GPU in the disposable Android AVD")
     parser.add_argument("--android-port", type=int, default=5592)
     parser.add_argument("--kithmoot", required=True, type=Path, help="KithMoot checkout containing the tagged test-driver dependencies")
     parser.add_argument("--relay", required=True, type=Path, help="e589d449 Link relay ELF for Linux ARM64")
@@ -123,23 +169,42 @@ def main():
     parser.add_argument("--shipped-web", type=Path, help="Complete j/ directory from the selected web deployment")
     parser.add_argument("--android-input", choices=("wav", "framework"), default="wav",
                         help="Ordinary/handoff speech source. Framework routes a UID-filtered API 35 test mix to the signed client's AudioRecord.")
+    parser.add_argument("--grpc-speaker", action="store_true",
+                        help="Measure local framework trials at the emulator's authenticated streamAudio endpoint (requires grpcurl)")
+    parser.add_argument("--skip-console-diagnostic", action="store_true",
+                        help="Omit the parallel console recorder when measuring the authenticated gRPC speaker")
+    parser.add_argument("--widen-framework-speaker-ring", action="store_true",
+                        help="Use the digest-checked eight-period multiplier on the framework-input emulator speaker")
     android = parser.add_mutually_exclusive_group()
     android.add_argument("--android-release", choices=sorted(p.stem for p in ANDROID_RELEASES.glob("*.json")),
                          help=f"Published Android release (default: {DEFAULT_RELEASE})")
     android.add_argument("--android-candidate", type=Path, help="Trusted local Android candidate record, requires --apk")
     parser.add_argument("--apk", type=Path, help="Local signed Android APK (default: download the selected published release)")
     args = parser.parse_args()
+    if args.host_gpu and not args.local_emulator:
+        parser.error("--host-gpu requires --local-emulator")
+    if args.skip_console_diagnostic and not args.grpc_speaker:
+        parser.error("--skip-console-diagnostic requires --grpc-speaker")
+    if args.grpc_speaker:
+        if not args.local_emulator or args.android_input != "framework" or not (args.ordinary_only or args.handoff_only):
+            parser.error("--grpc-speaker requires --local-emulator --android-input framework and an ordinary or handoff trial")
+        if not shutil.which("grpcurl"):
+            parser.error("--grpc-speaker requires grpcurl on PATH")
     if args.android_input == "framework" and not (args.ordinary_only or args.handoff_only):
         parser.error("--android-input framework requires an explicit --ordinary-only or --handoff-only trial")
+    if args.widen_framework_speaker_ring and args.android_input != "framework":
+        parser.error("--widen-framework-speaker-ring requires --android-input framework")
     if args.observe_android_audio and not args.ordinary_only:
         parser.error("--observe-android-audio requires --ordinary-only")
     if args.two_rooms and (args.android_candidate or args.android_release):
         parser.error("Two browser-only rooms do not use an Android package")
     if args.android_candidate and not args.apk:
         parser.error("--android-candidate requires --apk")
+    if args.two_rooms and args.local_emulator:
+        parser.error("--two-rooms uses browser clients only")
     if not args.two_rooms:
-        if not args.m4 or args.m4.startswith("-"):
-            parser.error("The mixed-client run requires --m4")
+        if not args.local_emulator and (not args.m4 or args.m4.startswith("-")):
+            parser.error("The mixed-client run requires --m4 or --local-emulator")
         if not 5554 <= args.android_port <= 5682 or args.android_port % 2:
             parser.error("Specify an even emulator port in 5554–5682")
     packaged = not (args.two_rooms or args.kithmoot_revision)
@@ -211,8 +276,21 @@ def main():
 
 def run_room(args, adapter, desktop, choice, revision, release):
     kith = args.kithmoot.resolve()
+    speaker_source = None
+    if choice in {"ordinary", "handoff"}:
+        if args.android_input == "wav":
+            speaker_source = "virtual-speaker-wav"
+        elif args.grpc_speaker:
+            speaker_source = "emulator-grpc-stream-audio"
+        else:
+            speaker_source = "emulator-screenrecord"
     print(json.dumps({"stage": "fixture-room", "scenario": choice, "driverRevision": revision,
                       "sourceBuild": not bool(desktop),
+                      "emulatorHost": None if args.two_rooms else "local" if args.local_emulator else "ssh",
+                      "emulatorGpuRequested": None if args.two_rooms else "host" if args.host_gpu else "swiftshader_indirect",
+                      "virtualSpeakerSource": speaker_source,
+                      **({"consoleSpeakerDiagnostic": "skipped" if args.skip_console_diagnostic else "enabled"}
+                         if args.grpc_speaker else {}),
                       "androidInput": args.android_input if choice in {"ordinary", "handoff"} else None}), flush=True)
     relay = args.relay.resolve(strict=True)
     print(json.dumps({"stage": "link-relay-executable", "sha256": file_digest(relay).hex()}), flush=True)
@@ -226,6 +304,10 @@ def run_room(args, adapter, desktop, choice, revision, release):
         lab = Path(temporary).resolve()
         env = dict(os.environ, KITHMOOT_CHECKOUT=str(kith), CALL_LAB=str(lab),
                    CALL_LAB_ID=token, CALL_AVD=token, CALL_SERIAL=serial, CALL_M4_HOST=args.m4 or "",
+                   CALL_GRPC_SPEAKER="1" if args.grpc_speaker else "0",
+                   CALL_SKIP_CONSOLE_DIAGNOSTIC="1" if args.skip_console_diagnostic else "0",
+                   CALL_HOST_GPU="1" if args.host_gpu else "0",
+                   CALL_LOCAL_EMULATOR="1" if args.local_emulator else "0",
                    CALL_TWO_ROOMS="1" if args.two_rooms else "0")
         env["CALL_ANDROID_INPUT"] = args.android_input
         env["CALL_OBSERVE_ANDROID_AUDIO"] = "1" if args.observe_android_audio else "0"
@@ -241,24 +323,26 @@ def run_room(args, adapter, desktop, choice, revision, release):
         ssh_socket = str(lab / "ssh")
         ssh_options = ("-o", "BatchMode=yes", "-o", "ConnectTimeout=10",
                        "-o", "ServerAliveInterval=5", "-o", "ServerAliveCountMax=3")
-        remote_attempted = False
+        emulator_attempted = False
         # macOS SSH ControlPath length is limited. Prefer /tmp to a deep TMPDIR.
-        if not args.two_rooms and len(ssh_socket.encode()) > 96:
+        if args.m4 and not args.two_rooms and len(ssh_socket.encode()) > 96:
             raise ValueError("Use TMPDIR=/tmp for a short SSH control socket path")
 
         def run(*command, **options):
             return subprocess.run(command, check=True, env=env, **options)
 
-        def remote_emulator(action):
+        def emulator(action):
             with (HERE / "emulator.sh").open("rb") as script:
                 timeout = {"boot": 260, "configure": 120, "clean": 60}[action]
                 arguments = ["sh", "-s", "--", action, remote, token, port]
                 if action == "boot" and choice in {"ordinary", "handoff"}:
                     arguments.append("framework-audio" if args.android_input == "framework" else "synthetic-audio")
+                    if args.widen_framework_speaker_ring:
+                        arguments.append("wide-ring")
                 if action == "configure":
                     arguments.append(args.apk_sha256)
-                run("ssh", *ssh_options, args.m4, shlex.join(arguments),
-                    stdin=script, timeout=timeout)
+                command = arguments if args.local_emulator else ["ssh", *ssh_options, args.m4, shlex.join(arguments)]
+                run(*command, stdin=script, timeout=timeout)
 
         def cleanup_docker(ls_args, rm_args):
             ids = run("docker", *ls_args, "--filter", label, capture_output=True, text=True).stdout.split()
@@ -305,25 +389,36 @@ def run_room(args, adapter, desktop, choice, revision, release):
             if args.two_rooms:
                 run("node", str(HERE / "two-rooms.mjs"), cwd=lab)
                 return
-            remote_attempted = True
-            remote_emulator("boot")
-            run("ssh", *ssh_options, args.m4, shlex.join(["mkdir", remote + "/cert"]), timeout=30)
+            emulator_attempted = True
+            emulator("boot")
+            if args.host_gpu:
+                sdk = Path(env.get("ANDROID_HOME") or Path.home() / "Library/Android/sdk")
+                verify_host_gpu(sdk / "platform-tools/adb", serial, token)
+            files = [(args.apk, "app.apk"), (HERE / "configure-emulator.sh", "configure-emulator.sh"),
+                     (lab / "cert/ca.crt", "cert/ca.crt")]
             if args.policy_jar:
-                run("scp", *ssh_options, "-q", str(args.policy_jar), args.m4 + ":" + remote + "/voice-input.jar", timeout=90)
-            for src, target in ((args.apk, "app.apk"), (HERE / "configure-emulator.sh", "configure-emulator.sh"),
-                                (lab / "cert/ca.crt", "cert/ca.crt")):
-                run("scp", *ssh_options, "-q", str(src), args.m4 + ":" + remote + "/" + target, timeout=90)
-            run("ssh", *ssh_options, "-o", "ExitOnForwardFailure=yes", "-M", "-S", ssh_socket, "-fNT",
-                "-R", "127.0.0.1:19443:127.0.0.1:19443", args.m4, timeout=30)
-            remote_emulator("configure")
+                files.append((args.policy_jar, "voice-input.jar"))
             bridge = lab / "remote-adb"
-            bridge.write_text(
-                "#!/usr/bin/env python3\nimport os, shlex, sys\n"
-                f"base = {['ssh', *ssh_options, '-S', ssh_socket, args.m4]!r}\n"
-                "command = '\"${ANDROID_HOME:-$HOME/Library/Android/sdk}/platform-tools/adb\" ' + shlex.join(sys.argv[1:])\n"
-                "os.execvp('ssh', base + [command])\n"
-            )
-            bridge.chmod(0o700)
+            if args.local_emulator:
+                (Path(remote) / "cert").mkdir()
+                for src, target in files:
+                    shutil.copyfile(src, Path(remote) / target)
+                sdk = Path(env.get("ANDROID_HOME") or Path.home() / "Library/Android/sdk")
+                bridge.symlink_to((sdk / "platform-tools/adb").resolve(strict=True))
+            else:
+                run("ssh", *ssh_options, args.m4, shlex.join(["mkdir", remote + "/cert"]), timeout=30)
+                for src, target in files:
+                    run("scp", *ssh_options, "-q", str(src), args.m4 + ":" + remote + "/" + target, timeout=90)
+                run("ssh", *ssh_options, "-o", "ExitOnForwardFailure=yes", "-M", "-S", ssh_socket, "-fNT",
+                    "-R", "127.0.0.1:19443:127.0.0.1:19443", args.m4, timeout=30)
+                bridge.write_text(
+                    "#!/usr/bin/env python3\nimport os, shlex, sys\n"
+                    f"base = {['ssh', *ssh_options, '-S', ssh_socket, args.m4]!r}\n"
+                    "command = '\"${ANDROID_HOME:-$HOME/Library/Android/sdk}/platform-tools/adb\" ' + shlex.join(sys.argv[1:])\n"
+                    "os.execvp('ssh', base + [command])\n"
+                )
+                bridge.chmod(0o700)
+            emulator("configure")
             run("node", str(HERE / "run.mjs"), cwd=lab)
         finally:
             failures = []
@@ -332,9 +427,9 @@ def run_room(args, adapter, desktop, choice, revision, release):
                     action()
                 except (OSError, subprocess.SubprocessError) as exc:
                     failures.append(str(exc))
-            if remote_attempted:
-                clean(lambda: remote_emulator("clean"))
-            if Path(ssh_socket).exists():
+            if emulator_attempted:
+                clean(lambda: emulator("clean"))
+            if args.m4 and Path(ssh_socket).exists():
                 clean(lambda: run("ssh", *ssh_options, "-S", ssh_socket, "-O", "exit", args.m4, timeout=20))
             clean(lambda: cleanup_docker(["ps", "-aq"], ["rm", "-f"]))
             clean(lambda: cleanup_docker(["volume", "ls", "-q"], ["volume", "rm"]))

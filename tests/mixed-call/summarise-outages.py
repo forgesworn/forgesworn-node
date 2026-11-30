@@ -1,4 +1,4 @@
-"""Write comparable, identity-free media observations from ordinary five-caller logs."""
+"""Write comparable, identity-free media and chat observations from ordinary five-caller logs."""
 import argparse
 import json
 import math
@@ -55,8 +55,12 @@ def summary(path):
             if isinstance(event, dict):
                 events.append(event)
     stages = {event["stage"]: event for event in events if "stage" in event}
+    desktop = stages.get("shipped-desktop") or stages.get("candidate-desktop", {})
+    web = stages.get("shipped-web") or stages.get("candidate-web", {})
     media = stages.get("first-cut/receiver-media", {})
-    output = media.get("androidOutput", {})
+    restored = stages.get("first-cut/restored", {})
+    playback = media.get("androidOutput", {})
+    output = playback.get("virtualSpeaker", playback)
     paths = dict(media.get("paths", {}))
     for name, audio in output.get("paths", {}).items():
         paths[name] = {"audio": audio, "video": media.get("androidVideo", {}).get(name, {})}
@@ -83,13 +87,16 @@ def summary(path):
             if peer:
                 connected.setdefault(peer, event["ms"])
     speaker = {k: output[k] for k in ("source", "periodMs", "startRoundTripMs", "stopRoundTripMs",
-                                        "durationMs", "audioEndMinusStopMs") if k in output}
-    if speaker:
-        uncertainty = speaker["periodMs"] + (speaker["startRoundTripMs"] + speaker["stopRoundTripMs"]) / 2
+                                        "durationMs", "readEndTimingMarginMs", "audioEndMinusStopMs") if k in output}
+    if speaker.get("periodMs") is not None and "audioEndMinusStopMs" in speaker:
+        uncertainty = speaker.get("readEndTimingMarginMs")
+        if uncertainty is None:
+            uncertainty = speaker["periodMs"] + (speaker.get("startRoundTripMs", 0) + speaker.get("stopRoundTripMs", 0)) / 2
         speaker["endpointToleranceMs"] = uncertainty
-        speaker["endpointWithinTolerance"] = abs(speaker["audioEndMinusStopMs"]) <= uncertainty
+        delta = speaker["audioEndMinusStopMs"]
+        speaker["endpointWithinTolerance"] = delta is not None and abs(delta) <= uncertainty
     window = (output.get("transport") or {}).get("requestedWindowMs")
-    outage = stages.get("first-cut/restored", {}).get("interruptionMs")
+    outage = restored.get("interruptionMs")
     last_android_signal = {}
     if window is not None and outage is not None:
         for name, data in paths.items():
@@ -99,7 +106,8 @@ def summary(path):
                     last_android_signal[name] = bounds
     transport = output.get("transport")
     thirds = {name: path["audio"].get("positivePerThird") for name, path in sorted(paths.items())}
-    selection = stages.get("fixture-room", {}).get("androidInput") or media.get("androidInput")
+    manifest = stages.get("fixture-room", {})
+    selection = manifest.get("androidInput") or media.get("androidInput")
     input_report = {}
     if selection:
         speech_source = stages.get("android-input-speech", {})
@@ -113,10 +121,47 @@ def summary(path):
             routes[stage.split("/")[0]] = route
         input_report = {"androidInput": {
             "selection": selection,
-            "source": {k: speech_source[k] for k in ("source", "speakerSource", "rateHz", "channels", "pcmSha256")
+            "source": {k: speech_source[k] for k in ("source", "speakerSource", "virtualSpeakerSource", "consoleSpeakerDiagnostic",
+                                                     "rateHz", "channels", "pcmSha256")
                        if k in speech_source},
             "routes": routes,
         }}
+    if manifest.get("emulatorGpuRequested") is not None:
+        input_report["emulatorGpuRequested"] = manifest["emulatorGpuRequested"]
+    if "android-gpu" in stages:
+        input_report["emulatorGpu"] = {k: v for k, v in stages["android-gpu"].items() if k != "stage"}
+    if manifest.get("virtualSpeakerSource") is not None:
+        input_report["virtualSpeakerSource"] = manifest["virtualSpeakerSource"]
+    if "consoleSpeakerDiagnostic" in manifest:
+        input_report["consoleSpeakerDiagnostic"] = manifest["consoleSpeakerDiagnostic"]
+    if "first-cut/listener-readiness" in stages:
+        input_report["desktopListenerReadiness"] = {k: v for k, v in stages["first-cut/listener-readiness"].items()
+                                                    if k not in ("stage", "elapsedMs")}
+    if "interruptionBoundsMs" in restored:
+        input_report["interruptionBoundsMs"] = restored["interruptionBoundsMs"]
+    stages_timed = {stage.removesuffix("/reconnect-stages"): {k: v for k, v in event.items()
+                    if k not in ("stage", "elapsedMs")} for stage, event in stages.items()
+                    if stage.endswith("/reconnect-stages")}
+    if stages_timed:
+        input_report["reconnectStages"] = stages_timed
+    for stage, event in stages.items():
+        if not stage.startswith("handoff-"):
+            continue
+        checkpoint, _, observation = stage.partition("/")
+        if observation not in {"timing", "console-speaker", "android-speaker", "android-microphone", "app-egress", "android-chat", "android-receive"}:
+            continue
+        input_report.setdefault("handoffCheckpoints", {}).setdefault(checkpoint, {})[observation] = {
+            k: v for k, v in event.items() if k not in ("stage", "elapsedMs")}
+    if "virtualSpeaker" in playback:
+        input_report["guestPlayback"] = {k: playback.get(k) for k in ("source", "transport", "paths")}
+        endpoint = output
+        input_report["virtualSpeaker"] = endpoint.copy()
+        input_report["virtualSpeaker"]["passed"] = media.get("virtualSpeakerPassed")
+    if "consoleSpeaker" in playback:
+        input_report["consoleSpeaker"] = playback["consoleSpeaker"]
+    for stage, key in (("android-speaker-calibration", "calibration"), ("healthy-five/android-speaker-preflight", "preflight")):
+        if stage in stages:
+            input_report[key] = {k: v for k, v in stages[stage].items() if k not in ("stage", "elapsedMs")}
     if "waveforms" in media:
         input_report["waveformCompleteness"] = media["waveforms"]
     observer = stages.get("first-cut/android-audio-input")
@@ -125,17 +170,19 @@ def summary(path):
     return {
         **input_report,
         "log": path.name,
-        "desktopWeb": stages.get("shipped-desktop", {}).get("version"),
+        "desktopWeb": desktop.get("version"),
+        "clientSelection": desktop.get("stage", "").removesuffix("-desktop") or None,
+        "driverRevision": stages.get("fixture-room", {}).get("driverRevision"),
         "android": stages.get("android-package", {}).get("version"),
         "sha256": {
-            "desktopZip": stages.get("shipped-desktop", {}).get("archiveSha256"),
-            "webTree": stages.get("shipped-web", {}).get("sha256"),
+            "desktopZip": desktop.get("archiveSha256"),
+            "webTree": web.get("sha256"),
             "androidApk": stages.get("android-package", {}).get("sha256"),
             "nodeAdapter": stages.get("adapter-package", {}).get("sha256"),
             "linkRelay": stages.get("link-relay-executable", {}).get("sha256"),
             "emulatorMicrophoneWav": speech[1] if speech else None,
         },
-        "interruptionMs": stages.get("first-cut/restored", {}).get("interruptionMs"),
+        "interruptionMs": outage,
         "completeRoomMs": stages.get("first-cut/timing", {}).get("recoveryMs"),
         "twoRoomWindowsPassed": stages.get("first-cut/timing", {}).get("recovered"),
         "roomCheck": stages.get("done", {}).get("result"),
@@ -145,6 +192,8 @@ def summary(path):
         "chatSenderChecks": {k: stages["first-cut/chat"][k] for k in ("desktopChat", "keeperChat")
                              if k in stages.get("first-cut/chat", {})},
         "androidChatMessages": next((r["received"] for r in events if r.get("androidRecoveryChat") == "first-cut"), None),
+        "recoveryChat": {stage.removesuffix("/chat-probes"): {k: event[k] for k in ("probes", "androidActions")}
+                         for stage, event in stages.items() if stage.endswith("/chat-probes")},
         "unaffectedRoomSocketCloses": sum(event.get("event") == "room-socket-close" and event.get("index") in (0, 2, 3)
                                           for event in timeline) if first else None,
         "desktopSignedAccessMs": desktop_session.get("access"),

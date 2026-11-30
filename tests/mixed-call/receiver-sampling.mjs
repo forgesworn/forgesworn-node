@@ -1,4 +1,4 @@
-import { observationsByThird } from './recovery-timing.mjs';
+import { boundedFirstSound, observationsByThird } from './recovery-timing.mjs';
 
 // Runs in each disposable renderer. Sample decoded remote audio tracks without
 // recording the audio or changing the app's microphone, volume or output route.
@@ -72,11 +72,11 @@ export async function startReceiverSampling() {
         await pendingFrames;
         for (const tap of taps.values()) tap.source.disconnect();
         await context.close();
-        return { samples, ids: [...window.qaRecoveryIdentities] };
+        return { samples, ids: [...window.qaRecoveryIdentities], detectorWindowMs: 2048 * 1000 / context.sampleRate };
     };
 }
 
-export function receiverReport(recordings, clocks, cutAt, restoredAt, endAt) {
+export function receiverReport(recordings, clocks, cutAt, restoredAt, endAt, afterClocks) {
     const labels = ['keeper', 'desktop', 'guest-2', 'guest-3'];
     const owners = new Map();
     recordings.forEach(({ ids }, i) => {
@@ -93,7 +93,7 @@ export function receiverReport(recordings, clocks, cutAt, restoredAt, endAt) {
         const ticks = observed.map(({ at }) => at + offset);
         const longestIntervalMs = ticks.reduce((max, t, i) => i ? Math.max(max, t - ticks[i - 1]) : max, 0);
         sampling.push({ receiver: labels[receiver], samples: ticks.length, longestIntervalMs,
-            clockRoundTripMs: clocks[receiver].roundTripMs });
+            clockRoundTripMs: clocks[receiver].roundTripMs, detectorWindowMs: recordings[receiver].detectorWindowMs });
         for (const sender of [...labels, 'android']) {
             if (sender !== labels[receiver]) points.set(sender, []);
         }
@@ -128,6 +128,14 @@ export function receiverReport(recordings, clocks, cutAt, restoredAt, endAt) {
                     firstAfterReturnMs: first === undefined ? null : first - restoredAt,
                     gapAcrossReturnMs: first === undefined || previous === undefined ? null : first - previous,
                     longestObservationGapMs: longestGapMs };
+            }
+            if (afterClocks) {
+                const post = afterClocks[receiver];
+                const uncertainty = Math.ceil(Math.max(clocks[receiver].roundTripMs / 2,
+                    Math.abs(post.offset - offset) + post.roundTripMs / 2) + 1);
+                path.audio.clockUncertaintyMs = uncertainty;
+                path.audio.boundedFirstSoundMs = boundedFirstSound(list.map(row => row.audio).filter(Number.isFinite),
+                    cutAt, restoredAt, uncertainty, recordings[receiver].detectorWindowMs);
             }
             const maximumPower = Math.max(0, ...list.map(row => row.level ?? 0));
             path.audio.peakWindowDbfs = maximumPower > 0 ? Math.round(100 * Math.log10(maximumPower)) / 10 : null;

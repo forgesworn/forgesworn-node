@@ -77,6 +77,112 @@ def read_visible():
             result[name] = int(frames[1])
     return result
 
+def recovery_chat(stage, reference_arg, desktop, keeper, reply):
+    if stage not in {"first-cut", "expiry-cut", "certificate-rotation", "handoff-mobile", "handoff-wifi", "handoff-wifi-only"}:
+        raise ValueError("Unknown recovery checkpoint")
+    messages = {desktop, keeper}
+    if len(messages | {reply}) != 3 or not all(re.fullmatch(r"qa-chat-[a-f0-9-]{36}", m) for m in messages | {reply}):
+        raise ValueError("Expected three distinct recovery chat probes")
+    reference = int(reference_arg)
+
+    def elapsed():
+        return time_ns() // 1_000_000 - reference
+
+    def report_action(action, operation, message_id=None, attempted=True):
+        started = elapsed()
+        result = "pass"
+        if attempted:
+            try:
+                if operation() is False:
+                    result = "no-control"
+            except (subprocess.TimeoutExpired, TimeoutError):
+                result = "timeout"
+            except (subprocess.SubprocessError, xml.ParseError, OSError, RuntimeError):
+                result = "failed"
+        else:
+            result = "not-attempted"
+        event = {"androidRecoveryChatAction": stage, "action": action, "result": result,
+                 "startedAfterReferenceMs": started, "finishedAfterReferenceMs": elapsed()}
+        if message_id is not None:
+            event["messageId"] = message_id
+        print(json.dumps(event), flush=True)
+        return result in {"pass", "no-control"}
+
+    def text_field(node):
+        return node.get("class") == "android.widget.EditText"
+
+    def composer(node):
+        return text_field(node) and node.get("enabled") == "true"
+
+    observed = set()
+    read_chat = False
+    receipt_composer = None
+
+    def receipt(message_id, result, observed_at=None):
+        print(json.dumps({"androidRecoveryChatReceipt": stage, "messageId": message_id,
+                          "result": result, "firstObservedAfterReferenceMs": observed_at}), flush=True)
+
+    def read_recovery_chat():
+        nonlocal read_chat, receipt_composer
+        deadline = monotonic() + 36
+        while monotonic() < deadline:
+            try:
+                nodes = fields()
+            except (subprocess.SubprocessError, xml.ParseError):
+                sleep(0.25)
+                continue
+            observed_at = elapsed()
+            labels = {label(node) for node in nodes}
+            if any(text_field(node) for node in nodes):
+                read_chat = True
+                bubbles = {label(node) for node in nodes if not text_field(node)}
+                for message in sorted((messages & bubbles) - observed):
+                    receipt(message, "observed", observed_at)
+                    observed.add(message)
+                if observed == messages:
+                    receipt_composer = next((node for node in nodes if composer(node)), None)
+                    return
+                adb("shell", "input", "swipe", "530", "1580", "530", "1080", "300")
+                continue
+            chat = next((node for node in nodes if label(node) in {"Chat", "Show chat"}), None)
+            room = next((node for node in nodes if label(node) == "Disposable call qualification"), None)
+            if chat is not None:
+                tap(chat)
+            elif room is not None and "Chats" in labels:
+                tap(room)
+            else:
+                adb("shell", "input", "tap", "530", "1050")
+        raise TimeoutError("Android did not display both post-interruption chat messages")
+
+    def focus_composer():
+        # No UI action intervenes after the snapshot that contained both receipts.
+        tap(receipt_composer if receipt_composer is not None else wait_for(composer, seconds=12))
+
+    def return_to_call():
+        # Avoid leaving or rejoining the active call.
+        back = next((node for node in fields() if label(node) in {"Return", "Return to call"}), None)
+        if back is None:
+            return False
+        tap(back)
+
+    try:
+        received = report_action("read-receipts", read_recovery_chat)
+        for message in sorted(messages - observed):
+            receipt(message, "not-observed" if read_chat else "unavailable")
+        print(json.dumps({"androidRecoveryChat": stage, "received": len(observed)}), flush=True)
+
+        # Probe the outbound path even when an inbound receipt was missing.
+        focused = report_action("focus-input", focus_composer, reply)
+        filled = report_action("fill", lambda: adb("shell", "input", "text", reply), reply, attempted=focused)
+        sent = report_action("submit", lambda: tap(wait_for(
+            lambda node: label(node) in {"Send", "Send message"} and node.get("enabled") == "true",
+            seconds=12)), reply, attempted=filled)
+    finally:
+        returned = report_action("return-to-call", return_to_call)
+    if not (received and sent and returned):
+        raise RuntimeError("Android recovery chat checkpoint incomplete")
+
+
 assert adb("emu", "avd", "name").splitlines()[0] == os.environ["CALL_AVD"]
 operation = argv[1]
 if operation == "framework-input-status":
@@ -88,8 +194,34 @@ elif operation == "ask":
     address = "https://kithmoot.forgesworn.dev/j/#" + fragment
     adb("shell", "am", "start", "-W", "-a", "android.intent.action.VIEW", "-d", quote(address),
         "-n", "dev.forgesworn.kithmoot/.MainActivity")
-    tap(exact("Ask to join"))
-    print(json.dumps({"android": "requested admission"}))
+    # Compose may put the text on a child of the actual button.
+    def button(nodes, caption):
+        return next((n for n in nodes if n.get("clickable") == "true" and n.get("enabled") == "true"
+                     and any(label(child) == caption for child in n.iter("node"))), None)
+
+    deadline = monotonic() + 25
+    attempts = {"Ask to join": 0, "Request to join": 0}
+    known = {"Ask to join", "Request to join", "Cancel request", "Waiting to be let in",
+             "Sending your request", "Review and retry", "Not now", "Send message", "Back to chats",
+             "Your request reached a relay. Waiting for the host to approve this device.",
+             "Your request reached a relay. Waiting for a member who can admit guests."}
+    previous = None
+    while monotonic() < deadline:
+        nodes = fields()
+        visible = known.intersection(label(n) for n in nodes)
+        if previous != visible:
+            print(json.dumps({"androidAdmissionControls": sorted(visible)}), flush=True)
+            previous = visible
+        if any(attempts.values()) and (visible - {"Ask to join", "Request to join", "Review and retry"}):
+            print(json.dumps({"android": "admission interface advanced", "attempts": attempts}), flush=True)
+            break
+        caption = next((c for c in attempts if c in visible and attempts[c] < 2 and button(nodes, c) is not None), None)
+        if caption:
+            tap(button(nodes, caption))
+            attempts[caption] += 1
+            sleep(0.6)
+    else:
+        raise RuntimeError("Native admission interface did not confirm an enabled join action")
 elif operation == "chat":
     target=wait_for(lambda n: label(n) in {"Keeper test message", "Not now"},seconds=35)
     if label(target) == "Not now":
@@ -204,48 +336,10 @@ elif operation == "receive":
     finally:
         adb("shell", "input", "keyevent", "BACK")
 elif operation == "recovery-chat":
-    stage = argv[2]
-    if stage not in {"first-cut", "expiry-cut", "certificate-rotation", "handoff-mobile", "handoff-wifi", "handoff-wifi-only"}:
-        raise ValueError("Unknown recovery checkpoint")
-    messages = {"Desktop restored " + stage, "Keeper confirmed " + stage}
-    observed = set()
-    for attempt in range(12):
-        nodes = fields()
-        labels = {label(node) for node in nodes}
-        observed.update(messages & labels)
-        if observed == messages:
-            break
-        chat = next((node for node in nodes if label(node) in {"Chat", "Show chat"}), None)
-        if chat is not None and not (messages & labels):
-            tap(chat)
-            continue
-        room = next((node for node in nodes if label(node) == "Disposable call qualification"), None)
-        if room is not None and "Chats" in labels:
-            tap(room)
-            continue
-        if any(node.get("class") == "android.widget.EditText" for node in nodes):
-            adb("shell", "input", "swipe", "530", "1580", "530", "1080", "300")
-        else:
-            adb("shell", "input", "tap", "530", "1050")
-    print(json.dumps({"androidRecoveryChat": stage, "received": len(observed)}), flush=True)
-    if observed != messages:
-        raise RuntimeError("Android did not display both post-interruption chat messages")
-    if stage == "certificate-rotation" or stage.startswith("handoff-"):
-        tap(wait_for(lambda node: node.get("class") == "android.widget.EditText"
-                     and node.get("enabled") == "true"))
-        adb("shell", "input", "text", "Android%sconfirmed%s" + stage)
-        tap(wait_for(lambda node: label(node) in {"Send", "Send message"}))
-    # Return to the active call without leaving or rejoining it.
-    nodes = fields()
-    back = next((node for node in nodes if label(node) in {"Return", "Return to call"}), None)
-    if back is not None:
-        tap(back)
+    recovery_chat(*argv[2:])
 elif operation == "handoff-radios":
     from android_handoff import prepare_radios
-    prepare_radios(adb)
-elif operation == "handoff-prepare":
-    from android_handoff import prepare_counters
-    prepare_counters(adb)
+    print(json.dumps({"androidHandoffInterfaces": prepare_radios(adb)}), flush=True)
 elif operation == "handoff-egress":
     from android_handoff import egress_bytes
     print(json.dumps(egress_bytes(adb)), flush=True)
@@ -257,6 +351,6 @@ elif operation == "handoff-check":
     verify_handoff(adb, argv[2], argv[3], int(argv[4]))
 elif operation == "handoff-withdraw-mobile":
     from android_handoff import withdraw_mobile
-    withdraw_mobile(adb, argv[2], int(argv[3]))
+    print(json.dumps(withdraw_mobile(adb, argv[2], int(argv[3]))), flush=True)
 else:
     raise ValueError(operation)
