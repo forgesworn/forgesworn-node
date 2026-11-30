@@ -3,6 +3,7 @@ import { calibrateAndroidOutput, nativeFrameReport, preflightAndroidOutput, reco
 import { receiverReport, startReceiverSampling, waveformCompleteness } from './receiver-sampling.mjs';
 import { openAndroidAudioObserver } from './android-audio-observer.mjs';
 import { openAndroidRepair } from './android-repair.mjs';
+import { reconnectStages } from './reconnect-stages.mjs';
 import { installRecoveryEvents, recoveryClocks, RecoveryTiming } from './recovery-timing.mjs';
 import { chatPassed, chatProbe, nativeChatReport, rendererReceipts, submitRendererChat } from './recovery-chat.mjs';
 import { desktopPeerStates } from '../desktop-peer-states.mjs';
@@ -491,7 +492,9 @@ async function reportRecovery(stage, timing, clocks, faultAt, startRequestAt) {
     const sessionResponsesMs = pages.map((_, index) => ({
         index, access: firstResponse(accessResponses, index), credentials: firstResponse(mints, index),
     }));
-    log(stage + '/first-media', { ...observed, sessionResponsesMs });
+    const recovery = { ...observed, sessionResponsesMs };
+    log(stage + '/first-media', recovery);
+    return recovery;
 }
 
 async function recoverDesktop(stage, targetExpiry = 0, hardExpiry = false) {
@@ -579,19 +582,24 @@ async function recoverDesktop(stage, targetExpiry = 0, hardExpiry = false) {
             writeFileSync(lab + '/stop-native-video', '');
             return nativeVideo;
         });
-        const [recordings, androidOutput, nativeSamples] = await Promise.all([
+        const [recordings, androidOutput, nativeSamples, afterClocks, recovery] = await Promise.all([
             Promise.all(pages.map(page => page.evaluate(() => window.qaStopReceiverSampling()))),
-            finishAndroidOutput(cutAt, restartAt, endAt), stopVideo,
+            finishAndroidOutput(cutAt, restartAt, endAt), stopVideo, recoveryClocks(pages),
+            reportRecovery(stage, timing, clocks, cutAt, restartRequestedAt),
         ]);
         const androidVideo = nativeFrameReport(nativeSamples, cutAt, restartAt, Date.now());
         const observed = receiverReport(recordings, clocks, cutAt, restartAt, endAt);
         const waveforms = waveformCompleteness(observed.paths, androidOutput.paths);
         log(stage + '/receiver-media', { ...observed, androidInput: process.env.CALL_ANDROID_INPUT,
             androidOutput, androidVideo, waveforms });
+        log(stage + '/reconnect-stages', reconnectStages({ affected: 'desktop', reference: 'desktop-listener-return',
+            faultAt: cutAt, restoredAt: restartAt, endAt, beforeClocks: clocks, afterClocks, recovery,
+            receivers: observed, speaker: androidOutput, confirmedAt: timing.confirmedAt }));
         if (androidAudioObserver) log(stage + '/android-audio-input', await androidAudioObserver.report(cutAt, restartAt, endAt));
         if (!androidOutput.transport.passed || !waveforms.passed) process.exitCode = 2;
+    } else {
+        await reportRecovery(stage, timing, clocks, cutAt, restartRequestedAt);
     }
-    await reportRecovery(stage, timing, clocks, cutAt, restartRequestedAt);
     await inspectPeers(recovered ? 'recovered' : 'timeout');
     if (hardExpiry) {
         const routes = await selectedDesktopRoutes();
@@ -724,28 +732,45 @@ async function handoffAndroid() {
     await android('receive');
     await checkEgress('before-handoff', 'WIFI', baseline);
     let firstProcess;
-    for (const target of ['MOBILE', 'WIFI']) {
-        const stage = 'handoff-' + target.toLowerCase();
+    async function measureChange(stage, reference, apply) {
         const clocks = await recoveryClocks(pages);
-        const change = JSON.parse(await android('handoff', target));
+        const finishOutput = await recordAndroidOutput(process.env);
+        await Promise.all(pages.map(page => page.evaluate(startReceiverSampling)));
+        await delay(2000);
+        const change = JSON.parse(await apply());
         firstProcess ??= change.processId;
-        assert.equal(change.processId, firstProcess, 'Android must stay in the same app process across both handoffs');
+        assert.equal(change.processId, firstProcess, 'Android must stay in the same process across network changes');
         const timing = new RecoveryTiming(change.observedAt);
         const recovered = await measure(stage, wanted, -1, 120, true, timing);
-        log(stage + '/timing', { recovered, defaultNetworkChangeMs: change.observedAt - change.requestedAt,
+        const endAt = Date.now();
+        log(stage + '/timing', { recovered, networkObservationMs: change.observedAt - change.requestedAt,
+            ...(change.defaultNetworkChanged ? { defaultNetworkChangeMs: change.observedAt - change.requestedAt } : {}),
             receiverWindowsMs: recovered ? timing.confirmedAt - change.observedAt : null, ...counts() });
-        await reportRecovery(stage, timing, clocks, change.requestedAt, change.observedAt);
+        const [recordings, speaker, afterClocks, recovery] = await Promise.all([
+            Promise.all(pages.map(page => page.evaluate(() => window.qaStopReceiverSampling()))),
+            finishOutput(change.requestedAt, change.observedAt, endAt), recoveryClocks(pages),
+            reportRecovery(stage, timing, clocks, change.requestedAt, change.requestedAt),
+        ]);
+        const receivers = receiverReport(recordings, clocks, change.requestedAt, change.observedAt, endAt);
+        log(stage + '/reconnect-stages', reconnectStages({ affected: 'android', reference,
+            faultAt: change.requestedAt, restoredAt: change.observedAt, endAt, beforeClocks: clocks, afterClocks,
+            recovery, receivers, speaker, confirmedAt: timing.confirmedAt }));
+        if (!recovered) process.exitCode = 2;
+        return change;
+    }
+    for (const target of ['MOBILE', 'WIFI']) {
+        const stage = 'handoff-' + target.toLowerCase();
+        const change = await measureChange(stage, 'android-default-network-observed', () => android('handoff', target));
         await checkHandoffClients(stage, target, change.observedAt, target === 'MOBILE');
         await android('handoff-check', target, change.networkId, String(firstProcess));
         await reportNativeRepair(stage, change.requestedAt, change.observedAt);
-        if (!recovered) process.exitCode = 2;
         if (target === 'WIFI') {
             const wifiOnly = 'handoff-wifi-only';
-            await android('handoff-withdraw-mobile', change.networkId, String(firstProcess));
-            const since = Date.now();
-            if (!(await measure(wifiOnly, wanted, -1, 120, true))) process.exitCode = 2;
-            await checkHandoffClients(wifiOnly, target, since, true);
+            const withdrawn = await measureChange(wifiOnly, 'android-mobile-withdrawal-observed',
+                () => android('handoff-withdraw-mobile', change.networkId, String(firstProcess)));
+            await checkHandoffClients(wifiOnly, target, withdrawn.observedAt, true);
             await android('handoff-check', target, change.networkId, String(firstProcess));
+            await reportNativeRepair(wifiOnly, withdrawn.requestedAt, withdrawn.observedAt);
         }
     }
 }

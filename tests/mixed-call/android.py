@@ -322,6 +322,6 @@ elif operation == "handoff-check":
     verify_handoff(adb, argv[2], argv[3], int(argv[4]))
 elif operation == "handoff-withdraw-mobile":
     from android_handoff import withdraw_mobile
-    withdraw_mobile(adb, argv[2], int(argv[3]))
+    print(json.dumps(withdraw_mobile(adb, argv[2], int(argv[3]))), flush=True)
 else:
     raise ValueError(operation)

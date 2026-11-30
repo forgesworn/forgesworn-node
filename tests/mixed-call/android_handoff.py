@@ -91,12 +91,13 @@ def verify_handoff(adb, target, net_id, pid):
 
 def withdraw_mobile(adb, wifi_id, pid):
     verify_handoff(adb, "WIFI", wifi_id, pid)
+    requested = time_ns() // 1_000_000
     adb("shell", "svc", "data", "disable")
     deadline = monotonic() + 35
     while monotonic() < deadline:
         summary = adb("shell", NETWORK_SUMMARY)
         if default_network(summary) == (wifi_id, "WIFI") and not re.search(r"ni\{MOBILE(?:\[[^\]]*\])? CONNECTED\b", summary):
-            return
+            return {"requestedAt": requested, "observedAt": time_ns() // 1_000_000, "processId": pid}
         sleep(0.3)
     raise RuntimeError("The virtual mobile network stayed connected after mobile data was disabled")
 
