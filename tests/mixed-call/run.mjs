@@ -649,6 +649,17 @@ async function handoffAndroid() {
         log(stage + '/app-egress', { target, bytes, exclusive, requireExclusive });
         if (Object.values(bytes).some(n => n < 0) || (requireExclusive && !exclusive)) process.exitCode = 2;
     }
+    async function checkHandoffClients(stage, target, since, requireExclusive) {
+        const before = await counters();
+        const finishOutput = await recordAndroidOutput(process.env);
+        const start = Date.now();
+        await checkRecoveryClients(stage, since);
+        const output = await finishOutput(start, start, Date.now());
+        const detected = Object.values(output.paths).every(path => path.detectedWindows >= 2);
+        log(stage + '/android-speaker', { detected, ...output });
+        if (!detected) process.exitCode = 2;
+        await checkEgress(stage, target, before, requireExclusive);
+    }
     await android('handoff-prepare');
     const baseline = await counters();
     await android('receive');
@@ -665,9 +676,7 @@ async function handoffAndroid() {
         log(stage + '/timing', { recovered, defaultNetworkChangeMs: change.observedAt - change.requestedAt,
             recoveryMs: recovered ? timing.confirmedAt - change.observedAt : null, ...counts() });
         await reportRecovery(stage, timing, clocks, change.requestedAt, change.observedAt);
-        const before = await counters();
-        await checkRecoveryClients(stage, change.observedAt);
-        await checkEgress(stage, target, before, target === 'MOBILE');
+        await checkHandoffClients(stage, target, change.observedAt, target === 'MOBILE');
         await android('handoff-check', target, change.networkId, String(firstProcess));
         await reportNativeRepair(stage, change.requestedAt, change.observedAt);
         if (!recovered) process.exitCode = 2;
@@ -675,10 +684,8 @@ async function handoffAndroid() {
             const wifiOnly = 'handoff-wifi-only';
             await android('handoff-withdraw-mobile', change.networkId, String(firstProcess));
             const since = Date.now();
-            const wifiCounters = await counters();
             if (!(await measure(wifiOnly, wanted, -1, 120, true))) process.exitCode = 2;
-            await checkRecoveryClients(wifiOnly, since);
-            await checkEgress(wifiOnly, target, wifiCounters, true);
+            await checkHandoffClients(wifiOnly, target, since, true);
             await android('handoff-check', target, change.networkId, String(firstProcess));
         }
     }
@@ -715,6 +722,7 @@ async function connectBrowser(endpoint) {
 }
 
 async function runMixed() {
+    if (process.env.CALL_HANDOFF_ONLY === '1') await android('handoff-radios');
     await connectBrowser();
     const keeper = await newPage(0);
     await pairKeeper(keeper);

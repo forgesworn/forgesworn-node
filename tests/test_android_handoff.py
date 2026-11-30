@@ -4,7 +4,7 @@ from pathlib import Path
 from unittest.mock import Mock
 
 sys.path.insert(0, str(Path(__file__).parent / "mixed-call"))
-from android_handoff import default_network, egress_bytes, handoff, prepare_counters, withdraw_mobile
+from android_handoff import default_network, egress_bytes, handoff, prepare_counters, prepare_radios, withdraw_mobile
 
 
 def connectivity(active):
@@ -15,6 +15,11 @@ def connectivity(active):
 
 
 class AndroidHandoffTest(unittest.TestCase):
+    def test_call_starts_on_wifi_with_mobile_available(self):
+        adb = Mock(side_effect=["", "", connectivity(101), "", connectivity(101)])
+        prepare_radios(adb)
+        adb.assert_any_call("shell", "svc", "data", "enable")
+
     def test_egress_counts_are_scoped_to_the_test_app_and_edge(self):
         summary = connectivity(101).replace("extra: test}", "extra: test} InterfaceName: eth0").replace(
             "extra: }", "extra: } InterfaceName: wlan0")

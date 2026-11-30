@@ -233,6 +233,9 @@ elif operation == "recovery-chat":
     back = next((node for node in nodes if label(node) in {"Return", "Return to call"}), None)
     if back is not None:
         tap(back)
+elif operation == "handoff-radios":
+    from android_handoff import prepare_radios
+    prepare_radios(adb)
 elif operation == "handoff-prepare":
     from android_handoff import prepare_counters
     prepare_counters(adb)

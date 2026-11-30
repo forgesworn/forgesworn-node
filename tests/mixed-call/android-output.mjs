@@ -1,6 +1,7 @@
 // Reduce the disposable emulator's virtual speaker mix to positive tone
 // observations. Synthetic caller i transmits a triangle wave at 350+40*i Hz.
 import { execFile } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
 import { promisify } from 'node:util';
 import { rm } from 'node:fs/promises';
 
@@ -38,7 +39,7 @@ export function toneWindows(pcm) {
 export async function recordAndroidOutput(env) {
     const { CALL_LAB: lab, CALL_AVD: name, CALL_SERIAL: serial, CALL_M4_HOST: host } = env;
     if (!/^fsn-mixed-[0-9a-f]{12}$/.test(name)) throw Error('Invalid disposable emulator name');
-    const remote = '/tmp/' + name + '/receiver-output.webm';
+    const remote = '/tmp/' + name + '/receiver-output-' + randomUUID() + '.webm';
     const consoleCommand = async (...args) => {
         const { stdout } = await exec(lab + '/remote-adb', ['-s', serial, 'emu', ...args], { timeout: 10000 });
         if (!stdout.trim().endsWith('OK')) throw Error('Emulator recorder command failed');

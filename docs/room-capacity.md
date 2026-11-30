@@ -223,9 +223,13 @@ Sustained media quality and recovery on a carrier network need field testing.
 Use the [shipped-client fixture setup](shipped-call-trial.md#run-the-trial)
 and add `--handoff-only`. This creates one five-client room and switches its
 disposable Android 35 emulator from Wi-Fi to virtual mobile data and back.
+Public Internet validation is disabled on this isolated guest so that Android
+can select Wi-Fi on a network that serves only the test node.
 The runner checks Android's active default network and app process, two full
 media windows, advancing incoming video on the four native connections and
-a new chat exchange in each direction after each switch. The fixture counts
+a new chat exchange in each direction after each switch. It checks for each
+of the four remote callers' synthetic tones in the Android virtual speaker
+mix during the checkpoint. The fixture counts
 the app's outbound bytes per interface. A Wi-Fi default can coexist with
 traffic on standby mobile data. After observing the ordinary return to
 Wi-Fi, the fixture turns off mobile data and checks the full room and chat

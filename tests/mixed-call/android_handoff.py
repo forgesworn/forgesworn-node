@@ -7,6 +7,30 @@ NETWORK_SUMMARY = r"dumpsys connectivity | grep -E 'Active default network:|Netw
 COUNTER_CHAIN = "FSN_QA_HANDOFF"
 
 
+def prepare_radios(adb):
+    # This isolated AVD can reach only the fixture edge. Android's public
+    # Internet probes would otherwise mark Wi-Fi unusable during the call.
+    adb("shell", "settings", "put", "global", "captive_portal_mode", "0")
+    adb("shell", "svc data disable && svc wifi disable && svc wifi enable")
+    deadline = monotonic() + 35
+    while monotonic() < deadline:
+        network = read_default(adb)
+        if network and network[1] == "WIFI":
+            break
+        sleep(0.3)
+    else:
+        raise RuntimeError("The disposable Android guest did not establish a Wi-Fi default")
+    adb("shell", "svc", "data", "enable")
+    deadline = monotonic() + 35
+    while monotonic() < deadline:
+        summary = adb("shell", NETWORK_SUMMARY)
+        current = default_network(summary)
+        if current and current[1] == "WIFI" and re.search(r"ni\{MOBILE(?:\[[^\]]*\])? CONNECTED\b", summary):
+            return
+        sleep(0.3)
+    raise RuntimeError("Could not establish Wi-Fi with a connected standby mobile network")
+
+
 def prepare_counters(adb):
     summary = adb("shell", NETWORK_SUMMARY)
     devices = re.findall(r"^\s*NetworkAgentInfo\{network\{\d+\}[^\n]*?ni\{(WIFI|MOBILE)\b[^\n]*?"
@@ -82,7 +106,8 @@ def handoff(adb, target):
     pid = process_id(adb)
     before = read_default(adb)
     if not before or before[1] != source:
-        raise RuntimeError(f"Expected {source} as the active Android network before the handoff")
+        observed = before[1] if before else "unavailable"
+        raise RuntimeError(f"Expected {source} before the handoff, observed {observed}")
     requested = time_ns() // 1_000_000
     adb("shell", "svc", "wifi", "enable" if target == "WIFI" else "disable")
     deadline = monotonic() + 35
