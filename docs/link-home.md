@@ -25,9 +25,9 @@ connection timing and traffic volume.
 The Link relay sees the addresses of the two adapters and their traffic
 patterns. The home gateway uses the source address supplied by the paired
 edge for the room API. Choose a trusted edge operator. The adapters log Link
-session starts and each failed relay connection with its cause, and the home
-adapter logs lost sessions. They record no guest addresses, requests or
-connections.
+session starts and each failed relay connection with its cause. The home
+adapter logs lost sessions, and the edge logs failures to accept new
+connections. They record no guest addresses, requests or connections.
 [Link relay data](https://github.com/forgesworn/forgesworn-link/blob/main/docs/paired-quickstart.md#what-the-relay-sees)
 
 ## Set up the room route
@@ -165,6 +165,16 @@ connections.
    `invalid peer certificate`, and a key the relay does not accept logs
    `relay admission refused`. While attempts keep failing, the home adapter
    spaces them up to 30 seconds apart.
+
+   If the edge cannot accept a new connection, for example because it has run
+   out of file descriptors, it keeps the connections it already carries and
+   retries. It logs `Could not accept a room connection` with the cause at
+   most once a minute while that continues. Either adapter logs
+   `Could not accept a status connection` the same way when its status
+   socket is affected. Each connection uses one
+   descriptor on each adapter, and systemd usually limits a service to 1024.
+   Raise `LimitNOFILE` in a drop-in before setting `--max-connections` near
+   that.
 
    Allow TCP 443 to the edge from the intended clients and outbound WSS from
    both adapters to the approved relay. Use WSS on TCP 443 when the home

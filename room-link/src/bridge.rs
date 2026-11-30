@@ -1,8 +1,9 @@
+use std::io;
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::sync::Arc;
 use std::time::Duration;
 
-use crate::socket::PrivateSocket;
+use crate::socket::{AcceptRetry, PrivateSocket};
 use crate::status::Activity;
 use anyhow::Result;
 use link_endpoint::{Card, Endpoint, NodeId, Session, Stream};
@@ -31,7 +32,7 @@ enum Client {
 }
 
 impl Ingress {
-    async fn accept(&self) -> Result<Client> {
+    async fn accept(&self) -> io::Result<Client> {
         match self {
             Self::Tcp(listener) => {
                 let (stream, source) = listener.accept().await?;
@@ -40,6 +41,15 @@ impl Ingress {
             Self::ProxySocket(socket) => {
                 let (stream, _) = socket.listener.accept().await?;
                 Ok(Client::ProxySocket(stream))
+            }
+        }
+    }
+
+    async fn next_client(&self, retry: &mut AcceptRetry) -> Client {
+        loop {
+            match self.accept().await {
+                Ok(client) => return client,
+                Err(error) => retry.failed(error).await,
             }
         }
     }
@@ -71,8 +81,9 @@ async fn accept_home(endpoint: &Endpoint, peer: NodeId, activity: &Activity) -> 
 }
 
 async fn serve_clients(ingress: Ingress, activity: &Arc<Activity>) -> Result<()> {
+    let mut retry = AcceptRetry::new("room");
     loop {
-        let client = ingress.accept().await?;
+        let client = ingress.next_client(&mut retry).await;
         let Some(session) = activity.connected_peer() else {
             activity.record_no_peer();
             continue;

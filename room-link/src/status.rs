@@ -12,7 +12,7 @@ use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 use tokio::time::timeout;
 
 use crate::pair::Role;
-use crate::socket::PrivateSocket;
+use crate::socket::{AcceptRetry, PrivateSocket};
 
 const STATUS_TIMEOUT: Duration = Duration::from_secs(1);
 
@@ -117,8 +117,15 @@ impl Activity {
         let Some(socket) = socket else {
             return std::future::pending().await;
         };
+        let mut retry = AcceptRetry::new("status");
         loop {
-            let (mut client, _) = socket.listener.accept().await?;
+            let mut client = match socket.listener.accept().await {
+                Ok((client, _)) => client,
+                Err(error) => {
+                    retry.failed(error).await;
+                    continue;
+                }
+            };
             let bytes = serde_json::to_vec(&self.snapshot())?;
             // A stalled local reader must never hold up forwarding.
             let _ = timeout(STATUS_TIMEOUT, client.write_all(&bytes)).await;
