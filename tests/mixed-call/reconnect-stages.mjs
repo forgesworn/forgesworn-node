@@ -52,7 +52,7 @@ export function reconnectStages({ affected, reference, faultAt, restoredAt, endA
                 firstObservedSoundMs: raw,
                 qualifiedFirstSoundMs: hasBaseline && clockQualified && inBudget ? bounded : null,
                 clockUncertaintyMs: audio?.clockUncertaintyMs ?? null,
-                clockQualified, positiveInFinalThird: Boolean(audio?.positivePerThird[2]),
+                clockQualified, positivePerThird: audio?.positivePerThird ?? null, positiveInFinalThird: Boolean(audio?.positivePerThird[2]),
             };
         }
     }

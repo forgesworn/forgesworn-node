@@ -321,6 +321,7 @@ export function calibrationReceipt(output) {
             passed: counts.every((count, j) => j === expectedThird[i] ? count >= 3 : count === 0) };
     });
     return { source: output.source, transport: output.transport, measurements,
+        ...(output.packets !== undefined ? {packets: output.packets, totalSamples: output.totalSamples, failure: output.failure} : {}),
         passed: output.transport.passed && measurements.every(tone => tone.passed) };
 }
 
@@ -349,6 +350,7 @@ export async function preflightAndroidOutput(env) {
     const assess = result => {
         const positivePerThird = Object.fromEntries(Object.entries(result.paths).map(([path, value]) => [path, value.positivePerThird]));
         return { source: result.source, transport: result.transport, positivePerThird,
+            ...(result.packets !== undefined ? {packets: result.packets, totalSamples: result.totalSamples, failure: result.failure} : {}),
             passed: result.transport.passed && Object.values(positivePerThird).every(counts => counts.every(n => n > 0)) };
     };
     return { ...assess(output), virtualSpeaker: assess(output.virtualSpeaker),
