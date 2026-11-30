@@ -218,13 +218,142 @@ Sustained media quality and recovery on a carrier network need field testing.
   revocation before they share this route. Vennel's protected profile has
   separate membership, metadata and mixed-client qualification. [Wildbloom group grants](https://github.com/forgesworn/wildbloom-node/blob/main/docs/GROUP-GRANTS.md) · [Vennel status](https://github.com/forgesworn/vennel/blob/main/STATUS.md)
 
-For the first field run, put four friends and a browser guest in the same room
-with desktop, Android and web represented. Use a physical GrapheneOS
-handset and a public Link edge. Keep chat running, pass the screen share
-between two callers and speak in both directions through the phone's
-microphone and speaker. Switch the phone
-from Wi-Fi to mobile data and back during the call. At each handoff record
-how long the four peers take to regain incoming audio and video without
-rejoining. Continue past a TURN credential renewal. Repeat with a second room
-calling on the same node, then use separate hosts to check that busy or unavailable nodes leave the other rooms
-usable. Measure paths and peak usage before setting a supported headcount.
+### Rehearse the handoff on the M4 emulator
+
+Use the [shipped-client fixture setup](shipped-call-trial.md#run-the-trial)
+and add `--handoff-only --client-release 0.1.197 --android-release 0.6.193`
+to repeat the handoff. This creates one five-client room and switches its
+disposable Android 35 emulator from Wi-Fi to virtual mobile data and back.
+Public Internet validation is disabled on this isolated guest so that Android
+can select Wi-Fi on a network that serves only the test node.
+The runner checks Android's active default network and app process, two full
+media windows, advancing incoming video on the four native connections and
+a new chat exchange in each direction after each switch. It checks for each
+of the four remote callers' synthetic tones in the Android virtual speaker
+mix and for its virtual microphone signal in each remote receiver. Each source
+must be detected in the first, middle and final thirds of the listening window.
+The fixture counts the app's outbound bytes per interface. A Wi-Fi default can coexist with
+traffic on standby mobile data. After observing the ordinary return to
+Wi-Fi, the fixture turns off mobile data and checks the full room and chat
+again. Both single-network checks require traffic on the selected interface
+and zero bytes on every other interface. With both radios available, the
+selected interface must carry app traffic. The byte totals include
+signalling and chat alongside media. Each timing starts at the first
+observation of the new Android default. The two media windows come from
+the three browsers and desktop. The later checkpoint records Android sound,
+native video and chat, along with its completion time. Both virtual networks reach the same
+private Link edge through the M4 host. The physical worksheet covers carrier
+routing and handset acoustics.
+
+In a 30 November 2026 run with the emulator's default audio backend and the
+earlier 0.1.197 web deployment (`d669df20…`), the
+Android virtual speaker received all four remote tones after each switch.
+The mobile-only checkpoint counted 3,752,266 bytes from the app to the test
+edge on mobile. On ordinary return to Wi-Fi it counted 4,311,767 bytes on
+Wi-Fi and 1,378 on standby mobile. With mobile data switched off, the app
+sent 2,995,437 bytes on Wi-Fi and zero elsewhere. Video advanced and chat
+arrived both ways at all three checkpoints.
+
+The signed 0.1.197 desktop, final 0.1.197 web deployment (`d0247263…`) and
+signed Android 0.6.193 then repeated the handoff with a synthetic microphone
+and a recording of the virtual speaker. The timings below start when Android
+reported the new default network. The network change itself took 0.64 s on
+the way to mobile and 4.20 s on the return to Wi-Fi.
+
+| Android default | Two receiver windows | Full checkpoint finished | App bytes to edge on Wi-Fi | App bytes to edge on mobile |
+| --- | ---: | ---: | ---: | ---: |
+| Mobile only | 21.70 s | 53.80 s | 0 | 2,448,589 |
+| Wi-Fi with mobile available | 19.94 s | 51.93 s | 2,333,931 | 3,508 |
+
+In the final Wi-Fi-only check, the app sent 3,712,290 bytes to the edge
+over Wi-Fi and zero on other interfaces. Video advanced on all four native
+connections, chat arrived in both directions and four distinct remote
+tones reached Android at every checkpoint. The Android microphone had
+zero decoded samples above the −50 dBFS threshold at all four receivers,
+on all three checkpoints. Android reported its in-call recording session
+as active and unsilenced. The fixture returned a shortfall for outgoing
+Android audio.
+
+A separate five-caller diagnostic used the same signed clients. Android's
+own microphone meter showed Quiet while all four remote speakers showed
+Speaking. Muting and re-enabling the Android microphone produced a short
+burst above −50 dBFS on all four receivers. Silencing all four remote tone
+generators for 27 seconds did not restore sustained outgoing speech. During
+the same call a direct read at the emulator's audio input measured −16.0 dBFS.
+In a separate two-peer call using the production Android WebRTC library, the
+same synthetic speech measured −11.4 dBFS at the receiver with normal audio
+processing enabled. In a five-caller 0.6.192 run, the emulator audio driver
+repeatedly reported PCM input errors and inserted 16 ms blocks of silence.
+These runs leave sustained microphone capture through the stock virtual
+audio driver unqualified.
+
+With the emulator input buffer increased from 32 ms to 128 ms, all four
+receivers detected the signed Android microphone in every third of all three
+listening windows. Android also received all four distinct tones in each
+third. The room kept its Android process, exchanged new chat in both
+directions and decoded video from every sender. The signed APK, web bundle
+and desktop application were identical to the previous handoff.
+
+| Android default | Network switch | Two receiver windows after switch | App bytes to edge on Wi-Fi | App bytes to edge on mobile |
+| --- | ---: | ---: | ---: | ---: |
+| Mobile only | 0.584 s | 17.111 s | 0 | 3,551,532 |
+| Wi-Fi with mobile available | 4.250 s | 5.248 s | 3,070,887 | 15,023 |
+| Wi-Fi after withdrawing mobile | Already selected | Separate media and chat checkpoint | 3,612,591 | 0 |
+
+The virtual speaker recorded 34.71 of 35.23 s on mobile, 28.12 of 29.42 s
+on return to Wi-Fi and 33.97 of 34.54 s on Wi-Fi alone. The natural Wi-Fi
+recording contained all four tones in its final third. Its duration covered
+about 87% of that third under the fixture's WAV clock calculation. That
+leaves the timing of the last part unverified. The runner now requires 95%
+sample coverage in each third before accepting speaker timing.
+
+A fresh repetition with the larger buffer and the stricter timing check
+kept all camera paths and both directions of chat working. It detected all
+four tones in every third on Android. The speaker clock passed on mobile
+and fell short of the per-third requirement on the two Wi-Fi checkpoints.
+None of the four remote receivers detected Android's microphone in any
+third of this run. The larger buffer demonstrated sustained speech in the
+previous room and did not make capture reliable across fresh rooms.
+
+### Physical GrapheneOS handoff
+
+Use a disposable room on a public Link edge. Join with a physical GrapheneOS
+phone, a desktop and three browser callers, including a guest. Record the
+client versions, GrapheneOS build and Node release. Leave the other four
+callers on their original networks for both handoffs.
+
+1. On Wi-Fi, have each caller speak and move on camera. Verify that the phone
+   hears and sees each person and that all four hear and see the phone. Send
+   chat both ways. Pass the screen share between two callers.
+2. Open **More → Connection details** on the phone, desktop and three browsers. For each
+   other device, note the selected media route and transport, bytes received
+   and decoded frames twice, at least two seconds apart. Use the local node
+   dashboard to note Spry allocations and Link streams at the same time. A
+   change in these totals alone cannot identify a particular caller's route.
+3. With mobile data enabled, turn off Wi-Fi on the phone. Start a stopwatch at
+   the switch and note when Android shows mobile data. Have callers say short
+   numbered phrases and keep their cameras moving. Time the first intelligible
+   phrase and first moving picture in each direction for each phone–peer pair.
+   Ask the other callers whether their conversations with each other broke up.
+   Send a new chat message each way and repeat the connection readings.
+4. Enable Wi-Fi and repeat. Keep the same room and call open through a TURN
+   credential renewal. Note any manual rejoin, one-way sound, video flash or
+   stalled picture at its elapsed time. If a path never recovers, record the
+   time observation ended. If a path stays usable, record continuous media.
+
+Use one row per direction for each handoff. Give participants local labels
+such as `phone`, `desktop` and `guest-1`. Record unavailable readings as
+`unknown`. The route shown as **Last selected** belongs to the preceding
+connection. Compare current observations from both ends with the node
+counters before attributing a freeze to the relay.
+
+| Switch | Sender → receiver | First speech | First motion | Selected routes before → after at both ends | Chat / rejoin / flash |
+| --- | --- | --- | --- | --- | --- |
+| Wi-Fi → mobile | phone → desktop | | | | |
+| Wi-Fi → mobile | desktop → phone | | | | |
+
+The field result needs two-way intelligible speech, moving video and delivered
+chat after both switches, with all five callers still in the original call.
+Keep any interruption duration alongside the result. Repeat with a second
+room on the same node, then on separate hosts, before increasing the supported
+headcount. [How the clients report selected routes](https://github.com/forgesworn/kithmoot/blob/main/docs/call-connection-details.md)

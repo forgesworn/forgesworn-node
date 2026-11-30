@@ -112,3 +112,18 @@ export class RecoveryTiming {
             clockRoundTripsMs: clocks.map(clock => clock.roundTripMs) };
     }
 }
+
+
+// One short burst after unmuting can precede minutes of silence. Count
+// observations across the entire listening interval at each receiver.
+export function observationsByThird(times, start, end) {
+    const counts = [0, 0, 0];
+    if (end <= start) return counts;
+    for (const time of times) {
+        if (time >= start && time <= end) {
+            const third = Math.min(2, Math.floor(3 * (time - start) / (end - start)));
+            counts[third]++;
+        }
+    }
+    return counts;
+}
