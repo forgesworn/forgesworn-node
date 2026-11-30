@@ -56,7 +56,8 @@ def summary(path):
                 events.append(event)
     stages = {event["stage"]: event for event in events if "stage" in event}
     media = stages.get("first-cut/receiver-media", {})
-    output = media.get("androidOutput", {})
+    playback = media.get("androidOutput", {})
+    output = playback.get("virtualSpeaker", playback)
     paths = dict(media.get("paths", {}))
     for name, audio in output.get("paths", {}).items():
         paths[name] = {"audio": audio, "video": media.get("androidVideo", {}).get(name, {})}
@@ -85,7 +86,7 @@ def summary(path):
     speaker = {k: output[k] for k in ("source", "periodMs", "startRoundTripMs", "stopRoundTripMs",
                                         "durationMs", "audioEndMinusStopMs") if k in output}
     if speaker:
-        uncertainty = speaker["periodMs"] + (speaker["startRoundTripMs"] + speaker["stopRoundTripMs"]) / 2
+        uncertainty = speaker["periodMs"] + (speaker.get("startRoundTripMs", 0) + speaker.get("stopRoundTripMs", 0)) / 2
         speaker["endpointToleranceMs"] = uncertainty
         delta = speaker["audioEndMinusStopMs"]
         speaker["endpointWithinTolerance"] = delta is not None and abs(delta) <= uncertainty
@@ -131,12 +132,13 @@ def summary(path):
             continue
         input_report.setdefault("handoffCheckpoints", {}).setdefault(checkpoint, {})[observation] = {
             k: v for k, v in event.items() if k not in ("stage", "elapsedMs")}
-    if output.get("virtualSpeaker"):
-        endpoint = output["virtualSpeaker"]
+    if "virtualSpeaker" in playback:
+        input_report["guestPlayback"] = {k: playback.get(k) for k in ("source", "transport", "paths")}
+        endpoint = output
         input_report["virtualSpeaker"] = endpoint.copy()
         input_report["virtualSpeaker"]["passed"] = media.get("virtualSpeakerPassed")
     if "consoleSpeaker" in output:
-        input_report["consoleSpeaker"] = output["consoleSpeaker"]
+        input_report["consoleSpeaker"] = playback["consoleSpeaker"]
     for stage, key in (("android-speaker-calibration", "calibration"), ("healthy-five/android-speaker-preflight", "preflight")):
         if stage in stages:
             input_report[key] = {k: v for k, v in stages[stage].items() if k not in ("stage", "elapsedMs")}

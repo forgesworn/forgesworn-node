@@ -56,11 +56,14 @@ export function reconnectStages({ affected, reference, faultAt, restoredAt, endA
             };
         }
     }
-    const impacted = Object.entries(paths).filter(([, path]) => path.affected);
-    const missing = impacted.filter(([, path]) => path.qualifiedFirstSoundMs === null).map(([direction]) => direction);
+    function soundCoverage(directions) {
+        const missing = directions.filter(([, path]) => path.qualifiedFirstSoundMs === null).map(([direction]) => direction);
+        return { complete: !missing.length, qualified: directions.length - missing.length, expected: directions.length, missing };
+    }
+    const directions = Object.entries(paths);
     return { reference, timingBudgetMs: deadline - restoredAt,
-        affectedSoundCoverage: { complete: !missing.length, qualified: impacted.length - missing.length,
-            expected: impacted.length, missing }, faultMs: faultAt - restoredAt, observationEndMs: endMs,
+        allSoundCoverage: soundCoverage(directions),
+        affectedSoundCoverage: soundCoverage(directions.filter(([, path]) => path.affected)), faultMs: faultAt - restoredAt, observationEndMs: endMs,
         twoFullWindowsMs: confirmedAt === undefined ? null : confirmedAt - restoredAt,
         clocks, signalling, sampling: receivers.sampling, speaker: { source: speaker.source, periodMs: speaker.periodMs,
             startRoundTripMs: speaker.startRoundTripMs, stopRoundTripMs: speaker.stopRoundTripMs,

@@ -603,9 +603,11 @@ async function recoverDesktop(stage, targetExpiry = 0, hardExpiry = false) {
         const endpointPassed = endpoint.transport.passed && endpointWaveforms.passed;
         log(stage + '/receiver-media', { ...observed, androidInput: process.env.CALL_ANDROID_INPUT,
             androidOutput, androidVideo, waveforms, virtualSpeakerPassed: endpointPassed });
-        log(stage + '/reconnect-stages', reconnectStages({ affected: 'desktop', reference: 'desktop-listener-return',
+        const stages = reconnectStages({ affected: 'desktop', reference: 'desktop-listener-return',
             faultAt: cutAt, restoredAt: restartAt, endAt, beforeClocks: clocks, afterClocks, recovery,
-            receivers: observed, speaker: endpoint, confirmedAt: timing.confirmedAt, deadline: timing.deadline }));
+            receivers: observed, speaker: endpoint, confirmedAt: timing.confirmedAt, deadline: timing.deadline });
+        log(stage + '/reconnect-stages', stages);
+        if (!stages.allSoundCoverage.complete) process.exitCode = 2;
         if (androidAudioObserver) log(stage + '/android-audio-input', await androidAudioObserver.report(cutAt, restartAt, endAt));
         if (!endpointPassed || !androidOutput.transport.passed || !waveforms.passed) process.exitCode = 2;
     } else {
@@ -766,9 +768,11 @@ async function handoffAndroid() {
             reportRecovery(stage, timing, clocks, change.requestedAt, change.requestedAt),
         ]);
         const receivers = receiverReport(recordings, clocks, change.requestedAt, change.observedAt, endAt, afterClocks);
-        log(stage + '/reconnect-stages', reconnectStages({ affected: 'android', reference,
+        const stages = reconnectStages({ affected: 'android', reference,
             faultAt: change.requestedAt, restoredAt: change.observedAt, endAt, beforeClocks: clocks, afterClocks,
-            recovery, receivers, speaker: speaker.virtualSpeaker ?? speaker, confirmedAt: timing.confirmedAt, deadline: timing.deadline }));
+            recovery, receivers, speaker: speaker.virtualSpeaker ?? speaker, confirmedAt: timing.confirmedAt, deadline: timing.deadline });
+        log(stage + '/reconnect-stages', stages);
+        if (!stages.allSoundCoverage.complete) process.exitCode = 2;
         if (speaker.consoleSpeaker) log(stage + '/console-speaker', speaker.consoleSpeaker);
         if (!recovered) process.exitCode = 2;
         return change;
