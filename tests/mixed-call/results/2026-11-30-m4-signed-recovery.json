@@ -26,7 +26,13 @@
         "signerSha256": "135bcabf715216d13b7a596c6f891c3220a7f90826ef8e75930d51b34506a2e9",
         "sha256": "e7c8488151b760eb22f69dc24559d4a5d612a59e9e21d819731b2baa672be201"
       },
-      "fixture": {"scenario": "ordinary","driverRevision": "2918b0d35cb7dc26ed6921f8bc1f8152c97f690a","emulatorHost": "local","androidInput": "framework"},
+      "fixture": {
+        "scenario": "ordinary",
+        "driverRevision": "2918b0d35cb7dc26ed6921f8bc1f8152c97f690a",
+        "emulatorHost": "local",
+        "androidInput": "framework",
+        "harnessRevision": "3a1a9004377d27312d2315d1ba7ac410a674876a"
+      },
       "nodeAdapterSha256": "6a985a75cec1736372a78281d962a5b421434df695a723f04fd2b75ef64c83a0",
       "linkRelaySha256": "3bd7c49ed2feae16aaec1d00beaa4ce12a5f0cf6741c9e4f3d93b4dfcdc58f94",
       "outcome": "shortfall",
@@ -507,7 +513,13 @@
         "signerSha256": "135bcabf715216d13b7a596c6f891c3220a7f90826ef8e75930d51b34506a2e9",
         "sha256": "e7c8488151b760eb22f69dc24559d4a5d612a59e9e21d819731b2baa672be201"
       },
-      "fixture": {"scenario": "handoff","driverRevision": "2918b0d35cb7dc26ed6921f8bc1f8152c97f690a","emulatorHost": "local","androidInput": "framework"},
+      "fixture": {
+        "scenario": "handoff",
+        "driverRevision": "2918b0d35cb7dc26ed6921f8bc1f8152c97f690a",
+        "emulatorHost": "local",
+        "androidInput": "framework",
+        "harnessRevision": "3a1a9004377d27312d2315d1ba7ac410a674876a"
+      },
       "nodeAdapterSha256": "6a985a75cec1736372a78281d962a5b421434df695a723f04fd2b75ef64c83a0",
       "linkRelaySha256": "3bd7c49ed2feae16aaec1d00beaa4ce12a5f0cf6741c9e4f3d93b4dfcdc58f94",
       "outcome": "shortfall",
@@ -1890,7 +1902,8 @@
         "driverRevision": "1c48f83ea6f601e9c4df3009958fbb354dab535d",
         "emulatorHost": "local",
         "androidInput": "framework",
-        "virtualSpeakerSource": "emulator-grpc-stream-audio"
+        "virtualSpeakerSource": "emulator-grpc-stream-audio",
+        "harnessRevision": "c948290746b7da55e42d6f5c56aa9baec1baeb01"
       },
       "nodeAdapterSha256": "6a985a75cec1736372a78281d962a5b421434df695a723f04fd2b75ef64c83a0",
       "linkRelaySha256": "3bd7c49ed2feae16aaec1d00beaa4ce12a5f0cf6741c9e4f3d93b4dfcdc58f94",
@@ -2539,7 +2552,14 @@
         "signerSha256": "135bcabf715216d13b7a596c6f891c3220a7f90826ef8e75930d51b34506a2e9",
         "sha256": "e7c8488151b760eb22f69dc24559d4a5d612a59e9e21d819731b2baa672be201"
       },
-      "fixture": {"scenario": "handoff","driverRevision": "1c48f83ea6f601e9c4df3009958fbb354dab535d","emulatorHost": "local","androidInput": "framework","virtualSpeakerSource": "emulator-grpc-stream-audio"},
+      "fixture": {
+        "scenario": "handoff",
+        "driverRevision": "1c48f83ea6f601e9c4df3009958fbb354dab535d",
+        "emulatorHost": "local",
+        "androidInput": "framework",
+        "virtualSpeakerSource": "emulator-grpc-stream-audio",
+        "harnessRevision": "1b1b9d64d6dc29791f840ac5cb91150c95ec744d"
+      },
       "nodeAdapterSha256": "6a985a75cec1736372a78281d962a5b421434df695a723f04fd2b75ef64c83a0",
       "linkRelaySha256": "3bd7c49ed2feae16aaec1d00beaa4ce12a5f0cf6741c9e4f3d93b4dfcdc58f94",
       "outcome": "shortfall",
@@ -4208,7 +4228,8 @@
         "driverRevision": "2918b0d35cb7dc26ed6921f8bc1f8152c97f690a",
         "emulatorHost": "local",
         "androidInput": "framework",
-        "virtualSpeakerSource": "emulator-grpc-stream-audio"
+        "virtualSpeakerSource": "emulator-grpc-stream-audio",
+        "harnessRevision": "1b1b9d64d6dc29791f840ac5cb91150c95ec744d"
       },
       "nodeAdapterSha256": "6a985a75cec1736372a78281d962a5b421434df695a723f04fd2b75ef64c83a0",
       "linkRelaySha256": "3bd7c49ed2feae16aaec1d00beaa4ce12a5f0cf6741c9e4f3d93b4dfcdc58f94",
@@ -4838,10 +4859,1610 @@
           "egress": {}
         }
       }
+    },
+    {
+      "id": "m4-199-radio-h1",
+      "client": {
+        "stage": "candidate-desktop",
+        "version": "0.1.199",
+        "developerIdApplication": true,
+        "archiveSha256": "eb5bc4da214cb96a3fbde36d017d0eb3f2192c603be63d94ce2fcb36302cc5b3",
+        "asarSha256": "3470b8689f39396a53fcfd58cf3d3280fd59f91f50534606813f648627e2ee2d"
+      },
+      "web": {"files": 632,"sha256": "9cf053dea042e6f617cb45da654d891a86fee7f6b81f6de8a332d913d9a7b341"},
+      "android": {
+        "version": "0.6.194",
+        "versionCode": 217,
+        "applicationId": "dev.forgesworn.kithmoot",
+        "signerSha256": "135bcabf715216d13b7a596c6f891c3220a7f90826ef8e75930d51b34506a2e9",
+        "sha256": "e7c8488151b760eb22f69dc24559d4a5d612a59e9e21d819731b2baa672be201"
+      },
+      "fixture": {
+        "scenario": "handoff",
+        "driverRevision": "1c48f83ea6f601e9c4df3009958fbb354dab535d",
+        "emulatorHost": "local",
+        "androidInput": "framework",
+        "virtualSpeakerSource": "emulator-grpc-stream-audio",
+        "consoleSpeakerDiagnostic": "skipped",
+        "harnessRevision": "70d351d4987762d244beb7e1e1b22b7a0158cfa5"
+      },
+      "nodeAdapterSha256": "6a985a75cec1736372a78281d962a5b421434df695a723f04fd2b75ef64c83a0",
+      "linkRelaySha256": "3bd7c49ed2feae16aaec1d00beaa4ce12a5f0cf6741c9e4f3d93b4dfcdc58f94",
+      "outcome": "shortfall",
+      "failedStage": {},
+      "idleCalibration": {
+        "guestPlayback": {
+          "source": "android-framework-playback-loopback",
+          "passed": true,
+          "measurements": [
+            {"hz": 350,"counts": [18,0,0],"expectedThird": 0,"passed": true},
+            {"hz": 390,"counts": [0,18,0],"expectedThird": 1,"passed": true},
+            {"hz": 430,"counts": [0,0,18],"expectedThird": 2,"passed": true},
+            {"hz": 470,"counts": [0,0,18],"expectedThird": 2,"passed": true}
+          ],
+          "transport": {
+            "passed": true,
+            "minCaptureWallMs": 9406,
+            "maxCaptureWallMs": 9664,
+            "requestedWindowMs": 9000,
+            "decodedSampleMs": 9600,
+            "coveredByThirdMs": [2951,2936,2932],
+            "windowCoveragePercent": 97.99,
+            "missingIntervalCount": 11,
+            "missingIntervalsKey": "m4-199-radio-h1/idleCalibration/guestPlayback/transport"
+          }
+        },
+        "virtualSpeaker": {
+          "source": "emulator-grpc-stream-audio",
+          "passed": true,
+          "failure": null,
+          "measurements": [
+            {"hz": 350,"counts": [18,0,0],"expectedThird": 0,"passed": true},
+            {"hz": 390,"counts": [0,18,0],"expectedThird": 1,"passed": true},
+            {"hz": 430,"counts": [0,0,18],"expectedThird": 2,"passed": true},
+            {"hz": 470,"counts": [0,0,18],"expectedThird": 2,"passed": true}
+          ],
+          "packets": 743,
+          "totalSamples": 72569,
+          "transport": {
+            "passed": true,
+            "minCaptureWallMs": 9335,
+            "maxCaptureWallMs": 9335,
+            "requestedWindowMs": 9000,
+            "decodedSampleMs": 9071,
+            "coveredByThirdMs": [2854,2992,2993],
+            "windowCoveragePercent": 98.21,
+            "missingIntervalCount": 443,
+            "missingIntervalsKey": "m4-199-radio-h1/idleCalibration/virtualSpeaker/transport"
+          }
+        },
+        "consoleDiagnostic": {"source": "emulator-screenrecord","status": "skipped-by-option","transport": {}}
+      },
+      "fiveCallerPreflight": {
+        "guestPlayback": {
+          "source": "android-framework-playback-loopback",
+          "passed": true,
+          "positivePerThird": {"android<-keeper": [39,40,40],"android<-desktop": [39,40,40],"android<-guest-2": [39,40,40],"android<-guest-3": [39,40,40]},
+          "transport": {
+            "passed": true,
+            "minCaptureWallMs": 12112,
+            "maxCaptureWallMs": 12619,
+            "requestedWindowMs": 12002,
+            "decodedSampleMs": 12400,
+            "coveredByThirdMs": [3906,3923,3915],
+            "windowCoveragePercent": 97.84,
+            "missingIntervalCount": 15,
+            "missingIntervalsKey": "m4-199-radio-h1/fiveCallerPreflight/guestPlayback/transport"
+          }
+        },
+        "virtualSpeaker": {
+          "source": "emulator-grpc-stream-audio",
+          "passed": true,
+          "failure": null,
+          "positivePerThird": {"android<-keeper": [36,32,36],"android<-desktop": [36,32,36],"android<-guest-2": [36,31,35],"android<-guest-3": [36,31,34]},
+          "packets": 1028,
+          "totalSamples": 93822,
+          "transport": {
+            "passed": true,
+            "minCaptureWallMs": 12023,
+            "maxCaptureWallMs": 12023,
+            "requestedWindowMs": 12002,
+            "decodedSampleMs": 11728,
+            "coveredByThirdMs": [3907,3875,3877],
+            "windowCoveragePercent": 97.14,
+            "missingIntervalCount": 606,
+            "missingIntervalsKey": "m4-199-radio-h1/fiveCallerPreflight/virtualSpeaker/transport"
+          }
+        },
+        "consoleDiagnostic": {"source": "emulator-screenrecord","status": "skipped-by-option","transport": {}}
+      },
+      "changes": {
+        "handoff-mobile": {
+          "recovery": {"recovered": true,"networkObservationMs": 399,"receiverWindowsMs": 13161},
+          "restoration": {},
+          "listenerReadiness": {},
+          "timing": {
+            "reference": "android-default-network-observed",
+            "timingBudgetMs": 120000,
+            "faultMs": -399,
+            "observationEndMs": 13267,
+            "twoFullWindowsMs": 13161,
+            "affectedSoundCoverage": {"complete": true,"qualified": 8,"expected": 8,"missing": []},
+            "allSoundCoverage": {"complete": true,"qualified": 20,"expected": 20,"missing": []},
+            "clocks": [
+              {"receiver": "keeper","preOffsetMs": 0,"postOffsetMs": 20,"preRoundTripMs": 3,"postRoundTripMs": 55,"offsetChangeMs": 20,"offsetsConsistent": true},
+              {"receiver": "desktop","preOffsetMs": 0,"postOffsetMs": 7,"preRoundTripMs": 1,"postRoundTripMs": 22,"offsetChangeMs": 7,"offsetsConsistent": true},
+              {"receiver": "guest-2","preOffsetMs": 0,"postOffsetMs": 21,"preRoundTripMs": 3,"postRoundTripMs": 55,"offsetChangeMs": 21,"offsetsConsistent": true},
+              {"receiver": "guest-3","preOffsetMs": 0,"postOffsetMs": 22,"preRoundTripMs": 3,"postRoundTripMs": 62,"offsetChangeMs": 22,"offsetsConsistent": true}
+            ],
+            "signalling": {
+              "keeper": {"firstRoomSocketCloseMs": null,"firstRoomSocketOpenMs": null,"firstSignedAccessMs": 2592,"firstTurnCredentialsMs": null},
+              "desktop": {"firstRoomSocketCloseMs": null,"firstRoomSocketOpenMs": null,"firstSignedAccessMs": 121,"firstTurnCredentialsMs": null},
+              "guest-2": {"firstRoomSocketCloseMs": null,"firstRoomSocketOpenMs": null,"firstSignedAccessMs": 2386,"firstTurnCredentialsMs": null},
+              "guest-3": {"firstRoomSocketCloseMs": null,"firstRoomSocketOpenMs": null,"firstSignedAccessMs": 145,"firstTurnCredentialsMs": null}
+            },
+            "sampling": [
+              {"receiver": "keeper","samples": 130,"longestIntervalMs": 140,"clockRoundTripMs": 3,"detectorWindowMs": 42.666666666666664},
+              {"receiver": "desktop","samples": 130,"longestIntervalMs": 128,"clockRoundTripMs": 1,"detectorWindowMs": 42.666666666666664},
+              {"receiver": "guest-2","samples": 130,"longestIntervalMs": 133,"clockRoundTripMs": 3,"detectorWindowMs": 42.666666666666664},
+              {"receiver": "guest-3","samples": 130,"longestIntervalMs": 137,"clockRoundTripMs": 3,"detectorWindowMs": 42.666666666666664}
+            ]
+          },
+          "firstSoundCapture": {
+            "source": "emulator-grpc-stream-audio",
+            "coverage": {
+              "passed": true,
+              "coveredByThirdMs": [4457,4366,4458],
+              "requestedWindowMs": 13666,
+              "windowCoveragePercent": 97.18,
+              "missingIntervalCount": 656,
+              "missingIntervalsKey": "m4-199-radio-h1/changes/handoff-mobile/firstSoundCapture/coverage"
+            }
+          },
+          "paths": {
+            "keeper<-desktop": {
+              "affected": false,
+              "firstNegotiationTransitionMs": null,
+              "firstNegotiationState": null,
+              "negotiationInstance": null,
+              "firstConnectingTransitionMs": null,
+              "firstConnectedTransitionMs": null,
+              "connectedInstance": null,
+              "lastSoundBeforeFaultMs": -41,
+              "firstObservedSoundMs": 44,
+              "qualifiedFirstSoundMs": 165,
+              "clockUncertaintyMs": 49,
+              "clockQualified": true,
+              "positivePerThird": [37,37,38],
+              "positiveInFinalThird": true
+            },
+            "keeper<-guest-2": {
+              "affected": false,
+              "firstNegotiationTransitionMs": null,
+              "firstNegotiationState": null,
+              "negotiationInstance": null,
+              "firstConnectingTransitionMs": null,
+              "firstConnectedTransitionMs": null,
+              "connectedInstance": null,
+              "lastSoundBeforeFaultMs": -41,
+              "firstObservedSoundMs": 44,
+              "qualifiedFirstSoundMs": 165,
+              "clockUncertaintyMs": 49,
+              "clockQualified": true,
+              "positivePerThird": [37,37,38],
+              "positiveInFinalThird": true
+            },
+            "keeper<-guest-3": {
+              "affected": false,
+              "firstNegotiationTransitionMs": null,
+              "firstNegotiationState": null,
+              "negotiationInstance": null,
+              "firstConnectingTransitionMs": null,
+              "firstConnectedTransitionMs": null,
+              "connectedInstance": null,
+              "lastSoundBeforeFaultMs": -41,
+              "firstObservedSoundMs": 44,
+              "qualifiedFirstSoundMs": 165,
+              "clockUncertaintyMs": 49,
+              "clockQualified": true,
+              "positivePerThird": [37,37,38],
+              "positiveInFinalThird": true
+            },
+            "keeper<-android": {
+              "affected": true,
+              "firstNegotiationTransitionMs": 1665,
+              "firstNegotiationState": "have-remote-offer",
+              "negotiationInstance": 14,
+              "firstConnectingTransitionMs": 6947,
+              "firstConnectedTransitionMs": 7051,
+              "connectedInstance": 15,
+              "lastSoundBeforeFaultMs": -41,
+              "firstObservedSoundMs": 165,
+              "qualifiedFirstSoundMs": 165,
+              "clockUncertaintyMs": 49,
+              "clockQualified": true,
+              "positivePerThird": [32,32,34],
+              "positiveInFinalThird": true
+            },
+            "desktop<-keeper": {
+              "affected": false,
+              "firstNegotiationTransitionMs": null,
+              "firstNegotiationState": null,
+              "negotiationInstance": null,
+              "firstConnectingTransitionMs": null,
+              "firstConnectedTransitionMs": null,
+              "connectedInstance": null,
+              "lastSoundBeforeFaultMs": -45,
+              "firstObservedSoundMs": 41,
+              "qualifiedFirstSoundMs": 161,
+              "clockUncertaintyMs": 19,
+              "clockQualified": true,
+              "positivePerThird": [37,38,37],
+              "positiveInFinalThird": true
+            },
+            "desktop<-guest-2": {
+              "affected": false,
+              "firstNegotiationTransitionMs": null,
+              "firstNegotiationState": null,
+              "negotiationInstance": null,
+              "firstConnectingTransitionMs": null,
+              "firstConnectedTransitionMs": null,
+              "connectedInstance": null,
+              "lastSoundBeforeFaultMs": -45,
+              "firstObservedSoundMs": 41,
+              "qualifiedFirstSoundMs": 162,
+              "clockUncertaintyMs": 19,
+              "clockQualified": true,
+              "positivePerThird": [37,38,37],
+              "positiveInFinalThird": true
+            },
+            "desktop<-guest-3": {
+              "affected": false,
+              "firstNegotiationTransitionMs": null,
+              "firstNegotiationState": null,
+              "negotiationInstance": null,
+              "firstConnectingTransitionMs": null,
+              "firstConnectedTransitionMs": null,
+              "connectedInstance": null,
+              "lastSoundBeforeFaultMs": -45,
+              "firstObservedSoundMs": 41,
+              "qualifiedFirstSoundMs": 162,
+              "clockUncertaintyMs": 19,
+              "clockQualified": true,
+              "positivePerThird": [37,38,37],
+              "positiveInFinalThird": true
+            },
+            "desktop<-android": {
+              "affected": true,
+              "firstNegotiationTransitionMs": 1667,
+              "firstNegotiationState": "have-remote-offer",
+              "negotiationInstance": 13,
+              "firstConnectingTransitionMs": 6980,
+              "firstConnectedTransitionMs": 7065,
+              "connectedInstance": 14,
+              "lastSoundBeforeFaultMs": -45,
+              "firstObservedSoundMs": 162,
+              "qualifiedFirstSoundMs": 162,
+              "clockUncertaintyMs": 19,
+              "clockQualified": true,
+              "positivePerThird": [32,33,33],
+              "positiveInFinalThird": true
+            },
+            "guest-2<-keeper": {
+              "affected": false,
+              "firstNegotiationTransitionMs": null,
+              "firstNegotiationState": null,
+              "negotiationInstance": null,
+              "firstConnectingTransitionMs": null,
+              "firstConnectedTransitionMs": null,
+              "connectedInstance": null,
+              "lastSoundBeforeFaultMs": -34,
+              "firstObservedSoundMs": 51,
+              "qualifiedFirstSoundMs": 172,
+              "clockUncertaintyMs": 50,
+              "clockQualified": true,
+              "positivePerThird": [37,38,37],
+              "positiveInFinalThird": true
+            },
+            "guest-2<-desktop": {
+              "affected": false,
+              "firstNegotiationTransitionMs": null,
+              "firstNegotiationState": null,
+              "negotiationInstance": null,
+              "firstConnectingTransitionMs": null,
+              "firstConnectedTransitionMs": null,
+              "connectedInstance": null,
+              "lastSoundBeforeFaultMs": -34,
+              "firstObservedSoundMs": 51,
+              "qualifiedFirstSoundMs": 172,
+              "clockUncertaintyMs": 50,
+              "clockQualified": true,
+              "positivePerThird": [37,38,37],
+              "positiveInFinalThird": true
+            },
+            "guest-2<-guest-3": {
+              "affected": false,
+              "firstNegotiationTransitionMs": null,
+              "firstNegotiationState": null,
+              "negotiationInstance": null,
+              "firstConnectingTransitionMs": null,
+              "firstConnectedTransitionMs": null,
+              "connectedInstance": null,
+              "lastSoundBeforeFaultMs": -34,
+              "firstObservedSoundMs": 51,
+              "qualifiedFirstSoundMs": 172,
+              "clockUncertaintyMs": 50,
+              "clockQualified": true,
+              "positivePerThird": [37,38,37],
+              "positiveInFinalThird": true
+            },
+            "guest-2<-android": {
+              "affected": true,
+              "firstNegotiationTransitionMs": 1647,
+              "firstNegotiationState": "have-remote-offer",
+              "negotiationInstance": 9,
+              "firstConnectingTransitionMs": 6881,
+              "firstConnectedTransitionMs": 7052,
+              "connectedInstance": 10,
+              "lastSoundBeforeFaultMs": -34,
+              "firstObservedSoundMs": 172,
+              "qualifiedFirstSoundMs": 172,
+              "clockUncertaintyMs": 50,
+              "clockQualified": true,
+              "positivePerThird": [32,34,32],
+              "positiveInFinalThird": true
+            },
+            "guest-3<-keeper": {
+              "affected": false,
+              "firstNegotiationTransitionMs": null,
+              "firstNegotiationState": null,
+              "negotiationInstance": null,
+              "firstConnectingTransitionMs": null,
+              "firstConnectedTransitionMs": null,
+              "connectedInstance": null,
+              "lastSoundBeforeFaultMs": -24,
+              "firstObservedSoundMs": 62,
+              "qualifiedFirstSoundMs": 183,
+              "clockUncertaintyMs": 54,
+              "clockQualified": true,
+              "positivePerThird": [37,37,38],
+              "positiveInFinalThird": true
+            },
+            "guest-3<-desktop": {
+              "affected": false,
+              "firstNegotiationTransitionMs": null,
+              "firstNegotiationState": null,
+              "negotiationInstance": null,
+              "firstConnectingTransitionMs": null,
+              "firstConnectedTransitionMs": null,
+              "connectedInstance": null,
+              "lastSoundBeforeFaultMs": -24,
+              "firstObservedSoundMs": 61,
+              "qualifiedFirstSoundMs": 183,
+              "clockUncertaintyMs": 54,
+              "clockQualified": true,
+              "positivePerThird": [37,37,38],
+              "positiveInFinalThird": true
+            },
+            "guest-3<-guest-2": {
+              "affected": false,
+              "firstNegotiationTransitionMs": null,
+              "firstNegotiationState": null,
+              "negotiationInstance": null,
+              "firstConnectingTransitionMs": null,
+              "firstConnectedTransitionMs": null,
+              "connectedInstance": null,
+              "lastSoundBeforeFaultMs": -24,
+              "firstObservedSoundMs": 61,
+              "qualifiedFirstSoundMs": 183,
+              "clockUncertaintyMs": 54,
+              "clockQualified": true,
+              "positivePerThird": [37,37,38],
+              "positiveInFinalThird": true
+            },
+            "guest-3<-android": {
+              "affected": true,
+              "firstNegotiationTransitionMs": 1638,
+              "firstNegotiationState": "have-remote-offer",
+              "negotiationInstance": 8,
+              "firstConnectingTransitionMs": 6883,
+              "firstConnectedTransitionMs": 7055,
+              "connectedInstance": 9,
+              "lastSoundBeforeFaultMs": -24,
+              "firstObservedSoundMs": 183,
+              "qualifiedFirstSoundMs": 183,
+              "clockUncertaintyMs": 54,
+              "clockQualified": true,
+              "positivePerThird": [32,33,34],
+              "positiveInFinalThird": true
+            },
+            "android<-keeper": {
+              "affected": true,
+              "firstNegotiationTransitionMs": null,
+              "firstNegotiationState": null,
+              "negotiationInstance": null,
+              "firstConnectingTransitionMs": null,
+              "firstConnectedTransitionMs": null,
+              "connectedInstance": null,
+              "lastSoundBeforeFaultMs": -90,
+              "firstObservedSoundMs": 12,
+              "qualifiedFirstSoundMs": 3159,
+              "clockUncertaintyMs": 578,
+              "clockQualified": true,
+              "positivePerThird": [19,37,41],
+              "positiveInFinalThird": true
+            },
+            "android<-desktop": {
+              "affected": true,
+              "firstNegotiationTransitionMs": null,
+              "firstNegotiationState": null,
+              "negotiationInstance": null,
+              "firstConnectingTransitionMs": null,
+              "firstConnectedTransitionMs": null,
+              "connectedInstance": null,
+              "lastSoundBeforeFaultMs": -90,
+              "firstObservedSoundMs": 12,
+              "qualifiedFirstSoundMs": 3261,
+              "clockUncertaintyMs": 578,
+              "clockQualified": true,
+              "positivePerThird": [17,37,41],
+              "positiveInFinalThird": true
+            },
+            "android<-guest-2": {
+              "affected": true,
+              "firstNegotiationTransitionMs": null,
+              "firstNegotiationState": null,
+              "negotiationInstance": null,
+              "firstConnectingTransitionMs": null,
+              "firstConnectedTransitionMs": null,
+              "connectedInstance": null,
+              "lastSoundBeforeFaultMs": -90,
+              "firstObservedSoundMs": 12,
+              "qualifiedFirstSoundMs": 3159,
+              "clockUncertaintyMs": 578,
+              "clockQualified": true,
+              "positivePerThird": [19,36,40],
+              "positiveInFinalThird": true
+            },
+            "android<-guest-3": {
+              "affected": true,
+              "firstNegotiationTransitionMs": null,
+              "firstNegotiationState": null,
+              "negotiationInstance": null,
+              "firstConnectingTransitionMs": null,
+              "firstConnectedTransitionMs": null,
+              "connectedInstance": null,
+              "lastSoundBeforeFaultMs": -90,
+              "firstObservedSoundMs": 12,
+              "qualifiedFirstSoundMs": 4189,
+              "clockUncertaintyMs": 578,
+              "clockQualified": true,
+              "positivePerThird": [11,37,40],
+              "positiveInFinalThird": true
+            }
+          },
+          "waveforms": null,
+          "virtualSpeakerPassed": true,
+          "sustainedPlaybackAndSpeakerPassed": true,
+          "androidChat": {"result": "pass","recipients": 4,"expectedRecipients": 4,"androidReceived": true,"androidReplied": true},
+          "recoveryChat": [
+            {
+              "sender": "desktop",
+              "messageId": "qa-chat-1e6dae87-b6ab-4437-babc-29d395f86d5d",
+              "actions": [
+                {"action": "fill","result": "pass","startedAfterReferenceMs": 26100,"finishedAfterReferenceMs": 26107},
+                {"action": "submit","result": "pass","startedAfterReferenceMs": 26110,"finishedAfterReferenceMs": 26127}
+              ],
+              "recipients": [
+                {"recipient": "keeper","observation": "remote-chat-log","result": "observed","firstObservedAfterReferenceMs": 26221},
+                {"recipient": "desktop","observation": "local-chat-log","result": "observed","firstObservedAfterReferenceMs": 26300},
+                {"recipient": "guest-2","observation": "remote-chat-log","result": "observed","firstObservedAfterReferenceMs": 26217},
+                {"recipient": "guest-3","observation": "remote-chat-log","result": "observed","firstObservedAfterReferenceMs": 26207},
+                {"recipient": "android","observation": "remote-chat-hierarchy","result": "observed","firstObservedAfterReferenceMs": 30662}
+              ]
+            },
+            {
+              "sender": "keeper",
+              "messageId": "qa-chat-684cefab-6f9a-44d9-bcb8-35b60e2f1e85",
+              "actions": [
+                {"action": "fill","result": "pass","startedAfterReferenceMs": 26127,"finishedAfterReferenceMs": 26150},
+                {"action": "submit","result": "pass","startedAfterReferenceMs": 26151,"finishedAfterReferenceMs": 26222}
+              ],
+              "recipients": [
+                {"recipient": "keeper","observation": "local-chat-log","result": "observed","firstObservedAfterReferenceMs": 26273},
+                {"recipient": "desktop","observation": "remote-chat-log","result": "observed","firstObservedAfterReferenceMs": 26339},
+                {"recipient": "guest-2","observation": "remote-chat-log","result": "observed","firstObservedAfterReferenceMs": 26360},
+                {"recipient": "guest-3","observation": "remote-chat-log","result": "observed","firstObservedAfterReferenceMs": 26360},
+                {"recipient": "android","observation": "remote-chat-hierarchy","result": "observed","firstObservedAfterReferenceMs": 30662}
+              ]
+            },
+            {
+              "sender": "android",
+              "messageId": "qa-chat-53a42269-854c-4882-8550-42e62e8de83d",
+              "actions": [
+                {"action": "focus-input","result": "pass","startedAfterReferenceMs": 30663,"finishedAfterReferenceMs": 32947},
+                {"action": "fill","result": "pass","startedAfterReferenceMs": 32947,"finishedAfterReferenceMs": 34317},
+                {"action": "submit","result": "pass","startedAfterReferenceMs": 34317,"finishedAfterReferenceMs": 36466}
+              ],
+              "recipients": [
+                {"recipient": "keeper","observation": "remote-chat-log","result": "observed","firstObservedAfterReferenceMs": 38713},
+                {"recipient": "desktop","observation": "remote-chat-log","result": "observed","firstObservedAfterReferenceMs": 38711},
+                {"recipient": "guest-2","observation": "remote-chat-log","result": "observed","firstObservedAfterReferenceMs": 38722},
+                {"recipient": "guest-3","observation": "remote-chat-log","result": "observed","firstObservedAfterReferenceMs": 38722}
+              ]
+            }
+          ],
+          "androidChatActions": [
+            {"action": "read-receipts","result": "pass","startedAfterReferenceMs": 26145,"finishedAfterReferenceMs": 30663},
+            {"action": "return-to-call","result": "pass","startedAfterReferenceMs": 36467,"finishedAfterReferenceMs": 38703}
+          ],
+          "androidInputRoute": true,
+          "androidReceivedVideo": "pass",
+          "speaker": {
+            "guestPlayback": {
+              "source": "android-framework-playback-loopback",
+              "transport": {
+                "passed": true,
+                "minCaptureWallMs": 24150,
+                "maxCaptureWallMs": 24641,
+                "requestedWindowMs": 24044,
+                "decodedSampleMs": 24400,
+                "coveredByThirdMs": [7886,7869,7865],
+                "windowCoveragePercent": 98.23,
+                "missingIntervalCount": 29,
+                "missingIntervalsKey": "m4-199-radio-h1/changes/handoff-mobile/speaker/guestPlayback/transport"
+              },
+              "positivePerThird": {"android<-keeper": [80,80,80],"android<-desktop": [80,80,80],"android<-guest-2": [80,80,80],"android<-guest-3": [80,80,80]}
+            },
+            "virtualSpeaker": {
+              "source": "emulator-grpc-stream-audio",
+              "failure": null,
+              "packets": 1968,
+              "totalSamples": 186808,
+              "maxGapMs": 22.903076171875,
+              "maxOverlapMs": 2.94091796875,
+              "readEndTimingMarginMs": 563,
+              "clean": true,
+              "transport": {
+                "passed": true,
+                "minCaptureWallMs": 24080,
+                "maxCaptureWallMs": 24080,
+                "requestedWindowMs": 24044,
+                "decodedSampleMs": 23351,
+                "coveredByThirdMs": [7794,7740,7667],
+                "windowCoveragePercent": 96.49,
+                "missingIntervalCount": 1149,
+                "missingIntervalsKey": "m4-199-radio-h1/changes/handoff-mobile/speaker/virtualSpeaker/transport"
+              },
+              "positivePerThird": {"android<-keeper": [71,70,63],"android<-desktop": [70,70,62],"android<-guest-2": [70,69,58],"android<-guest-3": [71,69,56]}
+            },
+            "consoleDiagnostic": {"source": "emulator-screenrecord","status": "skipped-by-option","transport": {}}
+          },
+          "nativeRepair": {
+            "processUnchanged": true,
+            "clockRoundTripMs": 39,
+            "clockResolutionMs": 1,
+            "events": [
+              {"ms": -193,"nativeLink": 1,"event": "transport","value": "FAILED"},
+              {"ms": -193,"nativeLink": 1,"event": "reason","value": "failed"},
+              {"ms": -193,"nativeLink": 2,"event": "transport","value": "FAILED"},
+              {"ms": -193,"nativeLink": 2,"event": "reason","value": "failed"},
+              {"ms": -193,"nativeLink": 3,"event": "transport","value": "FAILED"},
+              {"ms": -193,"nativeLink": 3,"event": "reason","value": "failed"},
+              {"ms": -193,"nativeLink": 4,"event": "transport","value": "FAILED"},
+              {"ms": -193,"nativeLink": 4,"event": "reason","value": "failed"},
+              {"ms": -28,"nativeLink": 3,"event": "transport","value": "DISCONNECTED"},
+              {"ms": -26,"nativeLink": 4,"event": "transport","value": "DISCONNECTED"},
+              {"ms": -26,"nativeLink": 2,"event": "transport","value": "DISCONNECTED"},
+              {"ms": -24,"nativeLink": 1,"event": "transport","value": "DISCONNECTED"},
+              {"ms": 24,"nativeLink": 4,"event": "transport","value": "CONNECTED"},
+              {"ms": 25,"nativeLink": 1,"event": "transport","value": "CONNECTED"},
+              {"ms": 25,"nativeLink": 2,"event": "transport","value": "CONNECTED"},
+              {"ms": 25,"nativeLink": 3,"event": "transport","value": "CONNECTED"},
+              {"ms": 1692,"nativeLink": 5,"event": "signalling","value": "STABLE"},
+              {"ms": 1714,"nativeLink": 6,"event": "signalling","value": "STABLE"},
+              {"ms": 1721,"nativeLink": 7,"event": "signalling","value": "STABLE"},
+              {"ms": 1725,"nativeLink": 8,"event": "signalling","value": "STABLE"},
+              {"ms": 5387,"nativeLink": 5,"event": "reason","value": "route"},
+              {"ms": 5396,"nativeLink": 6,"event": "reason","value": "route"},
+              {"ms": 5424,"nativeLink": 7,"event": "reason","value": "route"},
+              {"ms": 5424,"nativeLink": 8,"event": "reason","value": "route"},
+              {"ms": 6462,"nativeLink": 5,"event": "signalling","value": "CLOSED"},
+              {"ms": 6476,"nativeLink": 6,"event": "signalling","value": "CLOSED"},
+              {"ms": 6489,"nativeLink": 7,"event": "signalling","value": "CLOSED"},
+              {"ms": 6504,"nativeLink": 8,"event": "signalling","value": "CLOSED"},
+              {"ms": 6850,"nativeLink": 9,"event": "signalling","value": "STABLE"},
+              {"ms": 6867,"nativeLink": 10,"event": "signalling","value": "STABLE"},
+              {"ms": 6959,"nativeLink": 10,"event": "transport","value": "CONNECTING"},
+              {"ms": 6960,"nativeLink": 9,"event": "transport","value": "CONNECTING"},
+              {"ms": 6963,"nativeLink": 11,"event": "signalling","value": "STABLE"},
+              {"ms": 6969,"nativeLink": 12,"event": "signalling","value": "STABLE"},
+              {"ms": 6973,"nativeLink": 11,"event": "transport","value": "CONNECTING"},
+              {"ms": 6999,"nativeLink": 12,"event": "transport","value": "CONNECTING"},
+              {"ms": 7049,"nativeLink": 9,"event": "transport","value": "CONNECTED"},
+              {"ms": 7051,"nativeLink": 10,"event": "transport","value": "CONNECTED"},
+              {"ms": 7051,"nativeLink": 11,"event": "transport","value": "CONNECTED"},
+              {"ms": 7055,"nativeLink": 12,"event": "transport","value": "CONNECTED"},
+              {"ms": 8125,"nativeLink": 4,"event": "signalling","value": "CLOSED"},
+              {"ms": 8242,"nativeLink": 3,"event": "signalling","value": "CLOSED"},
+              {"ms": 8344,"nativeLink": 1,"event": "signalling","value": "CLOSED"},
+              {"ms": 8440,"nativeLink": 2,"event": "signalling","value": "CLOSED"}
+            ]
+          },
+          "egress": {"target": "MOBILE","bytes": {"WIFI": 0,"MOBILE": 2394770,"OTHER": 0},"exclusive": true,"passed": true}
+        },
+        "handoff-wifi": {
+          "recovery": {"recovered": true,"networkObservationMs": 4264,"receiverWindowsMs": 4477},
+          "restoration": {},
+          "listenerReadiness": {},
+          "timing": {
+            "reference": "android-default-network-observed",
+            "timingBudgetMs": 120000,
+            "faultMs": -4264,
+            "observationEndMs": 4585,
+            "twoFullWindowsMs": 4477,
+            "affectedSoundCoverage": {"complete": true,"qualified": 8,"expected": 8,"missing": []},
+            "allSoundCoverage": {"complete": true,"qualified": 20,"expected": 20,"missing": []},
+            "clocks": [
+              {"receiver": "keeper","preOffsetMs": 0,"postOffsetMs": 15,"preRoundTripMs": 3,"postRoundTripMs": 41,"offsetChangeMs": 15,"offsetsConsistent": true},
+              {"receiver": "desktop","preOffsetMs": 1,"postOffsetMs": 6,"preRoundTripMs": 1,"postRoundTripMs": 16,"offsetChangeMs": 5,"offsetsConsistent": true},
+              {"receiver": "guest-2","preOffsetMs": -1,"postOffsetMs": 13,"preRoundTripMs": 10,"postRoundTripMs": 34,"offsetChangeMs": 14,"offsetsConsistent": true},
+              {"receiver": "guest-3","preOffsetMs": 0,"postOffsetMs": 16,"preRoundTripMs": 10,"postRoundTripMs": 41,"offsetChangeMs": 16,"offsetsConsistent": true}
+            ],
+            "signalling": {
+              "keeper": {"firstRoomSocketCloseMs": null,"firstRoomSocketOpenMs": null,"firstSignedAccessMs": -3742,"firstTurnCredentialsMs": null},
+              "desktop": {"firstRoomSocketCloseMs": null,"firstRoomSocketOpenMs": null,"firstSignedAccessMs": -1215,"firstTurnCredentialsMs": null},
+              "guest-2": {"firstRoomSocketCloseMs": null,"firstRoomSocketOpenMs": null,"firstSignedAccessMs": -3946,"firstTurnCredentialsMs": null},
+              "guest-3": {"firstRoomSocketCloseMs": null,"firstRoomSocketOpenMs": null,"firstSignedAccessMs": -1185,"firstTurnCredentialsMs": null}
+            },
+            "sampling": [
+              {"receiver": "keeper","samples": 90,"longestIntervalMs": 132,"clockRoundTripMs": 3,"detectorWindowMs": 42.666666666666664},
+              {"receiver": "desktop","samples": 90,"longestIntervalMs": 130,"clockRoundTripMs": 1,"detectorWindowMs": 42.666666666666664},
+              {"receiver": "guest-2","samples": 90,"longestIntervalMs": 131,"clockRoundTripMs": 10,"detectorWindowMs": 42.666666666666664},
+              {"receiver": "guest-3","samples": 90,"longestIntervalMs": 133,"clockRoundTripMs": 10,"detectorWindowMs": 42.666666666666664}
+            ]
+          },
+          "firstSoundCapture": {
+            "source": "emulator-grpc-stream-audio",
+            "coverage": {
+              "passed": true,
+              "coveredByThirdMs": [2862,2866,2898],
+              "requestedWindowMs": 8849,
+              "windowCoveragePercent": 97.48,
+              "missingIntervalCount": 441,
+              "missingIntervalsKey": "m4-199-radio-h1/changes/handoff-wifi/firstSoundCapture/coverage"
+            }
+          },
+          "paths": {
+            "keeper<-desktop": {
+              "affected": false,
+              "firstNegotiationTransitionMs": null,
+              "firstNegotiationState": null,
+              "negotiationInstance": null,
+              "firstConnectingTransitionMs": null,
+              "firstConnectedTransitionMs": null,
+              "connectedInstance": null,
+              "lastSoundBeforeFaultMs": -21,
+              "firstObservedSoundMs": 95,
+              "qualifiedFirstSoundMs": 95,
+              "clockUncertaintyMs": 37,
+              "clockQualified": true,
+              "positivePerThird": [24,24,24],
+              "positiveInFinalThird": true
+            },
+            "keeper<-guest-2": {
+              "affected": false,
+              "firstNegotiationTransitionMs": null,
+              "firstNegotiationState": null,
+              "negotiationInstance": null,
+              "firstConnectingTransitionMs": null,
+              "firstConnectedTransitionMs": null,
+              "connectedInstance": null,
+              "lastSoundBeforeFaultMs": -21,
+              "firstObservedSoundMs": 95,
+              "qualifiedFirstSoundMs": 95,
+              "clockUncertaintyMs": 37,
+              "clockQualified": true,
+              "positivePerThird": [24,24,24],
+              "positiveInFinalThird": true
+            },
+            "keeper<-guest-3": {
+              "affected": false,
+              "firstNegotiationTransitionMs": null,
+              "firstNegotiationState": null,
+              "negotiationInstance": null,
+              "firstConnectingTransitionMs": null,
+              "firstConnectedTransitionMs": null,
+              "connectedInstance": null,
+              "lastSoundBeforeFaultMs": -21,
+              "firstObservedSoundMs": 95,
+              "qualifiedFirstSoundMs": 95,
+              "clockUncertaintyMs": 37,
+              "clockQualified": true,
+              "positivePerThird": [24,24,24],
+              "positiveInFinalThird": true
+            },
+            "keeper<-android": {
+              "affected": true,
+              "firstNegotiationTransitionMs": 1378,
+              "firstNegotiationState": "have-remote-offer",
+              "negotiationInstance": 16,
+              "firstConnectingTransitionMs": null,
+              "firstConnectedTransitionMs": null,
+              "connectedInstance": null,
+              "lastSoundBeforeFaultMs": -21,
+              "firstObservedSoundMs": 96,
+              "qualifiedFirstSoundMs": 96,
+              "clockUncertaintyMs": 37,
+              "clockQualified": true,
+              "positivePerThird": [24,22,24],
+              "positiveInFinalThird": true
+            },
+            "desktop<-keeper": {
+              "affected": false,
+              "firstNegotiationTransitionMs": null,
+              "firstNegotiationState": null,
+              "negotiationInstance": null,
+              "firstConnectingTransitionMs": null,
+              "firstConnectedTransitionMs": null,
+              "connectedInstance": null,
+              "lastSoundBeforeFaultMs": -20,
+              "firstObservedSoundMs": 109,
+              "qualifiedFirstSoundMs": 109,
+              "clockUncertaintyMs": 14,
+              "clockQualified": true,
+              "positivePerThird": [24,24,24],
+              "positiveInFinalThird": true
+            },
+            "desktop<-guest-2": {
+              "affected": false,
+              "firstNegotiationTransitionMs": null,
+              "firstNegotiationState": null,
+              "negotiationInstance": null,
+              "firstConnectingTransitionMs": null,
+              "firstConnectedTransitionMs": null,
+              "connectedInstance": null,
+              "lastSoundBeforeFaultMs": -20,
+              "firstObservedSoundMs": 109,
+              "qualifiedFirstSoundMs": 109,
+              "clockUncertaintyMs": 14,
+              "clockQualified": true,
+              "positivePerThird": [24,24,24],
+              "positiveInFinalThird": true
+            },
+            "desktop<-guest-3": {
+              "affected": false,
+              "firstNegotiationTransitionMs": null,
+              "firstNegotiationState": null,
+              "negotiationInstance": null,
+              "firstConnectingTransitionMs": null,
+              "firstConnectedTransitionMs": null,
+              "connectedInstance": null,
+              "lastSoundBeforeFaultMs": -20,
+              "firstObservedSoundMs": 109,
+              "qualifiedFirstSoundMs": 109,
+              "clockUncertaintyMs": 14,
+              "clockQualified": true,
+              "positivePerThird": [24,24,24],
+              "positiveInFinalThird": true
+            },
+            "desktop<-android": {
+              "affected": true,
+              "firstNegotiationTransitionMs": 1388,
+              "firstNegotiationState": "have-remote-offer",
+              "negotiationInstance": 15,
+              "firstConnectingTransitionMs": null,
+              "firstConnectedTransitionMs": null,
+              "connectedInstance": null,
+              "lastSoundBeforeFaultMs": -20,
+              "firstObservedSoundMs": 109,
+              "qualifiedFirstSoundMs": 109,
+              "clockUncertaintyMs": 14,
+              "clockQualified": true,
+              "positivePerThird": [24,23,24],
+              "positiveInFinalThird": true
+            },
+            "guest-2<-keeper": {
+              "affected": false,
+              "firstNegotiationTransitionMs": null,
+              "firstNegotiationState": null,
+              "negotiationInstance": null,
+              "firstConnectingTransitionMs": null,
+              "firstConnectedTransitionMs": null,
+              "connectedInstance": null,
+              "lastSoundBeforeFaultMs": -34,
+              "firstObservedSoundMs": 105,
+              "qualifiedFirstSoundMs": 105,
+              "clockUncertaintyMs": 32,
+              "clockQualified": true,
+              "positivePerThird": [24,24,24],
+              "positiveInFinalThird": true
+            },
+            "guest-2<-desktop": {
+              "affected": false,
+              "firstNegotiationTransitionMs": null,
+              "firstNegotiationState": null,
+              "negotiationInstance": null,
+              "firstConnectingTransitionMs": null,
+              "firstConnectedTransitionMs": null,
+              "connectedInstance": null,
+              "lastSoundBeforeFaultMs": -34,
+              "firstObservedSoundMs": 105,
+              "qualifiedFirstSoundMs": 105,
+              "clockUncertaintyMs": 32,
+              "clockQualified": true,
+              "positivePerThird": [24,24,24],
+              "positiveInFinalThird": true
+            },
+            "guest-2<-guest-3": {
+              "affected": false,
+              "firstNegotiationTransitionMs": null,
+              "firstNegotiationState": null,
+              "negotiationInstance": null,
+              "firstConnectingTransitionMs": null,
+              "firstConnectedTransitionMs": null,
+              "connectedInstance": null,
+              "lastSoundBeforeFaultMs": -34,
+              "firstObservedSoundMs": 105,
+              "qualifiedFirstSoundMs": 105,
+              "clockUncertaintyMs": 32,
+              "clockQualified": true,
+              "positivePerThird": [24,24,24],
+              "positiveInFinalThird": true
+            },
+            "guest-2<-android": {
+              "affected": true,
+              "firstNegotiationTransitionMs": 1367,
+              "firstNegotiationState": "have-remote-offer",
+              "negotiationInstance": 11,
+              "firstConnectingTransitionMs": null,
+              "firstConnectedTransitionMs": null,
+              "connectedInstance": null,
+              "lastSoundBeforeFaultMs": -34,
+              "firstObservedSoundMs": 105,
+              "qualifiedFirstSoundMs": 105,
+              "clockUncertaintyMs": 32,
+              "clockQualified": true,
+              "positivePerThird": [24,22,24],
+              "positiveInFinalThird": true
+            },
+            "guest-3<-keeper": {
+              "affected": false,
+              "firstNegotiationTransitionMs": null,
+              "firstNegotiationState": null,
+              "negotiationInstance": null,
+              "firstConnectingTransitionMs": null,
+              "firstConnectedTransitionMs": null,
+              "connectedInstance": null,
+              "lastSoundBeforeFaultMs": -14,
+              "firstObservedSoundMs": 108,
+              "qualifiedFirstSoundMs": 108,
+              "clockUncertaintyMs": 38,
+              "clockQualified": true,
+              "positivePerThird": [24,24,24],
+              "positiveInFinalThird": true
+            },
+            "guest-3<-desktop": {
+              "affected": false,
+              "firstNegotiationTransitionMs": null,
+              "firstNegotiationState": null,
+              "negotiationInstance": null,
+              "firstConnectingTransitionMs": null,
+              "firstConnectedTransitionMs": null,
+              "connectedInstance": null,
+              "lastSoundBeforeFaultMs": -14,
+              "firstObservedSoundMs": 108,
+              "qualifiedFirstSoundMs": 108,
+              "clockUncertaintyMs": 38,
+              "clockQualified": true,
+              "positivePerThird": [24,24,24],
+              "positiveInFinalThird": true
+            },
+            "guest-3<-guest-2": {
+              "affected": false,
+              "firstNegotiationTransitionMs": null,
+              "firstNegotiationState": null,
+              "negotiationInstance": null,
+              "firstConnectingTransitionMs": null,
+              "firstConnectedTransitionMs": null,
+              "connectedInstance": null,
+              "lastSoundBeforeFaultMs": -14,
+              "firstObservedSoundMs": 108,
+              "qualifiedFirstSoundMs": 108,
+              "clockUncertaintyMs": 38,
+              "clockQualified": true,
+              "positivePerThird": [24,24,24],
+              "positiveInFinalThird": true
+            },
+            "guest-3<-android": {
+              "affected": true,
+              "firstNegotiationTransitionMs": 1349,
+              "firstNegotiationState": "have-remote-offer",
+              "negotiationInstance": 10,
+              "firstConnectingTransitionMs": null,
+              "firstConnectedTransitionMs": null,
+              "connectedInstance": null,
+              "lastSoundBeforeFaultMs": -14,
+              "firstObservedSoundMs": 108,
+              "qualifiedFirstSoundMs": 108,
+              "clockUncertaintyMs": 38,
+              "clockQualified": true,
+              "positivePerThird": [24,22,24],
+              "positiveInFinalThird": true
+            },
+            "android<-keeper": {
+              "affected": true,
+              "firstNegotiationTransitionMs": null,
+              "firstNegotiationState": null,
+              "negotiationInstance": null,
+              "firstConnectingTransitionMs": null,
+              "firstConnectedTransitionMs": null,
+              "connectedInstance": null,
+              "lastSoundBeforeFaultMs": -87,
+              "firstObservedSoundMs": 54,
+              "qualifiedFirstSoundMs": 673,
+              "clockUncertaintyMs": 559,
+              "clockQualified": true,
+              "positivePerThird": [24,26,27],
+              "positiveInFinalThird": true
+            },
+            "android<-desktop": {
+              "affected": true,
+              "firstNegotiationTransitionMs": null,
+              "firstNegotiationState": null,
+              "negotiationInstance": null,
+              "firstConnectingTransitionMs": null,
+              "firstConnectedTransitionMs": null,
+              "connectedInstance": null,
+              "lastSoundBeforeFaultMs": -87,
+              "firstObservedSoundMs": 54,
+              "qualifiedFirstSoundMs": 673,
+              "clockUncertaintyMs": 559,
+              "clockQualified": true,
+              "positivePerThird": [24,26,27],
+              "positiveInFinalThird": true
+            },
+            "android<-guest-2": {
+              "affected": true,
+              "firstNegotiationTransitionMs": null,
+              "firstNegotiationState": null,
+              "negotiationInstance": null,
+              "firstConnectingTransitionMs": null,
+              "firstConnectedTransitionMs": null,
+              "connectedInstance": null,
+              "lastSoundBeforeFaultMs": -87,
+              "firstObservedSoundMs": 54,
+              "qualifiedFirstSoundMs": 673,
+              "clockUncertaintyMs": 559,
+              "clockQualified": true,
+              "positivePerThird": [23,25,26],
+              "positiveInFinalThird": true
+            },
+            "android<-guest-3": {
+              "affected": true,
+              "firstNegotiationTransitionMs": null,
+              "firstNegotiationState": null,
+              "negotiationInstance": null,
+              "firstConnectingTransitionMs": null,
+              "firstConnectedTransitionMs": null,
+              "connectedInstance": null,
+              "lastSoundBeforeFaultMs": -87,
+              "firstObservedSoundMs": 54,
+              "qualifiedFirstSoundMs": 673,
+              "clockUncertaintyMs": 559,
+              "clockQualified": true,
+              "positivePerThird": [23,25,26],
+              "positiveInFinalThird": true
+            }
+          },
+          "waveforms": null,
+          "virtualSpeakerPassed": false,
+          "sustainedPlaybackAndSpeakerPassed": false,
+          "androidChat": {"result": "pass","recipients": 4,"expectedRecipients": 4,"androidReceived": true,"androidReplied": true},
+          "recoveryChat": [
+            {
+              "sender": "desktop",
+              "messageId": "qa-chat-d30cbbfb-29fe-4ddd-afa5-d0513cda7414",
+              "actions": [
+                {"action": "fill","result": "pass","startedAfterReferenceMs": 16898,"finishedAfterReferenceMs": 16906},
+                {"action": "submit","result": "pass","startedAfterReferenceMs": 16906,"finishedAfterReferenceMs": 16933}
+              ],
+              "recipients": [
+                {"recipient": "keeper","observation": "remote-chat-log","result": "observed","firstObservedAfterReferenceMs": 17106},
+                {"recipient": "desktop","observation": "local-chat-log","result": "observed","firstObservedAfterReferenceMs": 17105},
+                {"recipient": "guest-2","observation": "remote-chat-log","result": "observed","firstObservedAfterReferenceMs": 17002},
+                {"recipient": "guest-3","observation": "remote-chat-log","result": "observed","firstObservedAfterReferenceMs": 17014},
+                {"recipient": "android","observation": "remote-chat-hierarchy","result": "observed","firstObservedAfterReferenceMs": 21581}
+              ]
+            },
+            {
+              "sender": "keeper",
+              "messageId": "qa-chat-c64db596-15f4-4f62-8da5-e54c82955495",
+              "actions": [
+                {"action": "fill","result": "pass","startedAfterReferenceMs": 16933,"finishedAfterReferenceMs": 16951},
+                {"action": "submit","result": "pass","startedAfterReferenceMs": 16952,"finishedAfterReferenceMs": 16999}
+              ],
+              "recipients": [
+                {"recipient": "keeper","observation": "local-chat-log","result": "observed","firstObservedAfterReferenceMs": 17177},
+                {"recipient": "desktop","observation": "remote-chat-log","result": "observed","firstObservedAfterReferenceMs": 17058},
+                {"recipient": "guest-2","observation": "remote-chat-log","result": "observed","firstObservedAfterReferenceMs": 17060},
+                {"recipient": "guest-3","observation": "remote-chat-log","result": "observed","firstObservedAfterReferenceMs": 17065},
+                {"recipient": "android","observation": "remote-chat-hierarchy","result": "observed","firstObservedAfterReferenceMs": 21581}
+              ]
+            },
+            {
+              "sender": "android",
+              "messageId": "qa-chat-d2d9ac4b-1270-4c35-ab3e-6467fefa5a3a",
+              "actions": [
+                {"action": "focus-input","result": "pass","startedAfterReferenceMs": 21581,"finishedAfterReferenceMs": 23676},
+                {"action": "fill","result": "pass","startedAfterReferenceMs": 23676,"finishedAfterReferenceMs": 25005},
+                {"action": "submit","result": "pass","startedAfterReferenceMs": 25005,"finishedAfterReferenceMs": 27200}
+              ],
+              "recipients": [
+                {"recipient": "keeper","observation": "remote-chat-log","result": "observed","firstObservedAfterReferenceMs": 30162},
+                {"recipient": "desktop","observation": "remote-chat-log","result": "observed","firstObservedAfterReferenceMs": 30154},
+                {"recipient": "guest-2","observation": "remote-chat-log","result": "observed","firstObservedAfterReferenceMs": 30158},
+                {"recipient": "guest-3","observation": "remote-chat-log","result": "observed","firstObservedAfterReferenceMs": 30157}
+              ]
+            }
+          ],
+          "androidChatActions": [
+            {"action": "read-receipts","result": "pass","startedAfterReferenceMs": 16938,"finishedAfterReferenceMs": 21581},
+            {"action": "return-to-call","result": "pass","startedAfterReferenceMs": 27200,"finishedAfterReferenceMs": 30145}
+          ],
+          "androidInputRoute": true,
+          "androidReceivedVideo": "pass",
+          "speaker": {
+            "guestPlayback": {
+              "source": "android-framework-playback-loopback",
+              "transport": {
+                "passed": true,
+                "minCaptureWallMs": 24653.5,
+                "maxCaptureWallMs": 25038.5,
+                "requestedWindowMs": 24534,
+                "decodedSampleMs": 24800,
+                "coveredByThirdMs": [8039,7947,8040],
+                "windowCoveragePercent": 97.93,
+                "missingIntervalCount": 30,
+                "missingIntervalsKey": "m4-199-radio-h1/changes/handoff-wifi/speaker/guestPlayback/transport"
+              },
+              "positivePerThird": {"android<-keeper": [79,82,82],"android<-desktop": [81,82,82],"android<-guest-2": [80,82,82],"android<-guest-3": [81,81,82]}
+            },
+            "virtualSpeaker": {
+              "source": "emulator-grpc-stream-audio",
+              "failure": null,
+              "packets": 1980,
+              "totalSamples": 187851,
+              "maxGapMs": 64.35693359375,
+              "maxOverlapMs": 8.135986328125,
+              "readEndTimingMarginMs": 605,
+              "clean": true,
+              "transport": {
+                "passed": false,
+                "minCaptureWallMs": 24565,
+                "maxCaptureWallMs": 24565,
+                "requestedWindowMs": 24534,
+                "decodedSampleMs": 23481,
+                "coveredByThirdMs": [7864,7851,7617],
+                "windowCoveragePercent": 95.1,
+                "missingIntervalCount": 1149,
+                "missingIntervalsKey": "m4-199-radio-h1/changes/handoff-wifi/speaker/virtualSpeaker/transport"
+              },
+              "positivePerThird": {"android<-keeper": [67,70,56],"android<-desktop": [68,70,56],"android<-guest-2": [66,70,52],"android<-guest-3": [65,69,52]}
+            },
+            "consoleDiagnostic": {"source": "emulator-screenrecord","status": "skipped-by-option","transport": {}}
+          },
+          "nativeRepair": {
+            "processUnchanged": true,
+            "clockRoundTripMs": 39,
+            "clockResolutionMs": 1,
+            "events": [
+              {"ms": 1424,"nativeLink": 13,"event": "signalling","value": "STABLE"},
+              {"ms": 1447,"nativeLink": 14,"event": "signalling","value": "STABLE"},
+              {"ms": 1453,"nativeLink": 15,"event": "signalling","value": "STABLE"},
+              {"ms": 1458,"nativeLink": 16,"event": "signalling","value": "STABLE"},
+              {"ms": 5084,"nativeLink": 13,"event": "reason","value": "route"},
+              {"ms": 5084,"nativeLink": 14,"event": "reason","value": "route"},
+              {"ms": 5089,"nativeLink": 15,"event": "reason","value": "route"},
+              {"ms": 5096,"nativeLink": 16,"event": "reason","value": "route"},
+              {"ms": 6174,"nativeLink": 13,"event": "signalling","value": "CLOSED"},
+              {"ms": 6210,"nativeLink": 14,"event": "signalling","value": "CLOSED"},
+              {"ms": 6235,"nativeLink": 15,"event": "signalling","value": "CLOSED"},
+              {"ms": 6254,"nativeLink": 16,"event": "signalling","value": "CLOSED"},
+              {"ms": 6562,"nativeLink": 17,"event": "signalling","value": "STABLE"},
+              {"ms": 6625,"nativeLink": 18,"event": "signalling","value": "STABLE"},
+              {"ms": 6695,"nativeLink": 17,"event": "transport","value": "CONNECTING"},
+              {"ms": 6697,"nativeLink": 19,"event": "signalling","value": "STABLE"},
+              {"ms": 6707,"nativeLink": 20,"event": "signalling","value": "STABLE"},
+              {"ms": 6727,"nativeLink": 17,"event": "transport","value": "CONNECTED"},
+              {"ms": 6731,"nativeLink": 18,"event": "transport","value": "CONNECTING"},
+              {"ms": 6732,"nativeLink": 20,"event": "transport","value": "CONNECTING"},
+              {"ms": 6732,"nativeLink": 19,"event": "transport","value": "CONNECTING"},
+              {"ms": 6830,"nativeLink": 18,"event": "transport","value": "CONNECTED"},
+              {"ms": 6833,"nativeLink": 19,"event": "transport","value": "CONNECTED"},
+              {"ms": 6901,"nativeLink": 20,"event": "transport","value": "CONNECTED"},
+              {"ms": 7735,"nativeLink": 10,"event": "signalling","value": "CLOSED"},
+              {"ms": 7909,"nativeLink": 12,"event": "signalling","value": "CLOSED"},
+              {"ms": 8024,"nativeLink": 9,"event": "signalling","value": "CLOSED"},
+              {"ms": 8207,"nativeLink": 11,"event": "signalling","value": "CLOSED"}
+            ]
+          },
+          "egress": {"target": "WIFI","bytes": {"WIFI": 2570149,"MOBILE": 18044,"OTHER": 0},"exclusive": false,"passed": true}
+        },
+        "handoff-wifi-only": {
+          "recovery": {"recovered": true,"networkObservationMs": 128,"receiverWindowsMs": 4376},
+          "restoration": {},
+          "listenerReadiness": {},
+          "timing": {
+            "reference": "android-mobile-withdrawal-observed",
+            "timingBudgetMs": 120000,
+            "faultMs": -128,
+            "observationEndMs": 4497,
+            "twoFullWindowsMs": 4376,
+            "affectedSoundCoverage": {"complete": true,"qualified": 8,"expected": 8,"missing": []},
+            "allSoundCoverage": {"complete": true,"qualified": 20,"expected": 20,"missing": []},
+            "clocks": [
+              {"receiver": "keeper","preOffsetMs": 1,"postOffsetMs": 8,"preRoundTripMs": 7,"postRoundTripMs": 33,"offsetChangeMs": 7,"offsetsConsistent": true},
+              {"receiver": "desktop","preOffsetMs": 1,"postOffsetMs": 3,"preRoundTripMs": 1,"postRoundTripMs": 10,"offsetChangeMs": 2,"offsetsConsistent": true},
+              {"receiver": "guest-2","preOffsetMs": -7,"postOffsetMs": 5,"preRoundTripMs": 17,"postRoundTripMs": 46,"offsetChangeMs": 12,"offsetsConsistent": true},
+              {"receiver": "guest-3","preOffsetMs": 2,"postOffsetMs": 9,"preRoundTripMs": 7,"postRoundTripMs": 31,"offsetChangeMs": 7,"offsetsConsistent": true}
+            ],
+            "signalling": {
+              "keeper": {"firstRoomSocketCloseMs": null,"firstRoomSocketOpenMs": null,"firstSignedAccessMs": 2470,"firstTurnCredentialsMs": null},
+              "desktop": {"firstRoomSocketCloseMs": null,"firstRoomSocketOpenMs": null,"firstSignedAccessMs": 10,"firstTurnCredentialsMs": null},
+              "guest-2": {"firstRoomSocketCloseMs": null,"firstRoomSocketOpenMs": null,"firstSignedAccessMs": 2278,"firstTurnCredentialsMs": null},
+              "guest-3": {"firstRoomSocketCloseMs": null,"firstRoomSocketOpenMs": null,"firstSignedAccessMs": 36,"firstTurnCredentialsMs": null}
+            },
+            "sampling": [
+              {"receiver": "keeper","samples": 56,"longestIntervalMs": 138,"clockRoundTripMs": 7,"detectorWindowMs": 42.666666666666664},
+              {"receiver": "desktop","samples": 56,"longestIntervalMs": 130,"clockRoundTripMs": 1,"detectorWindowMs": 42.666666666666664},
+              {"receiver": "guest-2","samples": 56,"longestIntervalMs": 132,"clockRoundTripMs": 17,"detectorWindowMs": 42.666666666666664},
+              {"receiver": "guest-3","samples": 56,"longestIntervalMs": 130,"clockRoundTripMs": 7,"detectorWindowMs": 42.666666666666664}
+            ]
+          },
+          "firstSoundCapture": {
+            "source": "emulator-grpc-stream-audio",
+            "coverage": {
+              "passed": true,
+              "coveredByThirdMs": [1465,1512,1495],
+              "requestedWindowMs": 4625,
+              "windowCoveragePercent": 96.68,
+              "missingIntervalCount": 232,
+              "missingIntervalsKey": "m4-199-radio-h1/changes/handoff-wifi-only/firstSoundCapture/coverage"
+            }
+          },
+          "paths": {
+            "keeper<-desktop": {
+              "affected": false,
+              "firstNegotiationTransitionMs": null,
+              "firstNegotiationState": null,
+              "negotiationInstance": null,
+              "firstConnectingTransitionMs": null,
+              "firstConnectedTransitionMs": null,
+              "connectedInstance": null,
+              "lastSoundBeforeFaultMs": -20,
+              "firstObservedSoundMs": 102,
+              "qualifiedFirstSoundMs": 102,
+              "clockUncertaintyMs": 25,
+              "clockQualified": true,
+              "positivePerThird": [12,13,13],
+              "positiveInFinalThird": true
+            },
+            "keeper<-guest-2": {
+              "affected": false,
+              "firstNegotiationTransitionMs": null,
+              "firstNegotiationState": null,
+              "negotiationInstance": null,
+              "firstConnectingTransitionMs": null,
+              "firstConnectedTransitionMs": null,
+              "connectedInstance": null,
+              "lastSoundBeforeFaultMs": -20,
+              "firstObservedSoundMs": 102,
+              "qualifiedFirstSoundMs": 102,
+              "clockUncertaintyMs": 25,
+              "clockQualified": true,
+              "positivePerThird": [12,13,13],
+              "positiveInFinalThird": true
+            },
+            "keeper<-guest-3": {
+              "affected": false,
+              "firstNegotiationTransitionMs": null,
+              "firstNegotiationState": null,
+              "negotiationInstance": null,
+              "firstConnectingTransitionMs": null,
+              "firstConnectedTransitionMs": null,
+              "connectedInstance": null,
+              "lastSoundBeforeFaultMs": -20,
+              "firstObservedSoundMs": 102,
+              "qualifiedFirstSoundMs": 102,
+              "clockUncertaintyMs": 25,
+              "clockQualified": true,
+              "positivePerThird": [12,13,13],
+              "positiveInFinalThird": true
+            },
+            "keeper<-android": {
+              "affected": true,
+              "firstNegotiationTransitionMs": null,
+              "firstNegotiationState": null,
+              "negotiationInstance": null,
+              "firstConnectingTransitionMs": null,
+              "firstConnectedTransitionMs": null,
+              "connectedInstance": null,
+              "lastSoundBeforeFaultMs": -20,
+              "firstObservedSoundMs": 102,
+              "qualifiedFirstSoundMs": 102,
+              "clockUncertaintyMs": 25,
+              "clockQualified": true,
+              "positivePerThird": [12,11,13],
+              "positiveInFinalThird": true
+            },
+            "desktop<-keeper": {
+              "affected": false,
+              "firstNegotiationTransitionMs": null,
+              "firstNegotiationState": null,
+              "negotiationInstance": null,
+              "firstConnectingTransitionMs": null,
+              "firstConnectedTransitionMs": null,
+              "connectedInstance": null,
+              "lastSoundBeforeFaultMs": -37,
+              "firstObservedSoundMs": 82,
+              "qualifiedFirstSoundMs": 82,
+              "clockUncertaintyMs": 8,
+              "clockQualified": true,
+              "positivePerThird": [12,13,13],
+              "positiveInFinalThird": true
+            },
+            "desktop<-guest-2": {
+              "affected": false,
+              "firstNegotiationTransitionMs": null,
+              "firstNegotiationState": null,
+              "negotiationInstance": null,
+              "firstConnectingTransitionMs": null,
+              "firstConnectedTransitionMs": null,
+              "connectedInstance": null,
+              "lastSoundBeforeFaultMs": -37,
+              "firstObservedSoundMs": 82,
+              "qualifiedFirstSoundMs": 82,
+              "clockUncertaintyMs": 8,
+              "clockQualified": true,
+              "positivePerThird": [12,13,13],
+              "positiveInFinalThird": true
+            },
+            "desktop<-guest-3": {
+              "affected": false,
+              "firstNegotiationTransitionMs": null,
+              "firstNegotiationState": null,
+              "negotiationInstance": null,
+              "firstConnectingTransitionMs": null,
+              "firstConnectedTransitionMs": null,
+              "connectedInstance": null,
+              "lastSoundBeforeFaultMs": -37,
+              "firstObservedSoundMs": 82,
+              "qualifiedFirstSoundMs": 82,
+              "clockUncertaintyMs": 8,
+              "clockQualified": true,
+              "positivePerThird": [12,13,13],
+              "positiveInFinalThird": true
+            },
+            "desktop<-android": {
+              "affected": true,
+              "firstNegotiationTransitionMs": null,
+              "firstNegotiationState": null,
+              "negotiationInstance": null,
+              "firstConnectingTransitionMs": null,
+              "firstConnectedTransitionMs": null,
+              "connectedInstance": null,
+              "lastSoundBeforeFaultMs": -37,
+              "firstObservedSoundMs": 82,
+              "qualifiedFirstSoundMs": 82,
+              "clockUncertaintyMs": 8,
+              "clockQualified": true,
+              "positivePerThird": [11,10,13],
+              "positiveInFinalThird": true
+            },
+            "guest-2<-keeper": {
+              "affected": false,
+              "firstNegotiationTransitionMs": null,
+              "firstNegotiationState": null,
+              "negotiationInstance": null,
+              "firstConnectingTransitionMs": null,
+              "firstConnectedTransitionMs": null,
+              "connectedInstance": null,
+              "lastSoundBeforeFaultMs": -38,
+              "firstObservedSoundMs": 77,
+              "qualifiedFirstSoundMs": 197,
+              "clockUncertaintyMs": 36,
+              "clockQualified": true,
+              "positivePerThird": [13,12,13],
+              "positiveInFinalThird": true
+            },
+            "guest-2<-desktop": {
+              "affected": false,
+              "firstNegotiationTransitionMs": null,
+              "firstNegotiationState": null,
+              "negotiationInstance": null,
+              "firstConnectingTransitionMs": null,
+              "firstConnectedTransitionMs": null,
+              "connectedInstance": null,
+              "lastSoundBeforeFaultMs": -38,
+              "firstObservedSoundMs": 77,
+              "qualifiedFirstSoundMs": 197,
+              "clockUncertaintyMs": 36,
+              "clockQualified": true,
+              "positivePerThird": [13,12,13],
+              "positiveInFinalThird": true
+            },
+            "guest-2<-guest-3": {
+              "affected": false,
+              "firstNegotiationTransitionMs": null,
+              "firstNegotiationState": null,
+              "negotiationInstance": null,
+              "firstConnectingTransitionMs": null,
+              "firstConnectedTransitionMs": null,
+              "connectedInstance": null,
+              "lastSoundBeforeFaultMs": -38,
+              "firstObservedSoundMs": 77,
+              "qualifiedFirstSoundMs": 197,
+              "clockUncertaintyMs": 36,
+              "clockQualified": true,
+              "positivePerThird": [13,12,13],
+              "positiveInFinalThird": true
+            },
+            "guest-2<-android": {
+              "affected": true,
+              "firstNegotiationTransitionMs": null,
+              "firstNegotiationState": null,
+              "negotiationInstance": null,
+              "firstConnectingTransitionMs": null,
+              "firstConnectedTransitionMs": null,
+              "connectedInstance": null,
+              "lastSoundBeforeFaultMs": -38,
+              "firstObservedSoundMs": 77,
+              "qualifiedFirstSoundMs": 197,
+              "clockUncertaintyMs": 36,
+              "clockQualified": true,
+              "positivePerThird": [12,10,13],
+              "positiveInFinalThird": true
+            },
+            "guest-3<-keeper": {
+              "affected": false,
+              "firstNegotiationTransitionMs": null,
+              "firstNegotiationState": null,
+              "negotiationInstance": null,
+              "firstConnectingTransitionMs": null,
+              "firstConnectedTransitionMs": null,
+              "connectedInstance": null,
+              "lastSoundBeforeFaultMs": -20,
+              "firstObservedSoundMs": 93,
+              "qualifiedFirstSoundMs": 93,
+              "clockUncertaintyMs": 24,
+              "clockQualified": true,
+              "positivePerThird": [12,13,13],
+              "positiveInFinalThird": true
+            },
+            "guest-3<-desktop": {
+              "affected": false,
+              "firstNegotiationTransitionMs": null,
+              "firstNegotiationState": null,
+              "negotiationInstance": null,
+              "firstConnectingTransitionMs": null,
+              "firstConnectedTransitionMs": null,
+              "connectedInstance": null,
+              "lastSoundBeforeFaultMs": -20,
+              "firstObservedSoundMs": 93,
+              "qualifiedFirstSoundMs": 93,
+              "clockUncertaintyMs": 24,
+              "clockQualified": true,
+              "positivePerThird": [12,13,13],
+              "positiveInFinalThird": true
+            },
+            "guest-3<-guest-2": {
+              "affected": false,
+              "firstNegotiationTransitionMs": null,
+              "firstNegotiationState": null,
+              "negotiationInstance": null,
+              "firstConnectingTransitionMs": null,
+              "firstConnectedTransitionMs": null,
+              "connectedInstance": null,
+              "lastSoundBeforeFaultMs": -20,
+              "firstObservedSoundMs": 93,
+              "qualifiedFirstSoundMs": 93,
+              "clockUncertaintyMs": 24,
+              "clockQualified": true,
+              "positivePerThird": [12,13,13],
+              "positiveInFinalThird": true
+            },
+            "guest-3<-android": {
+              "affected": true,
+              "firstNegotiationTransitionMs": null,
+              "firstNegotiationState": null,
+              "negotiationInstance": null,
+              "firstConnectingTransitionMs": null,
+              "firstConnectedTransitionMs": null,
+              "connectedInstance": null,
+              "lastSoundBeforeFaultMs": -20,
+              "firstObservedSoundMs": 93,
+              "qualifiedFirstSoundMs": 93,
+              "clockUncertaintyMs": 24,
+              "clockQualified": true,
+              "positivePerThird": [11,10,13],
+              "positiveInFinalThird": true
+            },
+            "android<-keeper": {
+              "affected": true,
+              "firstNegotiationTransitionMs": null,
+              "firstNegotiationState": null,
+              "negotiationInstance": null,
+              "firstConnectingTransitionMs": null,
+              "firstConnectedTransitionMs": null,
+              "connectedInstance": null,
+              "lastSoundBeforeFaultMs": -85,
+              "firstObservedSoundMs": 199,
+              "qualifiedFirstSoundMs": 725,
+              "clockUncertaintyMs": 557,
+              "clockQualified": true,
+              "positivePerThird": [12,13,13],
+              "positiveInFinalThird": true
+            },
+            "android<-desktop": {
+              "affected": true,
+              "firstNegotiationTransitionMs": null,
+              "firstNegotiationState": null,
+              "negotiationInstance": null,
+              "firstConnectingTransitionMs": null,
+              "firstConnectedTransitionMs": null,
+              "connectedInstance": null,
+              "lastSoundBeforeFaultMs": -85,
+              "firstObservedSoundMs": 199,
+              "qualifiedFirstSoundMs": 725,
+              "clockUncertaintyMs": 557,
+              "clockQualified": true,
+              "positivePerThird": [12,13,13],
+              "positiveInFinalThird": true
+            },
+            "android<-guest-2": {
+              "affected": true,
+              "firstNegotiationTransitionMs": null,
+              "firstNegotiationState": null,
+              "negotiationInstance": null,
+              "firstConnectingTransitionMs": null,
+              "firstConnectedTransitionMs": null,
+              "connectedInstance": null,
+              "lastSoundBeforeFaultMs": -85,
+              "firstObservedSoundMs": 199,
+              "qualifiedFirstSoundMs": 725,
+              "clockUncertaintyMs": 557,
+              "clockQualified": true,
+              "positivePerThird": [12,13,12],
+              "positiveInFinalThird": true
+            },
+            "android<-guest-3": {
+              "affected": true,
+              "firstNegotiationTransitionMs": null,
+              "firstNegotiationState": null,
+              "negotiationInstance": null,
+              "firstConnectingTransitionMs": null,
+              "firstConnectedTransitionMs": null,
+              "connectedInstance": null,
+              "lastSoundBeforeFaultMs": -85,
+              "firstObservedSoundMs": 199,
+              "qualifiedFirstSoundMs": 725,
+              "clockUncertaintyMs": 557,
+              "clockQualified": true,
+              "positivePerThird": [12,13,12],
+              "positiveInFinalThird": true
+            }
+          },
+          "waveforms": null,
+          "virtualSpeakerPassed": false,
+          "sustainedPlaybackAndSpeakerPassed": false,
+          "androidChat": {"result": "pass","recipients": 4,"expectedRecipients": 4,"androidReceived": true,"androidReplied": true},
+          "recoveryChat": [
+            {
+              "sender": "desktop",
+              "messageId": "qa-chat-2d84333c-5cfd-42a9-bf03-fc749f5b70e7",
+              "actions": [
+                {"action": "fill","result": "pass","startedAfterReferenceMs": 17461,"finishedAfterReferenceMs": 17469},
+                {"action": "submit","result": "pass","startedAfterReferenceMs": 17469,"finishedAfterReferenceMs": 17484}
+              ],
+              "recipients": [
+                {"recipient": "keeper","observation": "remote-chat-log","result": "observed","firstObservedAfterReferenceMs": 17667},
+                {"recipient": "desktop","observation": "local-chat-log","result": "observed","firstObservedAfterReferenceMs": 17649},
+                {"recipient": "guest-2","observation": "remote-chat-log","result": "observed","firstObservedAfterReferenceMs": 17561},
+                {"recipient": "guest-3","observation": "remote-chat-log","result": "observed","firstObservedAfterReferenceMs": 17576},
+                {"recipient": "android","observation": "remote-chat-hierarchy","result": "observed","firstObservedAfterReferenceMs": 22053}
+              ]
+            },
+            {
+              "sender": "keeper",
+              "messageId": "qa-chat-f619a131-7409-491a-a70e-a9e5695b8e94",
+              "actions": [
+                {"action": "fill","result": "pass","startedAfterReferenceMs": 17484,"finishedAfterReferenceMs": 17508},
+                {"action": "submit","result": "pass","startedAfterReferenceMs": 17509,"finishedAfterReferenceMs": 17561}
+              ],
+              "recipients": [
+                {"recipient": "keeper","observation": "local-chat-log","result": "observed","firstObservedAfterReferenceMs": 17620},
+                {"recipient": "desktop","observation": "remote-chat-log","result": "observed","firstObservedAfterReferenceMs": 17598},
+                {"recipient": "guest-2","observation": "remote-chat-log","result": "observed","firstObservedAfterReferenceMs": 17616},
+                {"recipient": "guest-3","observation": "remote-chat-log","result": "observed","firstObservedAfterReferenceMs": 17617},
+                {"recipient": "android","observation": "remote-chat-hierarchy","result": "observed","firstObservedAfterReferenceMs": 22053}
+              ]
+            },
+            {
+              "sender": "android",
+              "messageId": "qa-chat-8514fce0-c4ad-4fa6-b907-1e043cce41c0",
+              "actions": [
+                {"action": "focus-input","result": "pass","startedAfterReferenceMs": 22053,"finishedAfterReferenceMs": 24188},
+                {"action": "fill","result": "pass","startedAfterReferenceMs": 24188,"finishedAfterReferenceMs": 25204},
+                {"action": "submit","result": "pass","startedAfterReferenceMs": 25205,"finishedAfterReferenceMs": 27429}
+              ],
+              "recipients": [
+                {"recipient": "keeper","observation": "remote-chat-log","result": "observed","firstObservedAfterReferenceMs": 29831},
+                {"recipient": "desktop","observation": "remote-chat-log","result": "observed","firstObservedAfterReferenceMs": 29825},
+                {"recipient": "guest-2","observation": "remote-chat-log","result": "observed","firstObservedAfterReferenceMs": 29832},
+                {"recipient": "guest-3","observation": "remote-chat-log","result": "observed","firstObservedAfterReferenceMs": 29829}
+              ]
+            }
+          ],
+          "androidChatActions": [
+            {"action": "read-receipts","result": "pass","startedAfterReferenceMs": 17502,"finishedAfterReferenceMs": 22053},
+            {"action": "return-to-call","result": "pass","startedAfterReferenceMs": 27429,"finishedAfterReferenceMs": 29817}
+          ],
+          "androidInputRoute": true,
+          "androidReceivedVideo": "pass",
+          "speaker": {
+            "guestPlayback": {
+              "source": "android-framework-playback-loopback",
+              "transport": {
+                "passed": true,
+                "minCaptureWallMs": 24098.5,
+                "maxCaptureWallMs": 24718.5,
+                "requestedWindowMs": 23996,
+                "decodedSampleMs": 24400,
+                "coveredByThirdMs": [7834,7844,7822],
+                "windowCoveragePercent": 97.93,
+                "missingIntervalCount": 30,
+                "missingIntervalsKey": "m4-199-radio-h1/changes/handoff-wifi-only/speaker/guestPlayback/transport"
+              },
+              "positivePerThird": {"android<-keeper": [79,80,80],"android<-desktop": [79,80,80],"android<-guest-2": [78,80,80],"android<-guest-3": [79,80,80]}
+            },
+            "virtualSpeaker": {
+              "source": "emulator-grpc-stream-audio",
+              "failure": null,
+              "packets": 1948,
+              "totalSamples": 184311,
+              "maxGapMs": 47.402099609375,
+              "maxOverlapMs": 5.5400390625,
+              "readEndTimingMarginMs": 588,
+              "clean": true,
+              "transport": {
+                "passed": false,
+                "minCaptureWallMs": 24028,
+                "maxCaptureWallMs": 24028,
+                "requestedWindowMs": 23996,
+                "decodedSampleMs": 23039,
+                "coveredByThirdMs": [7707,7663,7522],
+                "windowCoveragePercent": 95.4,
+                "missingIntervalCount": 1154,
+                "missingIntervalsKey": "m4-199-radio-h1/changes/handoff-wifi-only/speaker/virtualSpeaker/transport"
+              },
+              "positivePerThird": {"android<-keeper": [65,66,63],"android<-desktop": [65,66,61],"android<-guest-2": [64,63,58],"android<-guest-3": [63,63,58]}
+            },
+            "consoleDiagnostic": {"source": "emulator-screenrecord","status": "skipped-by-option","transport": {}}
+          },
+          "nativeRepair": {"processUnchanged": true,"clockRoundTripMs": 39,"clockResolutionMs": 1,"events": []},
+          "egress": {"target": "WIFI","bytes": {"WIFI": 2315222,"MOBILE": 0,"OTHER": 0},"exclusive": true,"passed": true}
+        }
+      }
     }
   ],
   "excludedSetupAndDiagnosticAttempts": [
-    {"id": "baseline-198","reason": "Two-Mac pilot failed to establish five healthy callers. One nominal two-second media sample took 23.15 seconds.","idleCalibration": {}},
+    {
+      "id": "baseline-198",
+      "reason": "Two-Mac pilot failed to establish five healthy callers. One nominal two-second media sample took 23.15 seconds.",
+      "idleCalibration": {},
+      "fiveCallerPreflight": {}
+    },
     {
       "id": "ordinary-stock-1",
       "reason": "Two-Mac stock-ring pilot timed out presenting the desktop invitation before the cut.",
@@ -4876,10 +6497,536 @@
           ],
           "transport": {"passed": false,"minCaptureWallMs": 9809,"maxCaptureWallMs": 10209,"requestedWindowMs": 9000,"decodedSampleMs": 9822,"coveredByThirdMs": [2864,2872,2831],"windowCoveragePercent": 95.18}
         }
+      },
+      "fiveCallerPreflight": {}
+    },
+    {"id": "m4-ordinary-wide-1","reason": "Pilot reached the cut. Its raw log was overwritten. The separate wide-2 run is the retained repeat.","idleCalibration": {},"fiveCallerPreflight": {}},
+    {
+      "id": "m4-199-pcm-h2",
+      "reason": "Idle and five-caller speaker checks passed with video capture omitted. The disposable guest did not expose the expected two interfaces when setting up egress counters. No network change was measured.",
+      "idleCalibration": {
+        "guestPlayback": {
+          "source": "android-framework-playback-loopback",
+          "passed": true,
+          "measurements": [
+            {"hz": 350,"counts": [18,0,0],"expectedThird": 0,"passed": true},
+            {"hz": 390,"counts": [0,18,0],"expectedThird": 1,"passed": true},
+            {"hz": 430,"counts": [0,0,18],"expectedThird": 2,"passed": true},
+            {"hz": 470,"counts": [0,0,18],"expectedThird": 2,"passed": true}
+          ],
+          "transport": {
+            "passed": true,
+            "minCaptureWallMs": 9421,
+            "maxCaptureWallMs": 9673,
+            "requestedWindowMs": 9000,
+            "decodedSampleMs": 9600,
+            "coveredByThirdMs": [2953,2936,2938],
+            "windowCoveragePercent": 98.08,
+            "missingIntervalCount": 11,
+            "missingIntervalsKey": "m4-199-pcm-h2/idleCalibration/guestPlayback/transport"
+          }
+        },
+        "virtualSpeaker": {
+          "source": "emulator-grpc-stream-audio",
+          "passed": true,
+          "failure": null,
+          "measurements": [
+            {"hz": 350,"counts": [18,0,0],"expectedThird": 0,"passed": true},
+            {"hz": 390,"counts": [0,18,0],"expectedThird": 1,"passed": true},
+            {"hz": 430,"counts": [0,0,18],"expectedThird": 2,"passed": true},
+            {"hz": 470,"counts": [0,0,18],"expectedThird": 2,"passed": true}
+          ],
+          "packets": 745,
+          "totalSamples": 72884,
+          "transport": {
+            "passed": true,
+            "minCaptureWallMs": 9347,
+            "maxCaptureWallMs": 9347,
+            "requestedWindowMs": 9000,
+            "decodedSampleMs": 9111,
+            "coveredByThirdMs": [2886,2993,2993],
+            "windowCoveragePercent": 98.59,
+            "missingIntervalCount": 427,
+            "missingIntervalsKey": "m4-199-pcm-h2/idleCalibration/virtualSpeaker/transport"
+          }
+        },
+        "consoleDiagnostic": {"source": "emulator-screenrecord","status": "skipped-by-option","transport": {}}
+      },
+      "fiveCallerPreflight": {
+        "guestPlayback": {
+          "source": "android-framework-playback-loopback",
+          "passed": true,
+          "positivePerThird": {"android<-keeper": [38,40,40],"android<-desktop": [38,40,40],"android<-guest-2": [38,40,40],"android<-guest-3": [38,40,40]},
+          "transport": {
+            "passed": true,
+            "minCaptureWallMs": 12106.5,
+            "maxCaptureWallMs": 12630.5,
+            "requestedWindowMs": 12000,
+            "decodedSampleMs": 12400,
+            "coveredByThirdMs": [3920,3922,3902],
+            "windowCoveragePercent": 97.87,
+            "missingIntervalCount": 15,
+            "missingIntervalsKey": "m4-199-pcm-h2/fiveCallerPreflight/guestPlayback/transport"
+          }
+        },
+        "virtualSpeaker": {
+          "source": "emulator-grpc-stream-audio",
+          "passed": true,
+          "failure": null,
+          "positivePerThird": {"android<-keeper": [31,38,39],"android<-desktop": [31,37,39],"android<-guest-2": [28,36,38],"android<-guest-3": [28,35,38]},
+          "packets": 1030,
+          "totalSamples": 94107,
+          "transport": {
+            "passed": true,
+            "minCaptureWallMs": 12029,
+            "maxCaptureWallMs": 12029,
+            "requestedWindowMs": 12000,
+            "decodedSampleMs": 11763,
+            "coveredByThirdMs": [3861,3915,3931],
+            "windowCoveragePercent": 97.55,
+            "missingIntervalCount": 611,
+            "missingIntervalsKey": "m4-199-pcm-h2/fiveCallerPreflight/virtualSpeaker/transport"
+          }
+        },
+        "consoleDiagnostic": {"source": "emulator-screenrecord","status": "skipped-by-option","transport": {}}
       }
     },
-    {"id": "m4-ordinary-wide-1","reason": "Pilot reached the cut. Its raw log was overwritten. The separate wide-2 run is the retained repeat.","idleCalibration": {}},
-    {"id": "m4-199-raw-o1","reason": "The fixture failed to confirm the installed APK digest. No clients were admitted. A later in-guest SHA-256 verified the signed APK.","idleCalibration": {}},
+    {
+      "id": "m4-198-radio-h2",
+      "reason": "The second standby-radio baseline missed the five-person speaker preflight, before any network transition. The raw recorder covered 46.13% overall.",
+      "idleCalibration": {
+        "guestPlayback": {
+          "source": "android-framework-playback-loopback",
+          "passed": true,
+          "measurements": [
+            {"hz": 350,"counts": [18,0,0],"expectedThird": 0,"passed": true},
+            {"hz": 390,"counts": [0,18,0],"expectedThird": 1,"passed": true},
+            {"hz": 430,"counts": [0,0,18],"expectedThird": 2,"passed": true},
+            {"hz": 470,"counts": [0,0,18],"expectedThird": 2,"passed": true}
+          ],
+          "transport": {
+            "passed": true,
+            "minCaptureWallMs": 9440,
+            "maxCaptureWallMs": 9670,
+            "requestedWindowMs": 9000,
+            "decodedSampleMs": 9600,
+            "coveredByThirdMs": [2931,2951,2937],
+            "windowCoveragePercent": 97.99,
+            "missingIntervalCount": 11,
+            "missingIntervalsKey": "m4-198-radio-h2/idleCalibration/guestPlayback/transport"
+          }
+        },
+        "virtualSpeaker": {
+          "source": "emulator-grpc-stream-audio",
+          "passed": true,
+          "failure": null,
+          "measurements": [
+            {"hz": 350,"counts": [18,0,0],"expectedThird": 0,"passed": true},
+            {"hz": 390,"counts": [0,18,0],"expectedThird": 1,"passed": true},
+            {"hz": 430,"counts": [0,0,18],"expectedThird": 2,"passed": true},
+            {"hz": 470,"counts": [0,0,18],"expectedThird": 2,"passed": true}
+          ],
+          "packets": 804,
+          "totalSamples": 72742,
+          "transport": {
+            "passed": true,
+            "minCaptureWallMs": 9366,
+            "maxCaptureWallMs": 9366,
+            "requestedWindowMs": 9000,
+            "decodedSampleMs": 9093,
+            "coveredByThirdMs": [2886,2991,2992],
+            "windowCoveragePercent": 98.56,
+            "missingIntervalCount": 447,
+            "missingIntervalsKey": "m4-198-radio-h2/idleCalibration/virtualSpeaker/transport"
+          }
+        },
+        "consoleDiagnostic": {"source": "emulator-screenrecord","status": "skipped-by-option","transport": {}}
+      },
+      "fiveCallerPreflight": {
+        "guestPlayback": {
+          "source": "android-framework-playback-loopback",
+          "passed": false,
+          "positivePerThird": {"android<-keeper": [24,19,20],"android<-desktop": [21,19,19],"android<-guest-2": [24,19,18],"android<-guest-3": [25,18,21]},
+          "transport": {
+            "passed": false,
+            "minCaptureWallMs": 12335,
+            "maxCaptureWallMs": 13608,
+            "requestedWindowMs": 12000,
+            "decodedSampleMs": 12000,
+            "coveredByThirdMs": [3634,3286,3014],
+            "windowCoveragePercent": 82.78,
+            "missingIntervalCount": 17,
+            "missingIntervalsKey": "m4-198-radio-h2/fiveCallerPreflight/guestPlayback/transport"
+          }
+        },
+        "virtualSpeaker": {
+          "source": "emulator-grpc-stream-audio",
+          "passed": false,
+          "failure": null,
+          "positivePerThird": {"android<-keeper": [11,0,3],"android<-desktop": [10,0,3],"android<-guest-2": [10,0,3],"android<-guest-3": [10,0,3]},
+          "packets": 441,
+          "totalSamples": 45796,
+          "transport": {
+            "passed": false,
+            "minCaptureWallMs": 12130,
+            "maxCaptureWallMs": 12130,
+            "requestedWindowMs": 12000,
+            "decodedSampleMs": 5725,
+            "coveredByThirdMs": [2556,1109,1872],
+            "windowCoveragePercent": 46.13,
+            "missingIntervalCount": 306,
+            "missingIntervalsKey": "m4-198-radio-h2/fiveCallerPreflight/virtualSpeaker/transport"
+          }
+        },
+        "consoleDiagnostic": {"source": "emulator-screenrecord","status": "skipped-by-option","transport": {}}
+      }
+    },
+    {
+      "id": "m4-198-radio-h1",
+      "reason": "The speaker preflight passed, but Android had switched its default to mobile before the planned Wi-Fi-to-mobile transition. The fixture rejected this starting state.",
+      "idleCalibration": {
+        "guestPlayback": {
+          "source": "android-framework-playback-loopback",
+          "passed": true,
+          "measurements": [
+            {"hz": 350,"counts": [18,0,0],"expectedThird": 0,"passed": true},
+            {"hz": 390,"counts": [0,18,0],"expectedThird": 1,"passed": true},
+            {"hz": 430,"counts": [0,0,18],"expectedThird": 2,"passed": true},
+            {"hz": 470,"counts": [0,0,18],"expectedThird": 2,"passed": true}
+          ],
+          "transport": {
+            "passed": true,
+            "minCaptureWallMs": 9405.5,
+            "maxCaptureWallMs": 9668.5,
+            "requestedWindowMs": 9000,
+            "decodedSampleMs": 9600,
+            "coveredByThirdMs": [2952,2936,2934],
+            "windowCoveragePercent": 98.02,
+            "missingIntervalCount": 11,
+            "missingIntervalsKey": "m4-198-radio-h1/idleCalibration/guestPlayback/transport"
+          }
+        },
+        "virtualSpeaker": {
+          "source": "emulator-grpc-stream-audio",
+          "passed": true,
+          "failure": null,
+          "measurements": [
+            {"hz": 350,"counts": [18,0,0],"expectedThird": 0,"passed": true},
+            {"hz": 390,"counts": [0,18,0],"expectedThird": 1,"passed": true},
+            {"hz": 430,"counts": [0,0,18],"expectedThird": 2,"passed": true},
+            {"hz": 470,"counts": [0,0,18],"expectedThird": 2,"passed": true}
+          ],
+          "packets": 809,
+          "totalSamples": 72773,
+          "transport": {
+            "passed": true,
+            "minCaptureWallMs": 9336,
+            "maxCaptureWallMs": 9336,
+            "requestedWindowMs": 9000,
+            "decodedSampleMs": 9097,
+            "coveredByThirdMs": [2882,2992,2992],
+            "windowCoveragePercent": 98.52,
+            "missingIntervalCount": 474,
+            "missingIntervalsKey": "m4-198-radio-h1/idleCalibration/virtualSpeaker/transport"
+          }
+        },
+        "consoleDiagnostic": {"source": "emulator-screenrecord","status": "skipped-by-option","transport": {}}
+      },
+      "fiveCallerPreflight": {
+        "guestPlayback": {
+          "source": "android-framework-playback-loopback",
+          "passed": true,
+          "positivePerThird": {"android<-keeper": [39,40,40],"android<-desktop": [39,40,40],"android<-guest-2": [39,40,40],"android<-guest-3": [39,40,40]},
+          "transport": {
+            "passed": true,
+            "minCaptureWallMs": 12105,
+            "maxCaptureWallMs": 12635,
+            "requestedWindowMs": 12001,
+            "decodedSampleMs": 12400,
+            "coveredByThirdMs": [3904,3927,3917],
+            "windowCoveragePercent": 97.9,
+            "missingIntervalCount": 14,
+            "missingIntervalsKey": "m4-198-radio-h1/fiveCallerPreflight/guestPlayback/transport"
+          }
+        },
+        "virtualSpeaker": {
+          "source": "emulator-grpc-stream-audio",
+          "passed": true,
+          "failure": null,
+          "positivePerThird": {"android<-keeper": [36,33,36],"android<-desktop": [36,33,35],"android<-guest-2": [35,33,34],"android<-guest-3": [34,33,34]},
+          "packets": 1024,
+          "totalSamples": 94231,
+          "transport": {
+            "passed": true,
+            "minCaptureWallMs": 12041,
+            "maxCaptureWallMs": 12041,
+            "requestedWindowMs": 12001,
+            "decodedSampleMs": 11779,
+            "coveredByThirdMs": [3909,3890,3908],
+            "windowCoveragePercent": 97.55,
+            "missingIntervalCount": 592,
+            "missingIntervalsKey": "m4-198-radio-h1/fiveCallerPreflight/virtualSpeaker/transport"
+          }
+        },
+        "consoleDiagnostic": {"source": "emulator-screenrecord","status": "skipped-by-option","transport": {}}
+      }
+    },
+    {
+      "id": "m4-198-final-o2",
+      "reason": "The second triple-capture baseline setup missed the five-caller preflight, before its outage. Raw sample coverage in the weakest third was 49.83%.",
+      "idleCalibration": {
+        "guestPlayback": {
+          "source": "android-framework-playback-loopback",
+          "passed": true,
+          "measurements": [
+            {"hz": 350,"counts": [18,0,0],"expectedThird": 0,"passed": true},
+            {"hz": 390,"counts": [0,18,0],"expectedThird": 1,"passed": true},
+            {"hz": 430,"counts": [0,0,18],"expectedThird": 2,"passed": true},
+            {"hz": 470,"counts": [0,0,18],"expectedThird": 2,"passed": true}
+          ],
+          "transport": {
+            "passed": true,
+            "minCaptureWallMs": 9434,
+            "maxCaptureWallMs": 10206,
+            "requestedWindowMs": 9000,
+            "decodedSampleMs": 9600,
+            "coveredByThirdMs": [2950,2934,2934],
+            "windowCoveragePercent": 97.98,
+            "missingIntervalCount": 11,
+            "missingIntervalsKey": "m4-198-final-o2/idleCalibration/guestPlayback/transport"
+          }
+        },
+        "virtualSpeaker": {
+          "source": "emulator-grpc-stream-audio",
+          "passed": true,
+          "failure": null,
+          "measurements": [
+            {"hz": 350,"counts": [17,0,0],"expectedThird": 0,"passed": true},
+            {"hz": 390,"counts": [0,18,0],"expectedThird": 1,"passed": true},
+            {"hz": 430,"counts": [0,0,18],"expectedThird": 2,"passed": true},
+            {"hz": 470,"counts": [0,0,18],"expectedThird": 2,"passed": true}
+          ],
+          "packets": 741,
+          "totalSamples": 72730,
+          "transport": {
+            "passed": true,
+            "minCaptureWallMs": 9339,
+            "maxCaptureWallMs": 9339,
+            "requestedWindowMs": 9000,
+            "decodedSampleMs": 9091,
+            "coveredByThirdMs": [2875,2977,2989],
+            "windowCoveragePercent": 98.24,
+            "missingIntervalCount": 423,
+            "missingIntervalsKey": "m4-198-final-o2/idleCalibration/virtualSpeaker/transport"
+          }
+        },
+        "consoleDiagnostic": {
+          "source": "emulator-screenrecord",
+          "passed": false,
+          "measurements": [
+            {"hz": 350,"counts": [19,0,0],"expectedThird": 0,"passed": true},
+            {"hz": 390,"counts": [0,19,0],"expectedThird": 1,"passed": true},
+            {"hz": 430,"counts": [0,0,18],"expectedThird": 2,"passed": true},
+            {"hz": 470,"counts": [0,0,18],"expectedThird": 2,"passed": true}
+          ],
+          "transport": {
+            "passed": false,
+            "minCaptureWallMs": 9399,
+            "maxCaptureWallMs": 10107,
+            "requestedWindowMs": 9000,
+            "decodedSampleMs": 9242,
+            "coveredByThirdMs": [2665,2764,2782],
+            "windowCoveragePercent": 91.23,
+            "missingIntervalCount": 187,
+            "missingIntervalsKey": "m4-198-final-o2/idleCalibration/consoleDiagnostic/transport"
+          }
+        }
+      },
+      "fiveCallerPreflight": {
+        "guestPlayback": {
+          "source": "android-framework-playback-loopback",
+          "passed": false,
+          "positivePerThird": {"android<-keeper": [39,39,25],"android<-desktop": [39,39,25],"android<-guest-2": [39,39,26],"android<-guest-3": [39,39,25]},
+          "transport": {
+            "passed": false,
+            "minCaptureWallMs": 12112,
+            "maxCaptureWallMs": 13752,
+            "requestedWindowMs": 12000,
+            "decodedSampleMs": 12000,
+            "coveredByThirdMs": [3904,3833,3289],
+            "windowCoveragePercent": 91.88,
+            "missingIntervalCount": 15,
+            "missingIntervalsKey": "m4-198-final-o2/fiveCallerPreflight/guestPlayback/transport"
+          }
+        },
+        "virtualSpeaker": {
+          "source": "emulator-grpc-stream-audio",
+          "passed": false,
+          "failure": null,
+          "positivePerThird": {"android<-keeper": [37,32,1],"android<-desktop": [37,31,1],"android<-guest-2": [37,31,1],"android<-guest-3": [36,31,1]},
+          "packets": 798,
+          "totalSamples": 77938,
+          "transport": {
+            "passed": false,
+            "minCaptureWallMs": 12003,
+            "maxCaptureWallMs": 12003,
+            "requestedWindowMs": 12000,
+            "decodedSampleMs": 9742,
+            "coveredByThirdMs": [3905,3765,1993],
+            "windowCoveragePercent": 80.52,
+            "missingIntervalCount": 474,
+            "missingIntervalsKey": "m4-198-final-o2/fiveCallerPreflight/virtualSpeaker/transport"
+          }
+        },
+        "consoleDiagnostic": {
+          "source": "emulator-screenrecord",
+          "passed": false,
+          "positivePerThird": {"android<-keeper": [40,36,9],"android<-desktop": [40,36,9],"android<-guest-2": [40,35,8],"android<-guest-3": [40,35,9]},
+          "transport": {
+            "passed": false,
+            "minCaptureWallMs": 12074,
+            "maxCaptureWallMs": 13062,
+            "requestedWindowMs": 12000,
+            "decodedSampleMs": 11029,
+            "coveredByThirdMs": [3762,3644,2804],
+            "windowCoveragePercent": 85.09,
+            "missingIntervalCount": 218,
+            "missingIntervalsKey": "m4-198-final-o2/fiveCallerPreflight/consoleDiagnostic/transport"
+          }
+        }
+      }
+    },
+    {
+      "id": "m4-198-final-h1",
+      "reason": "The five-caller gRPC speaker preflight passed. Guest AudioPolicy captured 3,783 of 4,000 ms in the final third. The fixture stopped before a handoff.",
+      "idleCalibration": {
+        "guestPlayback": {
+          "source": "android-framework-playback-loopback",
+          "passed": true,
+          "measurements": [
+            {"hz": 350,"counts": [18,0,0],"expectedThird": 0,"passed": true},
+            {"hz": 390,"counts": [0,18,0],"expectedThird": 1,"passed": true},
+            {"hz": 430,"counts": [0,0,18],"expectedThird": 2,"passed": true},
+            {"hz": 470,"counts": [0,0,18],"expectedThird": 2,"passed": true}
+          ],
+          "transport": {
+            "passed": true,
+            "minCaptureWallMs": 9479.5,
+            "maxCaptureWallMs": 10186.5,
+            "requestedWindowMs": 9000,
+            "decodedSampleMs": 9600,
+            "coveredByThirdMs": [2936,2944,2914],
+            "windowCoveragePercent": 97.71,
+            "missingIntervalCount": 12,
+            "missingIntervalsKey": "m4-198-final-h1/idleCalibration/guestPlayback/transport"
+          }
+        },
+        "virtualSpeaker": {
+          "source": "emulator-grpc-stream-audio",
+          "passed": true,
+          "failure": null,
+          "measurements": [
+            {"hz": 350,"counts": [18,0,0],"expectedThird": 0,"passed": true},
+            {"hz": 390,"counts": [0,18,0],"expectedThird": 1,"passed": true},
+            {"hz": 430,"counts": [0,0,18],"expectedThird": 2,"passed": true},
+            {"hz": 470,"counts": [0,0,18],"expectedThird": 2,"passed": true}
+          ],
+          "packets": 741,
+          "totalSamples": 72951,
+          "transport": {
+            "passed": true,
+            "minCaptureWallMs": 9385,
+            "maxCaptureWallMs": 9385,
+            "requestedWindowMs": 9000,
+            "decodedSampleMs": 9119,
+            "coveredByThirdMs": [2886,2993,2993],
+            "windowCoveragePercent": 98.58,
+            "missingIntervalCount": 425,
+            "missingIntervalsKey": "m4-198-final-h1/idleCalibration/virtualSpeaker/transport"
+          }
+        },
+        "consoleDiagnostic": {
+          "source": "emulator-screenrecord",
+          "passed": false,
+          "measurements": [
+            {"hz": 350,"counts": [18,0,0],"expectedThird": 0,"passed": true},
+            {"hz": 390,"counts": [0,18,0],"expectedThird": 1,"passed": true},
+            {"hz": 430,"counts": [0,0,17],"expectedThird": 2,"passed": true},
+            {"hz": 470,"counts": [0,0,17],"expectedThird": 2,"passed": true}
+          ],
+          "transport": {
+            "passed": false,
+            "minCaptureWallMs": 9448,
+            "maxCaptureWallMs": 10104,
+            "requestedWindowMs": 9000,
+            "decodedSampleMs": 9311,
+            "coveredByThirdMs": [2733,2805,2763],
+            "windowCoveragePercent": 92.24,
+            "missingIntervalCount": 178,
+            "missingIntervalsKey": "m4-198-final-h1/idleCalibration/consoleDiagnostic/transport"
+          }
+        }
+      },
+      "fiveCallerPreflight": {
+        "guestPlayback": {
+          "source": "android-framework-playback-loopback",
+          "passed": false,
+          "positivePerThird": {"android<-keeper": [39,40,39],"android<-desktop": [39,40,39],"android<-guest-2": [39,40,39],"android<-guest-3": [39,40,39]},
+          "transport": {
+            "passed": false,
+            "minCaptureWallMs": 12135.5,
+            "maxCaptureWallMs": 13426.5,
+            "requestedWindowMs": 12001,
+            "decodedSampleMs": 12400,
+            "coveredByThirdMs": [3914,3920,3783],
+            "windowCoveragePercent": 96.8,
+            "missingIntervalCount": 15,
+            "missingIntervalsKey": "m4-198-final-h1/fiveCallerPreflight/guestPlayback/transport"
+          }
+        },
+        "virtualSpeaker": {
+          "source": "emulator-grpc-stream-audio",
+          "passed": true,
+          "failure": null,
+          "positivePerThird": {"android<-keeper": [35,38,37],"android<-desktop": [35,38,37],"android<-guest-2": [35,38,37],"android<-guest-3": [35,37,36]},
+          "packets": 1034,
+          "totalSamples": 94610,
+          "transport": {
+            "passed": true,
+            "minCaptureWallMs": 12001,
+            "maxCaptureWallMs": 12001,
+            "requestedWindowMs": 12001,
+            "decodedSampleMs": 11826,
+            "coveredByThirdMs": [3895,3953,3894],
+            "windowCoveragePercent": 97.84,
+            "missingIntervalCount": 612,
+            "missingIntervalsKey": "m4-198-final-h1/fiveCallerPreflight/virtualSpeaker/transport"
+          }
+        },
+        "consoleDiagnostic": {
+          "source": "emulator-screenrecord",
+          "passed": false,
+          "positivePerThird": {"android<-keeper": [40,40,38],"android<-desktop": [40,40,38],"android<-guest-2": [40,40,36],"android<-guest-3": [40,40,36]},
+          "transport": {
+            "passed": false,
+            "minCaptureWallMs": 12096,
+            "maxCaptureWallMs": 13068,
+            "requestedWindowMs": 12001,
+            "decodedSampleMs": 11935,
+            "coveredByThirdMs": [3721,3798,3717],
+            "windowCoveragePercent": 93.62,
+            "missingIntervalCount": 227,
+            "missingIntervalsKey": "m4-198-final-h1/fiveCallerPreflight/consoleDiagnostic/transport"
+          }
+        }
+      }
+    },
+    {
+      "id": "m4-199-raw-o1",
+      "reason": "The fixture failed to confirm the installed APK digest. No clients were admitted. A later in-guest SHA-256 verified the signed APK.",
+      "idleCalibration": {},
+      "fiveCallerPreflight": {}
+    },
     {
       "id": "m4-199-raw-o2",
       "reason": "The initial Electron instrumentation reload timed out before desktop admission.",
@@ -4950,7 +7097,8 @@
             "missingIntervalsKey": "m4-199-raw-o2/idleCalibration/consoleDiagnostic/transport"
           }
         }
-      }
+      },
+      "fiveCallerPreflight": {}
     },
     {
       "id": "m4-199-raw-o3",
@@ -5022,7 +7170,8 @@
             "missingIntervalsKey": "m4-199-raw-o3/idleCalibration/consoleDiagnostic/transport"
           }
         }
-      }
+      },
+      "fiveCallerPreflight": {}
     }
   ]
 }
