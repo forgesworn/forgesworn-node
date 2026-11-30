@@ -32,3 +32,14 @@ test('console recording remains required when no gRPC recorder was selected', as
     const finish = await recordFrameworkOutput(startMix, consoleFailures['finish-failed']);
     await assert.rejects(finish(1000, 2000, 5000), /console unavailable/);
 });
+
+test('skipping the console keeps the guest tap and selected gRPC capture with an explicit omission', async () => {
+    await assert.rejects(recordFrameworkOutput(startMix, undefined), /only be omitted in gRPC mode/);
+    const finish = await recordFrameworkOutput(startMix, undefined, startRaw);
+    const result = await finish(1000, 2000, 5000);
+    assert.equal(result.source, mix.source);
+    assert.equal(result.transport, mix.transport);
+    assert.equal(result.virtualSpeaker, raw);
+    assert.deepEqual(result.consoleSpeaker, { source: 'emulator-screenrecord', status: 'skipped-by-option' });
+    assert.equal(calibrationReceipt(result.consoleSpeaker), result.consoleSpeaker);
+});

@@ -304,16 +304,18 @@ export async function recordAndroidOutput(env, calibration = false) {
         const { recordGrpcSpeaker } = await import('./grpc-speaker.mjs');
         return recordGrpcSpeaker(env);
     } : undefined;
-    return recordFrameworkOutput(() => recordPlayback(env, calibration), () => recordVirtualSpeaker(env), startRaw);
+    const startConsole = env.CALL_SKIP_CONSOLE_DIAGNOSTIC === '1' ? undefined : () => recordVirtualSpeaker(env);
+    return recordFrameworkOutput(() => recordPlayback(env, calibration), startConsole, startRaw);
 }
 
 export async function recordFrameworkOutput(startMix, startConsole, startRaw) {
+    if (!startConsole && !startRaw) throw Error('The console recorder can only be omitted in gRPC mode');
     const finishMix = await startMix();
     let finishConsole;
     let finishRaw;
     try {
         if (startRaw) {
-            finishConsole = await startConsole().catch(() => undefined);
+            finishConsole = await startConsole?.().catch(() => undefined);
             finishRaw = await startRaw();
         } else {
             finishConsole = await startConsole();
@@ -327,7 +329,9 @@ export async function recordFrameworkOutput(startMix, startConsole, startRaw) {
         const consoleShortfall = failure => ({ source: 'emulator-screenrecord', failure, periodMs,
             transport: { passed: false }, paths: reportTones(callers.map(() => []), 0, cut, restored, end, null) });
         let consoleCapture = finishConsole?.(cut, restored, end);
-        if (finishRaw) {
+        if (!startConsole) {
+            consoleCapture = { source: 'emulator-screenrecord', status: 'skipped-by-option' };
+        } else if (finishRaw) {
             consoleCapture = consoleCapture?.catch(() => consoleShortfall('finish-failed')) ?? consoleShortfall('start-failed');
         }
         const [playback, consoleSpeaker, raw] = await Promise.all([finishMix(cut, restored, end),
@@ -337,6 +341,7 @@ export async function recordFrameworkOutput(startMix, startConsole, startRaw) {
 }
 
 export function calibrationReceipt(output) {
+    if (output.status === 'skipped-by-option') return output;
     const expectedThird = [0, 1, 2, 2];
     const measurements = callers.map((caller, i) => {
         const counts = output.paths['android<-' + caller].positivePerThird;
@@ -372,6 +377,7 @@ export async function preflightAndroidOutput(env) {
     await delay(12000);
     const output = await finish(start, start, Date.now());
     const assess = result => {
+        if (result.status === 'skipped-by-option') return result;
         const positivePerThird = Object.fromEntries(Object.entries(result.paths).map(([path, value]) => [path, value.positivePerThird]));
         return { source: result.source, transport: result.transport, positivePerThird,
             ...(result.packets !== undefined ? {packets: result.packets, totalSamples: result.totalSamples} : {}),
