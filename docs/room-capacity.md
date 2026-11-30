@@ -225,7 +225,9 @@ and add `--handoff-only`. This creates one five-client room and switches its
 disposable Android 35 emulator from Wi-Fi to virtual mobile data and back.
 The runner checks Android's active default network and app process, two full
 media windows, advancing incoming video on the four native connections and
-a new chat exchange in each direction after each switch. The log records the
+a new chat exchange in each direction after each switch. During those
+checkpoints the app's outbound traffic to the fixture edge must advance on
+the selected interface and stay flat on every other interface. The log records the
 time Android selected the new network separately from the time the whole
 room carried media again. Both virtual networks reach the same private Link
 edge through the M4 host. Carrier routing and handset acoustics require the

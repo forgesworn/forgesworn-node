@@ -3,6 +3,39 @@ import re
 from time import monotonic, sleep, time_ns
 
 
+NETWORK_SUMMARY = r"dumpsys connectivity | grep -E 'Active default network:|NetworkAgentInfo\{network\{'"
+COUNTER_CHAIN = "FSN_QA_HANDOFF"
+
+
+def prepare_counters(adb):
+    summary = adb("shell", NETWORK_SUMMARY)
+    devices = re.findall(r"^\s*NetworkAgentInfo\{network\{\d+\}[^\n]*?ni\{(WIFI|MOBILE)\b[^\n]*?"
+                         r"InterfaceName:\s*([a-zA-Z0-9_.-]+)", summary, re.MULTILINE)
+    if len(devices) != 2 or {network for network, _ in devices} != {"WIFI", "MOBILE"} or devices[0][1] == devices[1][1]:
+        raise RuntimeError("Expected separate Wi-Fi and mobile interfaces on the disposable emulator")
+    package = "dev.forgesworn.kithmoot"
+    uid = re.fullmatch(r"package:dev\.forgesworn\.kithmoot uid:(\d+)",
+                       adb("shell", "cmd", "package", "list", "packages", "-U", package).strip())
+    if not uid:
+        raise RuntimeError("KithMoot app UID unavailable")
+    # RETURN resumes the normal fixture rules. Count only this app's outbound
+    # packets to the private edge after the fixture has translated its address.
+    adb("shell", "iptables", "-N", COUNTER_CHAIN)
+    for network, interface in devices:
+        adb("shell", "iptables", "-A", COUNTER_CHAIN, "-o", interface, "-m", "comment", "--comment", network, "-j", "RETURN")
+    adb("shell", "iptables", "-A", COUNTER_CHAIN, "-m", "comment", "--comment", "OTHER", "-j", "RETURN")
+    adb("shell", "iptables", "-I", "FSN_QA_OUTPUT", "-p", "tcp", "-d", "10.0.2.2", "--dport", "19443",
+        "-m", "owner", "--uid-owner", uid[1], "-j", COUNTER_CHAIN)
+
+
+def egress_bytes(adb):
+    rules = adb("shell", f"iptables-save -c -t filter | grep -- '-A {COUNTER_CHAIN} '")
+    rows = re.findall(r'^\[\d+:(\d+)\] -A FSN_QA_HANDOFF [^\n]*?--comment "?(WIFI|MOBILE|OTHER)"? -j RETURN', rules, re.MULTILINE)
+    if len(rows) != 3 or {name for _, name in rows} != {"WIFI", "MOBILE", "OTHER"}:
+        raise RuntimeError("Could not read the three emulator egress counters")
+    return {name: int(count) for count, name in rows}
+
+
 def default_network(summary):
     active = re.search(r"^\s*Active default network:\s*(\d+)\s*$", summary, re.MULTILINE)
     if active:
@@ -15,7 +48,7 @@ def default_network(summary):
 
 def read_default(adb):
     # The full dump includes other connected networks, including standby ones.
-    return default_network(adb("shell", r"dumpsys connectivity | grep -E 'Active default network:|NetworkAgentInfo\{network\{'"))
+    return default_network(adb("shell", NETWORK_SUMMARY))
 
 
 def process_id(adb):

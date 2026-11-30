@@ -613,7 +613,18 @@ async function checkRecoveryClients(stage, restoredAt) {
 }
 
 async function handoffAndroid() {
+    const counters = async () => JSON.parse(await android('handoff-egress'));
+    async function checkEgress(stage, target, before) {
+        const after = await counters();
+        const bytes = Object.fromEntries(Object.keys(after).map(key => [key, after[key] - before[key]]));
+        log(stage + '/app-egress', { target, bytes });
+        assert(bytes[target] > 0 && Object.keys(bytes).every(key => key === target || bytes[key] === 0),
+            'App traffic to the fixture edge must use the selected emulator interface during the checkpoint');
+    }
+    await android('handoff-prepare');
+    const baseline = await counters();
     await android('receive');
+    await checkEgress('before-handoff', 'WIFI', baseline);
     let firstProcess;
     for (const target of ['MOBILE', 'WIFI']) {
         const stage = 'handoff-' + target.toLowerCase();
@@ -626,7 +637,9 @@ async function handoffAndroid() {
         log(stage + '/timing', { recovered, defaultNetworkChangeMs: change.observedAt - change.requestedAt,
             recoveryMs: recovered ? timing.confirmedAt - change.observedAt : null, ...counts() });
         await reportRecovery(stage, timing, clocks, change.requestedAt, change.observedAt);
+        const before = await counters();
         await checkRecoveryClients(stage, change.observedAt);
+        await checkEgress(stage, target, before);
         await android('handoff-check', target, change.networkId, String(firstProcess));
         await reportNativeRepair(stage, change.requestedAt, change.observedAt);
         if (!recovered) process.exitCode = 2;

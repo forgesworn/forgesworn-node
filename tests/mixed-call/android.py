@@ -118,6 +118,12 @@ elif operation == "call":
     if not acquired:
         raise RuntimeError("Camera control unavailable")
     print(json.dumps({"android": "joined with camera"}))
+elif operation == "handoff-prepare":
+    from android_handoff import prepare_counters
+    prepare_counters(adb)
+elif operation == "handoff-egress":
+    from android_handoff import egress_bytes
+    print(json.dumps(egress_bytes(adb)), flush=True)
 elif operation == "handoff":
     from android_handoff import handoff
     print(json.dumps(handoff(adb, argv[2])), flush=True)

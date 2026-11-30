@@ -4,7 +4,7 @@ from pathlib import Path
 from unittest.mock import Mock
 
 sys.path.insert(0, str(Path(__file__).parent / "mixed-call"))
-from android_handoff import default_network, handoff
+from android_handoff import default_network, egress_bytes, handoff, prepare_counters
 
 
 def connectivity(active):
@@ -15,6 +15,20 @@ def connectivity(active):
 
 
 class AndroidHandoffTest(unittest.TestCase):
+    def test_egress_counts_are_scoped_to_the_test_app_and_edge(self):
+        summary = connectivity(101).replace("extra: test}", "extra: test} InterfaceName: eth0").replace(
+            "extra: }", "extra: } InterfaceName: wlan0")
+        adb = Mock(side_effect=[summary, "package:dev.forgesworn.kithmoot uid:10191"] + [""] * 5)
+        prepare_counters(adb)
+        adb.assert_called_with("shell", "iptables", "-I", "FSN_QA_OUTPUT", "-p", "tcp", "-d", "10.0.2.2",
+                               "--dport", "19443", "-m", "owner", "--uid-owner", "10191", "-j", "FSN_QA_HANDOFF")
+        rules = ('[7:700] -A FSN_QA_HANDOFF -o wlan0 -m comment --comment "WIFI" -j RETURN\n'
+                 '[9:900] -A FSN_QA_HANDOFF -o eth0 -m comment --comment MOBILE -j RETURN\n'
+                 '[0:0] -A FSN_QA_HANDOFF -m comment --comment OTHER -j RETURN')
+        self.assertEqual(egress_bytes(Mock(return_value=rules)), {"WIFI": 700, "MOBILE": 900, "OTHER": 0})
+        with self.assertRaisesRegex(RuntimeError, "counters"):
+            egress_bytes(Mock(return_value=rules.splitlines()[0]))
+
     def test_only_the_selected_network_counts(self):
         self.assertEqual(default_network(connectivity(100)), ("100", "MOBILE"))
         self.assertEqual(default_network(connectivity(101)), ("101", "WIFI"))
