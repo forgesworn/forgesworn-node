@@ -52,10 +52,12 @@ export function analysePackets(packets, requested, stopped, cut, restored, end, 
     intervals.sort((a, b) => a[0] - b[0]);
     const transport = speakerCoverage(intervals, cut - requested, end - requested, stopped - requested, stopped - requested);
     transport.passed &&= clean && totalSamples > 0;
-    // Timestamps mark read completion; conservatively allow a whole 30 ms
-    // packet and the largest permitted discontinuity in a detection window.
+    // The upstream output ring can hold 500 ms of samples. A stalled reader
+    // may also timestamp previously generated PCM when it resumes. Retain
+    // raw first observations and guard cross-boundary timing separately.
+    const readEndTimingMarginMs = Math.ceil(500 + 30 + 10 + maxGapMs);
     return { source: 'emulator-grpc-stream-audio', transport,
-        paths: reportTones(hits, analysedWindows, cut, restored, end, 40), periodMs: 100,
+        paths: reportTones(hits, analysedWindows, cut, restored, end, readEndTimingMarginMs), periodMs: 100, readEndTimingMarginMs,
         packets: packets.length, totalSamples, maxGapMs, maxOverlapMs, rejectedWindows, clean,
         durationMs: totalSamples * 1000 / rate, audioEndMinusStopMs: lastEnd ? Math.round(lastEnd - stopped) : null };
 }
