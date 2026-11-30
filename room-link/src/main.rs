@@ -99,8 +99,30 @@ impl Connection {
     }
 }
 
+/// Write Link's warnings and its relay connection attempts to stderr, so a
+/// wrong certificate pin or a refused admission key is visible in the journal.
+/// Every other target stays off: Link's path transitions log addresses.
+fn log_link_diagnostics() {
+    use tracing_subscriber::filter::{LevelFilter, Targets};
+    use tracing_subscriber::prelude::*;
+
+    let filter = Targets::new()
+        .with_target("link_endpoint", LevelFilter::WARN)
+        .with_target("link_endpoint::relay_client", LevelFilter::DEBUG);
+    tracing_subscriber::registry()
+        .with(
+            tracing_subscriber::fmt::layer()
+                .with_writer(std::io::stderr)
+                .with_ansi(false)
+                .without_time()
+                .with_filter(filter),
+        )
+        .init();
+}
+
 #[tokio::main]
 async fn main() -> Result<()> {
+    log_link_diagnostics();
     let mut terminate = signal(SignalKind::terminate())?;
     let shutdown = async {
         tokio::select! {

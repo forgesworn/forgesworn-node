@@ -24,8 +24,10 @@ The edge sees its clients' addresses, the hostnames in ordinary TLS handshakes,
 connection timing and traffic volume.
 The Link relay sees the addresses of the two adapters and their traffic
 patterns. The home gateway uses the source address supplied by the paired
-edge for the room API. Choose a trusted edge operator. The adapter logs Link
-session starts without recording individual guest requests or connections.
+edge for the room API. Choose a trusted edge operator. The adapters log Link
+session starts and each failed relay connection with its cause, and the home
+adapter logs lost sessions. They record no guest addresses, requests or
+connections.
 [Link relay data](https://github.com/forgesworn/forgesworn-link/blob/main/docs/paired-quickstart.md#what-the-relay-sees)
 
 ## Set up the room route
@@ -154,6 +156,15 @@ session starts without recording individual guest requests or connections.
    Use the corresponding `forgesworn-room-link-edge` directory on the edge
    to see its capacity refusals. The home dashboard can read its socket when
    the dashboard user belongs to the `forgesworn-room-link-home` group.
+   The home status also counts failed session attempts (`connectFailures`)
+   and gives the latest reason (`lastConnectFailure`).
+
+   If the edge stays disconnected, read
+   `journalctl -u forgesworn-room-link-home` (or `-edge` on the edge).
+   A relay certificate that does not match the pin logs
+   `invalid peer certificate`, and a key the relay does not accept logs
+   `relay admission refused`. While attempts keep failing, the home adapter
+   spaces them up to 30 seconds apart.
 
    Allow TCP 443 to the edge from the intended clients and outbound WSS from
    both adapters to the approved relay. Use WSS on TCP 443 when the home

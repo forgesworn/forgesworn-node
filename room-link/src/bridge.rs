@@ -8,7 +8,7 @@ use anyhow::Result;
 use link_endpoint::{Card, Endpoint, NodeId, Session, Stream};
 use tokio::io::{AsyncRead, AsyncWrite, AsyncWriteExt, copy_bidirectional};
 use tokio::net::{TcpListener, TcpStream, UnixStream};
-use tokio::time::{sleep, timeout};
+use tokio::time::{Instant, sleep, timeout};
 
 pub const ROOM_GATEWAY: SocketAddr = SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), 9445);
 const STREAM_CREDIT_BATCH_DIVISOR: u16 = 8;
@@ -16,6 +16,9 @@ const STREAM_CREDIT_BATCH_DIVISOR: u16 = 8;
 pub const MAX_CONNECTIONS: u16 = u16::MAX - u16::MAX / STREAM_CREDIT_BATCH_DIVISOR - 1;
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
 const RETRY_DELAY: Duration = Duration::from_secs(2);
+// Link logs each failed attempt on both adapters. While attempts keep failing,
+// start them no more often than this, as Link's relay client backs off.
+const MAX_RETRY_DELAY: Duration = Duration::from_secs(30);
 
 pub enum Ingress {
     Tcp(TcpListener),
@@ -138,28 +141,59 @@ pub async fn home(
     // Quinn can withhold up to 1/8 of the stream window in retired credit.
     // Allow for that batch, counting the control stream in the window.
     let stream_budget = max_connections + (max_connections + 1) / (STREAM_CREDIT_BATCH_DIVISOR - 1);
+    let mut last_failure = None;
+    let mut retry = RETRY_DELAY;
     loop {
-        if let Ok(session) = endpoint.connect(card).await {
-            let session = Arc::new(session);
-            activity.set_peer(Some(session.clone()));
-            session.set_incoming_application_stream_limit(stream_budget);
-            println!("Connected to the room edge through Link");
-            while let Ok(mut stream) = session.accept_stream().await {
-                let Some(permit) = activity.admit() else {
-                    let _ = stream.send.reset(1u32.into());
-                    let _ = stream.recv.stop(1u32.into());
-                    continue;
-                };
-                let activity = activity.clone();
-                tokio::spawn(async move {
-                    let _permit = permit;
-                    let _ = forward_to_gateway(stream, target, &activity).await;
-                });
+        let started = Instant::now();
+        match endpoint.connect(card).await {
+            Ok(session) => {
+                last_failure = None;
+                retry = RETRY_DELAY;
+                serve_edge_session(session, stream_budget, target, &activity).await;
+                println!("Link session to the room edge closed. Reconnecting.");
             }
-            activity.set_peer(None);
+            Err(reason) => {
+                activity.record_connect_failure(reason);
+                // Retries usually fail for the same reason. Report changes.
+                if last_failure.replace(reason) != Some(reason) {
+                    eprintln!(
+                        "Could not open a Link session to the room edge: {reason}. Retrying. \
+                         Any relay connection errors are logged above."
+                    );
+                }
+            }
         }
-        sleep(RETRY_DELAY).await;
+        // A slow failure, such as a handshake timeout, already spaced attempts.
+        sleep(retry.saturating_sub(started.elapsed()).max(RETRY_DELAY)).await;
+        if last_failure.is_some() {
+            retry = (retry * 2).min(MAX_RETRY_DELAY);
+        }
     }
+}
+
+async fn serve_edge_session(
+    session: Session,
+    stream_budget: u16,
+    target: SocketAddr,
+    activity: &Arc<Activity>,
+) {
+    let session = Arc::new(session);
+    activity.set_peer(Some(session.clone()));
+    session.set_incoming_application_stream_limit(stream_budget);
+    println!("Connected to the room edge through Link");
+    while let Ok(mut stream) = session.accept_stream().await {
+        let Some(permit) = activity.admit() else {
+            let _ = stream.send.reset(1u32.into());
+            let _ = stream.recv.stop(1u32.into());
+            continue;
+        };
+        let activity = activity.clone();
+        tokio::spawn(async move {
+            let _permit = permit;
+            let _ = forward_to_gateway(stream, target, &activity).await;
+        });
+    }
+    activity.set_peer(None);
 }
 
 async fn forward_to_gateway(

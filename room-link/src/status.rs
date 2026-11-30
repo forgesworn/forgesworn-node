@@ -4,7 +4,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use anyhow::{Result, ensure};
-use link_endpoint::{PathStatus, Session};
+use link_endpoint::{FailReason, PathStatus, Session};
 use serde::{Deserialize, Serialize};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::UnixStream;
@@ -24,6 +24,8 @@ pub struct Activity {
     refused_capacity: AtomicU64,
     refused_no_peer: AtomicU64,
     setup_failures: AtomicU64,
+    connect_failures: AtomicU64,
+    last_connect_failure: Mutex<Option<FailReason>>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -36,6 +38,11 @@ pub struct Snapshot {
     pub refused_capacity: u64,
     pub refused_no_peer: u64,
     pub setup_failures: u64,
+    // Absent from adapters built before these fields existed.
+    #[serde(default)]
+    pub connect_failures: u64,
+    #[serde(default)]
+    pub last_connect_failure: Option<String>,
 }
 
 impl Activity {
@@ -48,6 +55,8 @@ impl Activity {
             refused_capacity: AtomicU64::default(),
             refused_no_peer: AtomicU64::default(),
             setup_failures: AtomicU64::default(),
+            connect_failures: AtomicU64::default(),
+            last_connect_failure: Mutex::default(),
         }
     }
 
@@ -81,6 +90,11 @@ impl Activity {
         self.setup_failures.fetch_add(1, Ordering::Relaxed);
     }
 
+    pub fn record_connect_failure(&self, reason: FailReason) {
+        self.connect_failures.fetch_add(1, Ordering::Relaxed);
+        *self.last_connect_failure.lock().unwrap() = Some(reason);
+    }
+
     pub fn snapshot(&self) -> Snapshot {
         Snapshot {
             role: self.role,
@@ -90,6 +104,12 @@ impl Activity {
             refused_capacity: self.refused_capacity.load(Ordering::Relaxed),
             refused_no_peer: self.refused_no_peer.load(Ordering::Relaxed),
             setup_failures: self.setup_failures.load(Ordering::Relaxed),
+            connect_failures: self.connect_failures.load(Ordering::Relaxed),
+            last_connect_failure: self
+                .last_connect_failure
+                .lock()
+                .unwrap()
+                .map(|reason| reason.to_string()),
         }
     }
 
@@ -137,6 +157,13 @@ mod tests {
         assert!(activity.admit().is_none());
         activity.record_setup_failure();
         let snapshot = read(&path).await?;
+        assert_eq!(snapshot.connect_failures, 0);
+        assert_eq!(snapshot.last_connect_failure, None);
+        activity.record_connect_failure(FailReason::Timeout);
+        activity.record_connect_failure(FailReason::Relay);
+        let failed = read(&path).await?;
+        assert_eq!(failed.connect_failures, 2);
+        assert_eq!(failed.last_connect_failure.as_deref(), Some("relay"));
         assert!(!snapshot.peer_connected);
         assert_eq!(snapshot.active_streams, 1);
         assert_eq!(snapshot.max_streams, 1);
