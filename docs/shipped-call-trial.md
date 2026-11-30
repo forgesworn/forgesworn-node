@@ -245,13 +245,24 @@ The probes observed audio before and after the outage on 192 of 200 directions. 
 
 ## M4 mixed-client recovery with signed Android 0.6.194
 
-The single-Mac fixture ran a browser keeper, two browser guests, the signed desktop and signed Android against the same node. Each desktop and keeper message had five named recipients, including the sender’s local entry and the Android conversation. Android sent its own reply to the four other clients. The report records the send actions and each recipient’s first observation. Android’s timestamp includes the time taken to open the conversation. [Per-client measurements and setup attempts](../tests/mixed-call/results/2026-11-30-m4-signed-recovery.json)
+A signed 0.1.199 macOS desktop, three browsers running the matching web build and signed Android 0.6.194 shared one disposable node. Each checkpoint recorded the desktop’s and keeper’s messages on all five clients and Android’s reply on the four other clients. Android’s receipt time includes opening its conversation. The ARM64 adapter matched the public RC7 package. [Per-client results and setup attempts](../tests/mixed-call/results/2026-11-30-m4-signed-recovery.json) · [Lossless missing-interval arrays in microseconds](../tests/mixed-call/results/2026-11-30-m4-speaker-gaps.json.gz)
 
-The retained console-only 0.1.198 outage recovered two complete media windows in 19.62 seconds. The app’s internal playback recording covered 97.96% of the interval. The downstream console covered 93.21% and missed the 95% threshold. Both recordings contained the four callers’ tones before and after the interruption. The earlier fixture measured time from completion of the Docker start command and used guest playback for its first-sound clock.
+| 0.1.199 interruption | Two complete media windows | Qualified sound paths | Affected sound paths | Chat observations | Downstream PCM coverage during recovery |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Brief desktop listener outage | 19.621 s | 20/20 | 8/8 | 14/14 | 97.39% |
+| Android Wi-Fi to mobile | 13.014 s | 20/20 | 8/8 | 14/14 | 99.74% |
+| Android mobile to Wi-Fi | 4.366 s | 20/20 | 8/8 | 14/14 | 99.73% |
+| Withdraw standby mobile on Wi-Fi | 4.347 s | 20/20 | 8/8 | 14/14 | 99.74% |
 
-On the 0.1.198 handoff, two complete media windows took 8.77 seconds after the emulator switched to mobile and 4.41 seconds on return to Wi-Fi. Withdrawing the standby mobile connection took 4.37 seconds. The two messages and Android’s reply produced all 14 receipts at each change. Downstream console coverage on these three sustained recordings was 91.17%, 90.03% and 88.39%. All three missed the threshold. The measured networks are the emulator’s guest networks.
+During the desktop outage, signed access returned 2.008 s after the fixture observed the TLS listener, and TURN credentials returned at 2.056 s. Android reached the desktop at 13.651 s and the desktop reached Android at 14.266 s, with respective timing margins of 33 ms and 568 ms. The listener-readiness bracket was 173 ms. Idle and five-caller speaker calibration passed with the SwiftShader guest and raw PCM selected. The independent console recorded 92.56% during recovery.
 
-The signed 0.1.199 candidate passed the short desktop outage with the raw emulator speaker selected. Idle calibration passed on all four scheduled tones. Under five-caller load the weakest third had 96.99% coverage. During recovery the raw endpoint delivered 2,554 packets and covered 97.39% of the 28-second interval. The simultaneous console covered 92.56%. The measured start of the desktop listener, the first successful signed access response (2.008 s) and the TURN credentials response (2.056 s) are retained separately. All 20 directed sound paths qualified. Android reached the desktop at 13.651 s and the desktop reached Android at 14.266 s, with respective timing margins of 33 ms and 568 ms. Two complete media windows passed at 19.621 s. The room also passed the 14 chat observations and Android camera-frame checks.
+For the handoff, SurfaceFlinger reported the Apple M4 Max GPU and Metal. The fixture held the emulated CPU at four cores and memory at 3072 MiB. The raw endpoint passed the idle tone schedule and reached 99.75% coverage under five-caller load. Its three sustained recordings reached 99.74–99.75% while the fixture opened Android connection details, verified received video frames, read both messages, sent the reply and returned to the call. The Android and renderer waveforms passed in each third. The fixture verified the default network, app egress and continuous Android process across all three checkpoints. These are virtual networks and virtual audio endpoints.
+
+### Measurement shortfalls
+
+The console-only 0.1.198 outage recovered two full windows in 19.62 s. Internal Android playback covered 97.96% and the console covered 93.21%. Both contained all four tones before and after the interruption. The console-only 0.1.198 handoff reached two complete windows in 8.77 s on mobile, 4.41 s on return to Wi-Fi and 4.37 s when standby mobile was withdrawn, with all 42 chat observations. Its downstream console recordings covered 91.17%, 90.03% and 88.39%. Those earlier runs timed the desktop from Docker start completion and used guest playback for first-sound timing.
+
+With SwiftShader and simultaneous guest, raw and console capture, the first 0.1.199 handoff missed the 95% threshold in the final third of the mobile transition (93.21%) and sustained Wi-Fi recording (94.63%). With the console omitted it qualified all 20 first sounds at every network change, but sustained raw recording missed on Wi-Fi (93.14%) and Wi-Fi-only (94.04%). All four tones appeared throughout the disqualified recordings. Every attempt retains its own result and coverage threshold.
 
 ### Isolating the access retry delay
 
@@ -262,7 +273,3 @@ To reproduce the nine cases on each revision, use a KithMoot checkout containing
 ```sh
 python3 -B tests/mixed-call/replay-access-retry.py "$KITHMOOT_CHECKOUT" "$KITHMOOT_CHECKOUT/node_modules"
 ```
-
-The first 0.1.199 handoff with simultaneous guest, gRPC and console capture recovered two full windows at all three changes. All 42 chat observations passed. On the move to mobile the raw speaker recorded 93.21% of the final third during recovery, leaving 16 of 20 qualifying timings. On return to Wi-Fi the initial 20 timings qualified but the sustained raw recording covered 94.63% of its final third. The final Wi-Fi-only checkpoint passed. The report retains the source, threshold, observation bounds and actual gaps of each attempt. [Lossless missing-interval arrays in microseconds](../tests/mixed-call/results/2026-11-30-m4-speaker-gaps.json.gz)
-
-With the console recorder omitted and both guest interfaces verified before clients joined, 0.1.199 qualified all 20 first-sound paths at each of the three changes, including all eight Android directions. All 42 message observations passed. The sustained raw recording’s final third reached 93.14% on Wi-Fi and 94.04% after mobile withdrawal. Each of the four callers’ tones was detected throughout those recordings. The two missed intervals remain in the evidence alongside the signed build that produced them.
