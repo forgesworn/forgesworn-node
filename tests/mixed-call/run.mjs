@@ -651,8 +651,9 @@ async function handoffAndroid() {
         const after = await counters();
         const bytes = Object.fromEntries(Object.keys(after).map(key => [key, after[key] - before[key]]));
         const exclusive = bytes[target] > 0 && Object.keys(bytes).every(key => key === target || bytes[key] === 0);
-        log(stage + '/app-egress', { target, bytes, exclusive, requireExclusive });
-        if (Object.values(bytes).some(n => n < 0) || (requireExclusive && !exclusive)) process.exitCode = 2;
+        const passed = bytes[target] > 0 && Object.values(bytes).every(n => n >= 0) && (!requireExclusive || exclusive);
+        log(stage + '/app-egress', { target, bytes, exclusive, requireExclusive, passed });
+        if (!passed) process.exitCode = 2;
     }
     async function checkHandoffClients(stage, target, since, requireExclusive) {
         const before = await counters();
@@ -663,17 +664,18 @@ async function handoffAndroid() {
         await checkRecoveryClients(stage, since);
         const end = Date.now();
         const [output, recordings] = await Promise.all([
-            finishOutput(start, start, end),
+            finishOutput(start, since, end),
             Promise.all(pages.map(page => page.evaluate(() => window.qaStopReceiverSampling()))),
         ]);
         const detected = Object.values(output.paths).every(path => path.detectedWindows >= 2);
-        log(stage + '/android-speaker', { detected, ...output });
+        log(stage + '/android-speaker', { detected, recordingBeganAfterReferenceMs: start - since, ...output });
         const { paths, sampling } = receiverReport(recordings, clocks, start, start, end);
         const positive = Object.fromEntries(sampling.map(({ receiver }) =>
             [receiver, paths[receiver + '<-android'].audio.positiveSamples]));
         log(stage + '/android-microphone', { positive, sampling });
         if (!detected || sampling.length !== wanted || Object.values(positive).some(count => count < 2)) process.exitCode = 2;
         await checkEgress(stage, target, before, requireExclusive);
+        log(stage + '/checkpoint-finished', { elapsedSinceReferenceMs: Date.now() - since });
     }
     await android('handoff-prepare');
     const baseline = await counters();
@@ -689,7 +691,7 @@ async function handoffAndroid() {
         const timing = new RecoveryTiming(change.observedAt);
         const recovered = await measure(stage, wanted, -1, 120, true, timing);
         log(stage + '/timing', { recovered, defaultNetworkChangeMs: change.observedAt - change.requestedAt,
-            recoveryMs: recovered ? timing.confirmedAt - change.observedAt : null, ...counts() });
+            receiverWindowsMs: recovered ? timing.confirmedAt - change.observedAt : null, ...counts() });
         await reportRecovery(stage, timing, clocks, change.requestedAt, change.observedAt);
         await checkHandoffClients(stage, target, change.observedAt, target === 'MOBILE');
         await android('handoff-check', target, change.networkId, String(firstProcess));

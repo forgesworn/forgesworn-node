@@ -234,9 +234,13 @@ the app's outbound bytes per interface. A Wi-Fi default can coexist with
 traffic on standby mobile data. After observing the ordinary return to
 Wi-Fi, the fixture turns off mobile data and checks the full room and chat
 again. Both single-network checks require traffic on the selected interface
-and zero bytes on every other interface. The log records the
-time Android selected the new network separately from the time the whole
-room carried media again. Both virtual networks reach the same private Link
+and zero bytes on every other interface. With both radios available, the
+selected interface must carry app traffic. The byte totals include
+signalling and chat alongside media. Each timing starts at the first
+observation of the new Android default. The two media windows come from
+the three browsers and desktop. The later checkpoint records Android sound,
+native video and chat, along with its completion time. Both virtual networks
+reach the same private Link
 edge through the M4 host. Carrier routing and handset acoustics require the
 physical check below.
 
@@ -250,7 +254,7 @@ callers on their original networks for both handoffs.
 1. On Wi-Fi, have each caller speak and move on camera. Verify that the phone
    hears and sees each person and that all four hear and see the phone. Send
    chat both ways. Pass the screen share between two callers.
-2. Open **More → Connection details** on the phone and desktop. For each
+2. Open **More → Connection details** on the phone, desktop and three browsers. For each
    other device, note the selected media route and transport, bytes received
    and decoded frames twice, at least two seconds apart. Use the local node
    dashboard to note Spry allocations and Link streams at the same time. A
