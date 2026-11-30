@@ -114,7 +114,10 @@ def main():
     scenarios.add_argument("--handoff-only", action="store_true", help="Switch the M4 Android emulator from Wi-Fi to mobile and back during one five-client call")
     parser.add_argument("--observe-android-audio", action="store_true",
                         help="Include emulator input HAL and signed recorder counts during the ordinary outage")
-    parser.add_argument("--m4", help="SSH host alias for the emulator Mac")
+    emulator = parser.add_mutually_exclusive_group()
+    emulator.add_argument("--m4", help="SSH host alias for the emulator Mac")
+    emulator.add_argument("--local-emulator", action="store_true",
+                          help="Run the disposable Android AVD on the coordinator Mac")
     parser.add_argument("--android-port", type=int, default=5592)
     parser.add_argument("--kithmoot", required=True, type=Path, help="KithMoot checkout containing the tagged test-driver dependencies")
     parser.add_argument("--relay", required=True, type=Path, help="e589d449 Link relay ELF for Linux ARM64")
@@ -141,9 +144,11 @@ def main():
         parser.error("Two browser-only rooms do not use an Android package")
     if args.android_candidate and not args.apk:
         parser.error("--android-candidate requires --apk")
+    if args.two_rooms and args.local_emulator:
+        parser.error("--two-rooms uses browser clients only")
     if not args.two_rooms:
-        if not args.m4 or args.m4.startswith("-"):
-            parser.error("The mixed-client run requires --m4")
+        if not args.local_emulator and (not args.m4 or args.m4.startswith("-")):
+            parser.error("The mixed-client run requires --m4 or --local-emulator")
         if not 5554 <= args.android_port <= 5682 or args.android_port % 2:
             parser.error("Specify an even emulator port in 5554–5682")
     packaged = not (args.two_rooms or args.kithmoot_revision)
@@ -217,6 +222,7 @@ def run_room(args, adapter, desktop, choice, revision, release):
     kith = args.kithmoot.resolve()
     print(json.dumps({"stage": "fixture-room", "scenario": choice, "driverRevision": revision,
                       "sourceBuild": not bool(desktop),
+                      "emulatorHost": None if args.two_rooms else "local" if args.local_emulator else "ssh",
                       "androidInput": args.android_input if choice in {"ordinary", "handoff"} else None}), flush=True)
     relay = args.relay.resolve(strict=True)
     print(json.dumps({"stage": "link-relay-executable", "sha256": file_digest(relay).hex()}), flush=True)
@@ -230,6 +236,7 @@ def run_room(args, adapter, desktop, choice, revision, release):
         lab = Path(temporary).resolve()
         env = dict(os.environ, KITHMOOT_CHECKOUT=str(kith), CALL_LAB=str(lab),
                    CALL_LAB_ID=token, CALL_AVD=token, CALL_SERIAL=serial, CALL_M4_HOST=args.m4 or "",
+                   CALL_LOCAL_EMULATOR="1" if args.local_emulator else "0",
                    CALL_TWO_ROOMS="1" if args.two_rooms else "0")
         env["CALL_ANDROID_INPUT"] = args.android_input
         env["CALL_OBSERVE_ANDROID_AUDIO"] = "1" if args.observe_android_audio else "0"
@@ -245,15 +252,15 @@ def run_room(args, adapter, desktop, choice, revision, release):
         ssh_socket = str(lab / "ssh")
         ssh_options = ("-o", "BatchMode=yes", "-o", "ConnectTimeout=10",
                        "-o", "ServerAliveInterval=5", "-o", "ServerAliveCountMax=3")
-        remote_attempted = False
+        emulator_attempted = False
         # macOS SSH ControlPath length is limited. Prefer /tmp to a deep TMPDIR.
-        if not args.two_rooms and len(ssh_socket.encode()) > 96:
+        if args.m4 and not args.two_rooms and len(ssh_socket.encode()) > 96:
             raise ValueError("Use TMPDIR=/tmp for a short SSH control socket path")
 
         def run(*command, **options):
             return subprocess.run(command, check=True, env=env, **options)
 
-        def remote_emulator(action):
+        def emulator(action):
             with (HERE / "emulator.sh").open("rb") as script:
                 timeout = {"boot": 260, "configure": 120, "clean": 60}[action]
                 arguments = ["sh", "-s", "--", action, remote, token, port]
@@ -263,8 +270,8 @@ def run_room(args, adapter, desktop, choice, revision, release):
                         arguments.append("wide-ring")
                 if action == "configure":
                     arguments.append(args.apk_sha256)
-                run("ssh", *ssh_options, args.m4, shlex.join(arguments),
-                    stdin=script, timeout=timeout)
+                command = arguments if args.local_emulator else ["ssh", *ssh_options, args.m4, shlex.join(arguments)]
+                run(*command, stdin=script, timeout=timeout)
 
         def cleanup_docker(ls_args, rm_args):
             ids = run("docker", *ls_args, "--filter", label, capture_output=True, text=True).stdout.split()
@@ -311,25 +318,33 @@ def run_room(args, adapter, desktop, choice, revision, release):
             if args.two_rooms:
                 run("node", str(HERE / "two-rooms.mjs"), cwd=lab)
                 return
-            remote_attempted = True
-            remote_emulator("boot")
-            run("ssh", *ssh_options, args.m4, shlex.join(["mkdir", remote + "/cert"]), timeout=30)
+            emulator_attempted = True
+            emulator("boot")
+            files = [(args.apk, "app.apk"), (HERE / "configure-emulator.sh", "configure-emulator.sh"),
+                     (lab / "cert/ca.crt", "cert/ca.crt")]
             if args.policy_jar:
-                run("scp", *ssh_options, "-q", str(args.policy_jar), args.m4 + ":" + remote + "/voice-input.jar", timeout=90)
-            for src, target in ((args.apk, "app.apk"), (HERE / "configure-emulator.sh", "configure-emulator.sh"),
-                                (lab / "cert/ca.crt", "cert/ca.crt")):
-                run("scp", *ssh_options, "-q", str(src), args.m4 + ":" + remote + "/" + target, timeout=90)
-            run("ssh", *ssh_options, "-o", "ExitOnForwardFailure=yes", "-M", "-S", ssh_socket, "-fNT",
-                "-R", "127.0.0.1:19443:127.0.0.1:19443", args.m4, timeout=30)
-            remote_emulator("configure")
+                files.append((args.policy_jar, "voice-input.jar"))
             bridge = lab / "remote-adb"
-            bridge.write_text(
-                "#!/usr/bin/env python3\nimport os, shlex, sys\n"
-                f"base = {['ssh', *ssh_options, '-S', ssh_socket, args.m4]!r}\n"
-                "command = '\"${ANDROID_HOME:-$HOME/Library/Android/sdk}/platform-tools/adb\" ' + shlex.join(sys.argv[1:])\n"
-                "os.execvp('ssh', base + [command])\n"
-            )
-            bridge.chmod(0o700)
+            if args.local_emulator:
+                (Path(remote) / "cert").mkdir()
+                for src, target in files:
+                    shutil.copyfile(src, Path(remote) / target)
+                sdk = Path(env.get("ANDROID_HOME") or Path.home() / "Library/Android/sdk")
+                bridge.symlink_to((sdk / "platform-tools/adb").resolve(strict=True))
+            else:
+                run("ssh", *ssh_options, args.m4, shlex.join(["mkdir", remote + "/cert"]), timeout=30)
+                for src, target in files:
+                    run("scp", *ssh_options, "-q", str(src), args.m4 + ":" + remote + "/" + target, timeout=90)
+                run("ssh", *ssh_options, "-o", "ExitOnForwardFailure=yes", "-M", "-S", ssh_socket, "-fNT",
+                    "-R", "127.0.0.1:19443:127.0.0.1:19443", args.m4, timeout=30)
+                bridge.write_text(
+                    "#!/usr/bin/env python3\nimport os, shlex, sys\n"
+                    f"base = {['ssh', *ssh_options, '-S', ssh_socket, args.m4]!r}\n"
+                    "command = '\"${ANDROID_HOME:-$HOME/Library/Android/sdk}/platform-tools/adb\" ' + shlex.join(sys.argv[1:])\n"
+                    "os.execvp('ssh', base + [command])\n"
+                )
+                bridge.chmod(0o700)
+            emulator("configure")
             run("node", str(HERE / "run.mjs"), cwd=lab)
         finally:
             failures = []
@@ -338,9 +353,9 @@ def run_room(args, adapter, desktop, choice, revision, release):
                     action()
                 except (OSError, subprocess.SubprocessError) as exc:
                     failures.append(str(exc))
-            if remote_attempted:
-                clean(lambda: remote_emulator("clean"))
-            if Path(ssh_socket).exists():
+            if emulator_attempted:
+                clean(lambda: emulator("clean"))
+            if args.m4 and Path(ssh_socket).exists():
                 clean(lambda: run("ssh", *ssh_options, "-S", ssh_socket, "-O", "exit", args.m4, timeout=20))
             clean(lambda: cleanup_docker(["ps", "-aq"], ["rm", "-f"]))
             clean(lambda: cleanup_docker(["volume", "ls", "-q"], ["volume", "rm"]))

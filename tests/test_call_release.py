@@ -107,6 +107,16 @@ class AndroidReleaseTests(unittest.TestCase):
             self.assertEqual(result.returncode, 2)
             self.assertIn("--android-input framework requires", result.stderr)
 
+    def test_local_emulator_excludes_remote_and_browser_only_modes(self):
+        for options, message in [
+            (["--m4", "unused", "--local-emulator"], "not allowed with argument"),
+            (["--two-rooms", "--local-emulator"], "uses browser clients only"),
+        ]:
+            result = subprocess.run([sys.executable, "-B", str(MIXED / "fixture.py"), "--kithmoot", ".",
+                                     "--relay", ".", *options], capture_output=True, text=True)
+            self.assertEqual(result.returncode, 2)
+            self.assertIn(message, result.stderr)
+
     def test_android_candidate_requires_local_apk(self):
         result = subprocess.run([sys.executable, "-B", str(MIXED / "fixture.py"), "--android-candidate", "local.json",
                                  "--m4", "unused", "--kithmoot", ".", "--relay", "."], capture_output=True, text=True)

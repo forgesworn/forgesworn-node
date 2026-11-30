@@ -6,7 +6,7 @@ import { createInterface } from 'node:readline';
 import { setTimeout as delay } from 'node:timers/promises';
 import { randomUUID } from 'node:crypto';
 import { promisify } from 'node:util';
-import { rm, writeFile } from 'node:fs/promises';
+import { copyFile, rm, writeFile } from 'node:fs/promises';
 
 const exec = promisify(execFile);
 const periodMs = 100;
@@ -100,9 +100,14 @@ async function recordVirtualSpeaker(env) {
         if (!stdout.trim().endsWith('OK')) throw Error('Emulator recorder command failed');
     };
     const wave = '/tmp/' + name + '/output.wav';
-    const remotePython = async (command, args, options = {}) => exec('ssh', ['-o', 'BatchMode=yes', '-S', lab + '/ssh', host,
-        'python3 -c ' + "'" + command + "' " + [wave, ...args].join(' ')], { timeout: 20000, ...options });
-    const waveSize = async () => Number((await remotePython(
+    const local = env.CALL_LOCAL_EMULATOR === '1';
+    const onEmulatorHost = (command, args, options = {}) => {
+        const settings = { timeout: 20000, ...options };
+        if (local) return exec('python3', ['-c', command, wave, ...args.map(String)], settings);
+        return exec('ssh', ['-o', 'BatchMode=yes', '-S', lab + '/ssh', host,
+            "python3 -c '" + command + "' " + [wave, ...args].join(' ')], settings);
+    };
+    const waveSize = async () => Number((await onEmulatorHost(
         'import os,sys;p=sys.argv[1];print(os.stat(p).st_size if os.path.isfile(p) else -1)', [])).stdout.trim());
     // QEMU redirects output away from screen recording when its WAV driver is
     // active. Read only the interval of the already running virtual speaker.
@@ -126,11 +131,13 @@ async function recordVirtualSpeaker(env) {
         try {
             const format = [];
             if (offset >= 0) {
-                const { stdout } = await remotePython('import sys;f=open(sys.argv[1],"rb");f.seek(int(sys.argv[2]));sys.stdout.buffer.write(f.read(int(sys.argv[3])))',
+                const { stdout } = await onEmulatorHost('import sys;f=open(sys.argv[1],"rb");f.seek(int(sys.argv[2]));sys.stdout.buffer.write(f.read(int(sys.argv[3])))',
                     [offset, end - offset], { encoding: 'buffer', maxBuffer: 35_000_000 });
                 if (stdout.length !== end - offset) throw Error('Incomplete emulator WAV interval');
                 await writeFile(file, stdout, { mode: 0o600 });
                 format.push('-f', 's16le', '-ar', '44100', '-ac', '2');
+            } else if (local) {
+                await copyFile(remote, file);
             } else {
                 await exec('scp', ['-q', '-B', '-o', 'ControlPath=' + lab + '/ssh', host + ':' + remote, file], { timeout: 25000 });
             }
