@@ -36,6 +36,9 @@ test('keeps first observed sound separate from clock-qualified recovery and peer
     assert.equal(result.signalling.keeper.firstSignedAccessMs, -100);
     assert.equal(result.signalling.keeper.firstTurnCredentialsMs, null);
     assert.equal(result.twoFullWindowsMs, 800);
+    assert.equal(result.allSoundCoverage.expected, 20);
+    assert.equal(result.allSoundCoverage.qualified, 1);
+    assert.equal(result.allSoundCoverage.complete, false);
     assert.equal(result.affectedSoundCoverage.expected, 8);
     assert.equal(result.affectedSoundCoverage.qualified, 1);
     assert.equal(result.affectedSoundCoverage.complete, false);
@@ -45,4 +48,5 @@ test('rejects sound straddling a clock boundary and keeps the first unambiguous 
     assert.equal(boundedFirstSound([80, 100, 111, 130], 100, 105, 5, 20), 25);
     assert.equal(boundedFirstSound([97, 130], 100, 105, 5, 20), null);
     assert.equal(boundedFirstSound([80, 110], 100, 105, 5, 20), null);
+    assert.equal(boundedFirstSound([80, 135.25], 100, 105, 5, 20), 31);
 });
