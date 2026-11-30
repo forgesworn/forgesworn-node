@@ -212,7 +212,7 @@ def run_room(args, adapter, desktop, choice, revision, release):
     with tempfile.TemporaryDirectory(prefix=token + "-") as temporary:
         lab = Path(temporary).resolve()
         env = dict(os.environ, KITHMOOT_CHECKOUT=str(kith), CALL_LAB=str(lab),
-                   CALL_LAB_ID=token, CALL_AVD=token, CALL_SERIAL=serial,
+                   CALL_LAB_ID=token, CALL_AVD=token, CALL_SERIAL=serial, CALL_M4_HOST=args.m4 or "",
                    CALL_TWO_ROOMS="1" if args.two_rooms else "0")
         env["CALL_ORDINARY_ONLY"] = "1" if choice == "ordinary" else "0"
         env["CALL_EXPIRY_ONLY"] = "1" if choice == "expiry" else "0"
@@ -238,6 +238,8 @@ def run_room(args, adapter, desktop, choice, revision, release):
             with (HERE / "emulator.sh").open("rb") as script:
                 timeout = {"boot": 260, "configure": 120, "clean": 60}[action]
                 arguments = ["sh", "-s", "--", action, remote, token, port]
+                if action == "boot" and choice == "ordinary":
+                    arguments.append("synthetic-audio")
                 if action == "configure":
                     arguments.append(args.apk_sha256)
                 run("ssh", *ssh_options, args.m4, shlex.join(arguments),

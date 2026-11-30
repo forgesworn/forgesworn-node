@@ -61,8 +61,32 @@ case "$action" in
         echo no | "$manager" create avd -n "$name" -k 'system-images;android-35;default;arm64-v8a' -d pixel_6
         sed -i '' -e 's/^hw.camera.front=.*/hw.camera.front=emulated/' \
           -e 's/^hw.camera.back=.*/hw.camera.back=virtualscene/' "$avd_home/$name.avd/config.ini"
+        if [ "${5:-}" = synthetic-audio ]; then
+            # The WAV backend opens only these files. The emulator folds the
+            # short synthetic voice back to its beginning when it reaches EOF.
+            export QEMU_WAV_IN_PATH="$lab/input.wav" QEMU_WAV_PATH="$lab/output.wav"
+            python3 - "$QEMU_WAV_IN_PATH" <<'PYTHON'
+import array, math, sys, wave
+samples = array.array("h")
+rate = 44100
+phase = 0
+for i in range(2 * rate):
+    t = i / rate
+    phase += 2 * math.pi * (180 + 30 * math.sin(2 * math.pi * 0.5 * t)) / rate
+    amp = 0.6 + 0.4 * math.sin(2 * math.pi * 3 * t)
+    voice = amp * sum(math.sin(h * phase) / h for h in (1, 2, 3, 5))
+    value = int(7500 * voice)
+    samples.extend((value, value))
+with wave.open(sys.argv[1], "wb") as out:
+    out.setparams((2, 2, rate, 0, "NONE", ""))
+    out.writeframes(samples.tobytes())
+PYTHON
+            set -- -audio wav -allow-host-audio
+        else
+            set -- -no-audio
+        fi
         nohup "$ANDROID_HOME/emulator/emulator" -avd "$name" -port "$port" \
-          -no-audio -no-window -no-snapshot -memory 3072 -cores 4 -gpu swiftshader_indirect \
+          "$@" -no-window -no-snapshot -memory 3072 -cores 4 -gpu swiftshader_indirect \
           -writable-system -qemu -append arm64.nosme >"$lab/emulator.log" 2>&1 </dev/null &
         emu_pid=$!
         printf '%s\n' "$emu_pid" > "$lab/emulator.pid"

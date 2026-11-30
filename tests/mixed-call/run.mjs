@@ -1,10 +1,12 @@
 import { pathToFileURL, fileURLToPath } from 'node:url';
+import { nativeFrameReport, recordAndroidOutput } from './android-output.mjs';
+import { receiverReport, startReceiverSampling } from './receiver-sampling.mjs';
 import { openAndroidRepair } from './android-repair.mjs';
 import { installRecoveryEvents, recoveryClocks, RecoveryTiming } from './recovery-timing.mjs';
 import { desktopPeerStates } from '../desktop-peer-states.mjs';
 import assert from 'node:assert/strict';
 import { execFile, execFileSync } from 'node:child_process';
-import { readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { setTimeout as delay } from 'node:timers/promises';
 import { promisify } from 'node:util';
@@ -517,6 +519,21 @@ async function recoverDesktop(stage, targetExpiry = 0, hardExpiry = false) {
         assert.equal(originals.length, wanted, 'Four active selected desktop TURN/TLS routes immediately before cut');
         assert(Math.min(...expires) - Date.now() > 65000, 'All four active credentials precede their renewal window');
     }
+    const sampleReceivers = process.env.CALL_ORDINARY_ONLY === '1';
+    let nativeVideo;
+    if (sampleReceivers) {
+        // Settle the native sheet before the timed cut. A failed monitor still
+        // permits capture of browser, desktop and emulator audio evidence.
+        nativeVideo = run('python3', [fileURLToPath(new URL('./android.py', import.meta.url)), 'sample-video'],
+            { timeout: 200000 }).then(({ stdout }) => JSON.parse(stdout), () => []);
+        const deadline = Date.now() + 24000;
+        while (!existsSync(lab + '/native-video-ready') && Date.now() < deadline) await delay(200);
+    }
+    const finishAndroidOutput = sampleReceivers ? await recordAndroidOutput(process.env) : null;
+    if (sampleReceivers) {
+        await Promise.all(pages.map(page => page.evaluate(startReceiverSampling)));
+        await delay(2000);
+    }
     docker('stop', '-t', '0', sidecar);
     const cutAt = Date.now();
     let restartRequestedAt;
@@ -551,6 +568,17 @@ async function recoverDesktop(stage, targetExpiry = 0, hardExpiry = false) {
     const recovered = await measure(stage, wanted, -1, 120, true, timing);
     log(stage + '/timing', { recoveryMs: recovered ? timing.confirmedAt - restartAt : null, observationMs: Date.now() - restartAt,
         connections: sessions(), recovered });
+    if (sampleReceivers) {
+        const endAt = Date.now();
+        writeFileSync(lab + '/stop-native-video', '');
+        const [recordings, androidOutput, nativeSamples] = await Promise.all([
+            Promise.all(pages.map(page => page.evaluate(() => window.qaStopReceiverSampling()))),
+            finishAndroidOutput(cutAt, restartAt, endAt), nativeVideo,
+        ]);
+        const androidVideo = nativeFrameReport(nativeSamples, cutAt, restartAt, endAt);
+        log(stage + '/receiver-media', { ...receiverReport(recordings, clocks, cutAt, restartAt, endAt),
+            androidOutput, androidVideo });
+    }
     await reportRecovery(stage, timing, clocks, cutAt, restartRequestedAt);
     await inspectPeers(recovered ? 'recovered' : 'timeout');
     if (hardExpiry) {
