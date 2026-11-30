@@ -1,12 +1,15 @@
 """Write comparable, identity-free media observations from ordinary five-caller logs."""
 import argparse
 import json
+import re
 from pathlib import Path
 
 
 def summary(path):
     events = []
-    for line in path.read_text().splitlines():
+    text = path.read_text()
+    speech = re.search(r"^Virtual Android speech input SHA-256: ([a-f0-9]{64})$", text, re.MULTILINE)
+    for line in text.splitlines():
         if line.startswith("{"):
             try:
                 event = json.loads(line)
@@ -29,7 +32,8 @@ def summary(path):
         checkpoint_ms = (checkpoint.get("firstObservedAtNativeCheckpointMs", {}).get(native_names[sender])
                          if receiver == "android" else None)
         rows[name] = [audio.get("beforeCutMs"), audio.get("firstAfterReturnMs"),
-                      audio.get("longestObservationGapMs"), video.get("firstAfterReturnMs"), checkpoint_ms]
+                      audio.get("longestObservationGapMs"), video.get("firstAfterReturnMs"), checkpoint_ms,
+                      video.get("longestObservationGapMs"), audio.get("peakWindowDbfs")]
     first = stages.get("first-cut/first-media", {})
     timeline = first.get("events", [])
     desktop_session = next((row for row in first.get("sessionResponsesMs", []) if row["index"] == 1), {})
@@ -44,6 +48,14 @@ def summary(path):
         "log": path.name,
         "desktopWeb": stages.get("shipped-desktop", {}).get("version"),
         "android": stages.get("android-package", {}).get("version"),
+        "sha256": {
+            "desktopZip": stages.get("shipped-desktop", {}).get("archiveSha256"),
+            "webTree": stages.get("shipped-web", {}).get("sha256"),
+            "androidApk": stages.get("android-package", {}).get("sha256"),
+            "nodeAdapter": stages.get("adapter-package", {}).get("sha256"),
+            "linkRelay": stages.get("link-relay-executable", {}).get("sha256"),
+            "emulatorMicrophoneWav": speech[1] if speech else None,
+        },
         "interruptionMs": stages.get("first-cut/restored", {}).get("interruptionMs"),
         "completeRoomMs": stages.get("first-cut/timing", {}).get("recoveryMs"),
         "roomCheck": stages.get("done", {}).get("result"),
@@ -69,9 +81,10 @@ if __name__ == "__main__":
     parser.add_argument("log", nargs="+", type=Path)
     args = parser.parse_args()
     result = {
-        "pathColumnsMs": ["lastPositiveAudioBeforeCut", "firstPositiveAudioAfterReturn",
-                          "longestPositiveAudioObservationGap", "firstDecodedVideoAfterReturn",
-                          "firstLaterNativeFrameCheckpointAfterReturn"],
+        "pathColumns": ["lastPositiveAudioBeforeCutMs", "firstPositiveAudioAfterReturnMs",
+                        "longestPositiveAudioObservationGapMs", "firstDecodedVideoAfterReturnMs",
+                        "firstLaterNativeFrameCheckpointAfterReturnMs", "longestVideoObservationGapMs",
+                        "peakRendererWindowDbfs"],
         "runs": [summary(path) for path in args.log],
     }
     print(json.dumps(result, indent=2))
