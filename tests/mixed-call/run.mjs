@@ -590,13 +590,16 @@ async function recoverDesktop(stage, targetExpiry = 0, hardExpiry = false) {
         const androidVideo = nativeFrameReport(nativeSamples, cutAt, restartAt, Date.now());
         const observed = receiverReport(recordings, clocks, cutAt, restartAt, endAt);
         const waveforms = waveformCompleteness(observed.paths, androidOutput.paths);
+        const endpoint = androidOutput.virtualSpeaker ?? androidOutput;
+        const endpointWaveforms = waveformCompleteness(observed.paths, endpoint.paths);
+        const endpointPassed = endpoint.transport.passed && endpointWaveforms.passed;
         log(stage + '/receiver-media', { ...observed, androidInput: process.env.CALL_ANDROID_INPUT,
-            androidOutput, androidVideo, waveforms });
+            androidOutput, androidVideo, waveforms, virtualSpeakerPassed: endpointPassed });
         log(stage + '/reconnect-stages', reconnectStages({ affected: 'desktop', reference: 'desktop-listener-return',
             faultAt: cutAt, restoredAt: restartAt, endAt, beforeClocks: clocks, afterClocks, recovery,
             receivers: observed, speaker: androidOutput, confirmedAt: timing.confirmedAt }));
         if (androidAudioObserver) log(stage + '/android-audio-input', await androidAudioObserver.report(cutAt, restartAt, endAt));
-        if (!androidOutput.transport.passed || !waveforms.passed) process.exitCode = 2;
+        if (!endpointPassed || !androidOutput.transport.passed || !waveforms.passed) process.exitCode = 2;
     } else {
         await reportRecovery(stage, timing, clocks, cutAt, restartRequestedAt);
     }
@@ -713,9 +716,12 @@ async function handoffAndroid() {
             finishOutput(start, since, end),
             Promise.all(pages.map(page => page.evaluate(() => window.qaStopReceiverSampling()))),
         ]);
-        const tones = Object.values(output.paths);
-        const detected = output.transport.passed && tones.length === wanted && tones.every(path => path.positivePerThird.every(count => count > 0));
-        log(stage + '/android-speaker', { detected, recordingBeganAfterReferenceMs: start - since, ...output });
+        const heardAllFour = recording => recording.transport.passed &&
+            Object.keys(recording.paths).length === wanted &&
+            Object.values(recording.paths).every(path => path.positivePerThird.every(count => count > 0));
+        const virtualSpeakerPassed = heardAllFour(output.virtualSpeaker ?? output);
+        const detected = heardAllFour(output) && virtualSpeakerPassed;
+        log(stage + '/android-speaker', { detected, virtualSpeakerPassed, recordingBeganAfterReferenceMs: start - since, ...output });
         const { paths, sampling } = receiverReport(recordings, clocks, start, start, end);
         const positive = Object.fromEntries(sampling.map(({ receiver }) =>
             [receiver, paths[receiver + '<-android'].audio.positiveSamples]));

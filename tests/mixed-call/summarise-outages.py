@@ -87,7 +87,8 @@ def summary(path):
     if speaker:
         uncertainty = speaker["periodMs"] + (speaker["startRoundTripMs"] + speaker["stopRoundTripMs"]) / 2
         speaker["endpointToleranceMs"] = uncertainty
-        speaker["endpointWithinTolerance"] = abs(speaker["audioEndMinusStopMs"]) <= uncertainty
+        delta = speaker["audioEndMinusStopMs"]
+        speaker["endpointWithinTolerance"] = delta is not None and abs(delta) <= uncertainty
     window = (output.get("transport") or {}).get("requestedWindowMs")
     outage = stages.get("first-cut/restored", {}).get("interruptionMs")
     last_android_signal = {}
@@ -117,6 +118,13 @@ def summary(path):
                        if k in speech_source},
             "routes": routes,
         }}
+    if output.get("virtualSpeaker"):
+        endpoint = output["virtualSpeaker"]
+        input_report["virtualSpeaker"] = {k: endpoint[k] for k in ("source", "transport", "paths")}
+        input_report["virtualSpeaker"]["passed"] = media.get("virtualSpeakerPassed")
+    for stage, key in (("android-speaker-calibration", "calibration"), ("healthy-five/android-speaker-preflight", "preflight")):
+        if stage in stages:
+            input_report[key] = {k: v for k, v in stages[stage].items() if k not in ("stage", "elapsedMs")}
     if "waveforms" in media:
         input_report["waveformCompleteness"] = media["waveforms"]
     observer = stages.get("first-cut/android-audio-input")
