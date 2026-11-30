@@ -175,3 +175,11 @@ A separate read-only observer covered the full measurement window of arms 03–1
 In arm 05 the first second after the cut already contained four PCM errors and 592 ms of inserted silence. Arms 09 and 10 were replacing virtual input with silence before the cut. Each of these three arms had another 10.000 s of reported insertion during the ten seconds after the measurement window. Summed event durations can cross a wall-clock bin boundary. The six arms with signed-app recorder lifecycle logging, 05–10, each saw one recording start and no recorder stop, restart or read error. The HAL observer’s independent end-of-window clock check agreed within 71 ms.
 
 Future runs can collect comparable signed-process and HAL counts with the ordinary trial’s optional `--observe-android-audio` flag. The eight historical HAL traces above came from the independently clocked side observer. The signed-room and receiver observations came directly from the fixture in every arm.
+
+## Short outage with Android framework speech input
+
+The final five-pair comparison on 30 November 2026 fixed the signed Android client at 0.6.192 and repeated the same desktop interruption with verified 0.1.196 and 0.1.197 inputs. To repeat it, use the ordinary-only fixture command above with `--android-input framework` and the matching Android 35 system stubs. Start the first pair with 0.1.197 and reverse the order in each subsequent pair.
+
+The signed Android 0.6.193 handoff qualified the input before these rooms. Android reported an unsilenced 48 kHz virtual audio device for the signed call, and all four other callers detected Android speech in every listening third at each handoff checkpoint. The emulator console recorded the receiving speaker on a separate clock. A speaker recording qualifies for wall-clock timing only when its actual decoded samples cover at least 95% of every third and satisfy the capture-duration check.
+
+The first reached 0.1.197 ordinary outage was designated arm 01 before it ran. The complete series counts each room that reached the intended interruption, including partial measurements and failed fixture checks.
