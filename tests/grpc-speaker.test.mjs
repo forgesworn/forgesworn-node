@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { analysePackets } from './mixed-call/grpc-speaker.mjs';
+import { analysePackets, ownedDiscoveryPath } from './mixed-call/grpc-speaker.mjs';
 
 function packet(start, samples = 240) {
     const pcm = Buffer.alloc(samples * 2);
@@ -31,4 +31,11 @@ test('preserves duplicate delivery and holes even when total sample duration equ
     assert.equal(result.maxOverlapMs, 30);
     assert(result.rejectedWindows > 0);
     assert.equal(analysePackets([], 0, 1000, 0, 0, 1000, false).transport.passed, false);
+});
+
+test('discovery must identify only the running owned AVD process', () => {
+    for (const file of ['pid_42.ini', 'pid_42_info.ini']) assert(ownedDiscoveryPath('/tmp/avd/running/' + file, '42'));
+    for (const path of ['/tmp/avd/running/pid_41.ini', '/tmp/pid_42.ini', 'avd/running/pid_42.ini']) {
+        assert.equal(ownedDiscoveryPath(path, '42'), false);
+    }
 });

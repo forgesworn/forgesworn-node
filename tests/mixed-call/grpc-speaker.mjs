@@ -1,9 +1,9 @@
 // EmulatorController.streamAudio returns the host timestamp after its PCM read.
 // Coverage uses the union of actual packet intervals, including overlaps/gaps.
 import { execFile, spawn } from 'node:child_process';
-import { readFile } from 'node:fs/promises';
+import { lstat, readFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
-import { join } from 'node:path';
+import { basename, dirname, isAbsolute, join } from 'node:path';
 import { createInterface } from 'node:readline';
 import { promisify } from 'node:util';
 import { toneWindows, speakerCoverage, reportTones } from './android-output.mjs';
@@ -60,6 +60,11 @@ export function analysePackets(packets, requested, stopped, cut, restored, end, 
         durationMs: totalSamples * 1000 / rate, audioEndMinusStopMs: lastEnd ? Math.round(lastEnd - stopped) : null };
 }
 
+export function ownedDiscoveryPath(path, pid) {
+    return isAbsolute(path) && /^\d+$/.test(pid) && ['pid_' + pid + '.ini', 'pid_' + pid + '_info.ini'].includes(basename(path)) &&
+        basename(dirname(path)) === 'running' && basename(dirname(dirname(path))) === 'avd';
+}
+
 export async function recordGrpcSpeaker(env) {
     const name = env.CALL_AVD;
     if (env.CALL_LOCAL_EMULATOR !== '1' || !/^fsn-mixed-[a-f0-9]{12}$/.test(name) ||
@@ -71,7 +76,22 @@ export async function recordGrpcSpeaker(env) {
     const command = (await exec('ps', ['-ww', '-p', pid, '-o', 'command='])).stdout.trim().split(/\s+/);
     if (command[command.indexOf('-avd') + 1] !== name ||
         command[command.indexOf('-port') + 1] !== env.CALL_SERIAL.slice(9)) throw Error('Wrong streamAudio AVD process');
-    const discovery = await readFile(join(homedir(), 'Library/Caches/TemporaryItems/avd/running', 'pid_' + pid + '_info.ini'), 'utf8');
+    const bridge = env.CALL_LAB + '/remote-adb';
+    const response = await exec(bridge, ['-s', env.CALL_SERIAL, 'emu', 'avd', 'discoverypath'], {timeout: 5000}).catch(() => null);
+    const advertised = response?.stdout.trim().split(/\r?\n/)[0];
+    const directory = join(homedir(), 'Library/Caches/TemporaryItems/avd/running');
+    const candidates = advertised && isAbsolute(advertised) ? [advertised] :
+        ['pid_' + pid + '.ini', 'pid_' + pid + '_info.ini'].map(file => join(directory, file));
+    let discovery;
+    for (const path of candidates) {
+        if (!ownedDiscoveryPath(path, pid)) throw Error('Unexpected owned AVD discovery path');
+        const info = await lstat(path).catch(error => { if (error.code !== 'ENOENT') throw error; });
+        if (!info) continue;
+        if (!info.isFile() || info.uid !== process.getuid()) throw Error('Unexpected AVD discovery file owner or type');
+        discovery = await readFile(path, 'utf8');
+        break;
+    }
+    if (!discovery) throw Error('Owned AVD discovery file unavailable');
     const port = /^grpc\.port=(\d+)\s*$/m.exec(discovery)?.[1];
     const token = /^grpc\.token=(\S+)[ \t]*$/m.exec(discovery)?.[1];
     if (!port || !token || Number(port) > 65535 || Number(port) < 1) throw Error('AVD authenticated gRPC discovery unavailable');
