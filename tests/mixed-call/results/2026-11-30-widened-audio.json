@@ -1,0 +1,5375 @@
+{
+  "pathColumns": [
+    "lastPositiveAudioBeforeCutMs",
+    "firstPositiveAudioAfterReturnMs",
+    "longestPositiveAudioObservationGapMs",
+    "firstDecodedVideoAfterReturnMs",
+    "firstLaterNativeFrameCheckpointAfterReturnMs",
+    "longestVideoObservationGapMs",
+    "peakRendererWindowDbfs",
+    "longestRendererQuietSampleSpanMs",
+    "rendererQuietSamples",
+    "rendererMissingSamples"
+  ],
+  "runs": [
+    {
+      "log": "01-197-attempt-1.log",
+      "desktopWeb": "0.1.197",
+      "android": "0.6.192",
+      "sha256": {
+        "desktopZip": "0b971924879a535d2fd3a7e64ad6a59328c269bca9a93d905a7c81bd83fa5803",
+        "webTree": "d0247263141704c796def4e9c5d787ec9b90bfd6b6bb85abad220b9cc1898c0f",
+        "androidApk": "cf8edb9b50ae617c1153b1f15e1ff410faedfd5560a1a07ad2647f2a21e0a99a",
+        "nodeAdapter": "6a985a75cec1736372a78281d962a5b421434df695a723f04fd2b75ef64c83a0",
+        "linkRelay": "3bd7c49ed2feae16aaec1d00beaa4ce12a5f0cf6741c9e4f3d93b4dfcdc58f94",
+        "emulatorMicrophoneWav": "b4bf06efd5e4dcfe7867321b65253cbb28d57acee68ea72c15d3ced99df45c21"
+      },
+      "interruptionMs": 8222,
+      "completeRoomMs": 25699,
+      "twoRoomWindowsPassed": true,
+      "roomCheck": "pass",
+      "failure": null,
+      "positiveAndroidFrameCheckpoint": "pass",
+      "browserDesktopChat": "pass",
+      "androidChatMessages": 2,
+      "unaffectedRoomSocketCloses": 0,
+      "desktopSignedAccessMs": 4554,
+      "desktopCredentialsMs": 4727,
+      "desktopFirstConnectedMs": {
+        "guest-3": 10603,
+        "guest-2": 12053,
+        "keeper": 12490,
+        "android": 13720
+      },
+      "rendererSampling": [
+        {
+          "receiver": "keeper",
+          "samples": 113,
+          "longestIntervalMs": 1196,
+          "clockRoundTripMs": 84
+        },
+        {
+          "receiver": "desktop",
+          "samples": 298,
+          "longestIntervalMs": 199,
+          "clockRoundTripMs": 7
+        },
+        {
+          "receiver": "guest-2",
+          "samples": 127,
+          "longestIntervalMs": 965,
+          "clockRoundTripMs": 74
+        },
+        {
+          "receiver": "guest-3",
+          "samples": 118,
+          "longestIntervalMs": 1229,
+          "clockRoundTripMs": 188
+        }
+      ],
+      "nativeSpeaker": {
+        "source": "virtual-speaker-wav",
+        "periodMs": 100,
+        "startRoundTripMs": 64,
+        "stopRoundTripMs": 60,
+        "durationMs": 36525,
+        "audioEndMinusStopMs": -453,
+        "endpointToleranceMs": 162.0,
+        "endpointWithinTolerance": false
+      },
+      "nativeSpeakerTransport": {
+        "passed": true,
+        "minCaptureWallMs": 36916,
+        "maxCaptureWallMs": 37040,
+        "requestedWindowMs": 34446,
+        "decodedSampleMs": 36525,
+        "firstFrameMs": 0,
+        "lastFrameEndMs": 36524.988662131516,
+        "coveredByThirdMs": [
+          11482,
+          11482,
+          11060
+        ],
+        "windowCoveragePercent": 98.77
+      },
+      "measuredDirections": {
+        "decodedFrameAdvance": 20,
+        "audioBeforeCutAndAfterReturn": 19,
+        "audioWithPassingSpeakerTransportWhereRelevant": 19,
+        "androidUplinkWithPreAndPostAudio": 3,
+        "androidUplinkWithSignalInFinalThird": 0,
+        "unaffectedAndroidUplinkWithSignalEveryThird": 0,
+        "nativeSpeakerWithPreAndPostTone": 4
+      },
+      "lastAndroidPositiveBoundsAfterReturnMs": {
+        "keeper<-android": [
+          12664,
+          14742
+        ],
+        "desktop<-android": [
+          -8037,
+          0
+        ],
+        "guest-2<-android": [
+          13090,
+          14742
+        ],
+        "guest-3<-android": [
+          13350,
+          14742
+        ]
+      },
+      "androidTransportEvents": [
+        {
+          "ms": -1415,
+          "state": "DISCONNECTED",
+          "link": 1
+        },
+        {
+          "ms": 6044,
+          "state": "CONNECTING",
+          "link": 3
+        },
+        {
+          "ms": 13679,
+          "state": "CONNECTED",
+          "link": 3
+        }
+      ],
+      "audioPositivesByThird": {
+        "android<-desktop": [
+          8,
+          8,
+          111
+        ],
+        "android<-guest-2": [
+          113,
+          112,
+          108
+        ],
+        "android<-guest-3": [
+          111,
+          112,
+          111
+        ],
+        "android<-keeper": [
+          110,
+          110,
+          109
+        ],
+        "desktop<-android": [
+          2,
+          0,
+          0
+        ],
+        "desktop<-guest-2": [
+          2,
+          22,
+          93
+        ],
+        "desktop<-guest-3": [
+          1,
+          33,
+          93
+        ],
+        "desktop<-keeper": [
+          1,
+          18,
+          93
+        ],
+        "guest-2<-android": [
+          54,
+          23,
+          0
+        ],
+        "guest-2<-desktop": [
+          2,
+          5,
+          32
+        ],
+        "guest-2<-guest-3": [
+          60,
+          28,
+          32
+        ],
+        "guest-2<-keeper": [
+          60,
+          28,
+          32
+        ],
+        "guest-3<-android": [
+          48,
+          21,
+          0
+        ],
+        "guest-3<-desktop": [
+          1,
+          7,
+          28
+        ],
+        "guest-3<-guest-2": [
+          55,
+          28,
+          28
+        ],
+        "guest-3<-keeper": [
+          55,
+          28,
+          28
+        ],
+        "keeper<-android": [
+          55,
+          16,
+          0
+        ],
+        "keeper<-desktop": [
+          2,
+          3,
+          25
+        ],
+        "keeper<-guest-2": [
+          60,
+          22,
+          25
+        ],
+        "keeper<-guest-3": [
+          60,
+          22,
+          25
+        ]
+      },
+      "androidHalPeriodMultiplier": 8,
+      "nativeToneWindows": {
+        "android<-keeper": {
+          "analysed": 340,
+          "detected": 329
+        },
+        "android<-desktop": {
+          "analysed": 340,
+          "detected": 127
+        },
+        "android<-guest-2": {
+          "analysed": 340,
+          "detected": 333
+        },
+        "android<-guest-3": {
+          "analysed": 340,
+          "detected": 334
+        }
+      },
+      "nativeFrameReadingGapsMs": {
+        "android<-keeper": 2417,
+        "android<-desktop": 18890,
+        "android<-guest-2": 2417,
+        "android<-guest-3": 2417
+      },
+      "paths": {
+        "android<-desktop": [
+          -1,
+          13977,
+          21400,
+          19721,
+          55175,
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        "android<-guest-2": [
+          -1,
+          77,
+          447,
+          3250,
+          55175,
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        "android<-guest-3": [
+          -1,
+          77,
+          447,
+          3250,
+          55175,
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        "android<-keeper": [
+          -1,
+          77,
+          447,
+          3250,
+          55175,
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        "desktop<-android": [
+          -58,
+          null,
+          34261,
+          13781,
+          null,
+          21771,
+          -7.9,
+          34091,
+          276,
+          0
+        ],
+        "desktop<-guest-2": [
+          -58,
+          12091,
+          20128,
+          12324,
+          null,
+          20557,
+          -17,
+          19885,
+          161,
+          0
+        ],
+        "desktop<-guest-3": [
+          -58,
+          10707,
+          18866,
+          10837,
+          null,
+          19313,
+          -17.1,
+          18623,
+          151,
+          0
+        ],
+        "desktop<-keeper": [
+          -58,
+          12591,
+          20750,
+          12810,
+          null,
+          20800,
+          -17.1,
+          20497,
+          166,
+          0
+        ],
+        "guest-2<-android": [
+          -772,
+          27,
+          13134,
+          123,
+          null,
+          1366,
+          -5.8,
+          12398,
+          43,
+          0
+        ],
+        "guest-2<-desktop": [
+          -436,
+          12660,
+          20336,
+          13076,
+          null,
+          20690,
+          -17,
+          6518,
+          49,
+          32
+        ],
+        "guest-2<-guest-3": [
+          -436,
+          27,
+          965,
+          123,
+          null,
+          1365,
+          -17,
+          0,
+          0,
+          0
+        ],
+        "guest-2<-keeper": [
+          -436,
+          27,
+          965,
+          122,
+          null,
+          1366,
+          -17.1,
+          0,
+          0,
+          0
+        ],
+        "guest-3<-android": [
+          -5,
+          154,
+          12874,
+          80,
+          null,
+          1572,
+          -6.5,
+          11951,
+          42,
+          0
+        ],
+        "guest-3<-desktop": [
+          -5,
+          10747,
+          18604,
+          11201,
+          null,
+          18937,
+          -17.1,
+          5896,
+          43,
+          32
+        ],
+        "guest-3<-guest-2": [
+          -5,
+          154,
+          1229,
+          80,
+          null,
+          1572,
+          -17.1,
+          0,
+          0,
+          0
+        ],
+        "guest-3<-keeper": [
+          -7,
+          154,
+          1229,
+          80,
+          null,
+          1575,
+          -17,
+          0,
+          0,
+          0
+        ],
+        "keeper<-android": [
+          -239,
+          59,
+          13560,
+          59,
+          null,
+          2007,
+          -6.4,
+          12879,
+          36,
+          0
+        ],
+        "keeper<-desktop": [
+          -239,
+          13249,
+          21001,
+          13261,
+          null,
+          21110,
+          -17.1,
+          6485,
+          45,
+          32
+        ],
+        "keeper<-guest-2": [
+          -239,
+          59,
+          1196,
+          59,
+          null,
+          2007,
+          -17,
+          0,
+          0,
+          0
+        ],
+        "keeper<-guest-3": [
+          -239,
+          59,
+          1196,
+          59,
+          null,
+          2008,
+          -17.1,
+          0,
+          0,
+          0
+        ]
+      }
+    },
+    {
+      "log": "02-196-attempt-1.log",
+      "desktopWeb": "0.1.196",
+      "android": "0.6.192",
+      "sha256": {
+        "desktopZip": "bab595a8f44cde14d202d1ebc8d9f10b10e75f281ce6391a2ffe03f291197d71",
+        "webTree": "5b31b0d0f0bed3e4ae49a032a344b0d607e2dab3cc8347689a214e1a1950ac87",
+        "androidApk": "cf8edb9b50ae617c1153b1f15e1ff410faedfd5560a1a07ad2647f2a21e0a99a",
+        "nodeAdapter": "6a985a75cec1736372a78281d962a5b421434df695a723f04fd2b75ef64c83a0",
+        "linkRelay": "3bd7c49ed2feae16aaec1d00beaa4ce12a5f0cf6741c9e4f3d93b4dfcdc58f94",
+        "emulatorMicrophoneWav": "b4bf06efd5e4dcfe7867321b65253cbb28d57acee68ea72c15d3ced99df45c21"
+      },
+      "interruptionMs": 8646,
+      "completeRoomMs": 39018,
+      "twoRoomWindowsPassed": true,
+      "roomCheck": "pass",
+      "failure": null,
+      "positiveAndroidFrameCheckpoint": "pass",
+      "browserDesktopChat": "pass",
+      "androidChatMessages": 2,
+      "unaffectedRoomSocketCloses": 0,
+      "desktopSignedAccessMs": 3518,
+      "desktopCredentialsMs": 4271,
+      "desktopFirstConnectedMs": {
+        "android": 13776,
+        "guest-3": 15443,
+        "guest-2": 20759,
+        "keeper": 21689
+      },
+      "rendererSampling": [
+        {
+          "receiver": "keeper",
+          "samples": 148,
+          "longestIntervalMs": 1985,
+          "clockRoundTripMs": 342
+        },
+        {
+          "receiver": "desktop",
+          "samples": 412,
+          "longestIntervalMs": 183,
+          "clockRoundTripMs": 2
+        },
+        {
+          "receiver": "guest-2",
+          "samples": 156,
+          "longestIntervalMs": 1109,
+          "clockRoundTripMs": 399
+        },
+        {
+          "receiver": "guest-3",
+          "samples": 149,
+          "longestIntervalMs": 1481,
+          "clockRoundTripMs": 289
+        }
+      ],
+      "nativeSpeaker": {
+        "source": "virtual-speaker-wav",
+        "periodMs": 100,
+        "startRoundTripMs": 59,
+        "stopRoundTripMs": 132,
+        "durationMs": 50457,
+        "audioEndMinusStopMs": -781,
+        "endpointToleranceMs": 195.5,
+        "endpointWithinTolerance": false
+      },
+      "nativeSpeakerTransport": {
+        "passed": true,
+        "minCaptureWallMs": 51143,
+        "maxCaptureWallMs": 51334,
+        "requestedWindowMs": 48375,
+        "decodedSampleMs": 50457,
+        "firstFrameMs": 0,
+        "lastFrameEndMs": 50456.96145124717,
+        "coveredByThirdMs": [
+          16125,
+          16125,
+          15410
+        ],
+        "windowCoveragePercent": 98.52
+      },
+      "measuredDirections": {
+        "decodedFrameAdvance": 20,
+        "audioBeforeCutAndAfterReturn": 20,
+        "audioWithPassingSpeakerTransportWhereRelevant": 20,
+        "androidUplinkWithPreAndPostAudio": 4,
+        "androidUplinkWithSignalInFinalThird": 4,
+        "unaffectedAndroidUplinkWithSignalEveryThird": 3,
+        "nativeSpeakerWithPreAndPostTone": 4
+      },
+      "lastAndroidPositiveBoundsAfterReturnMs": {
+        "keeper<-android": [
+          33890,
+          39729
+        ],
+        "desktop<-android": [
+          23604,
+          39729
+        ],
+        "guest-2<-android": [
+          32610,
+          39729
+        ],
+        "guest-3<-android": [
+          33692,
+          39729
+        ]
+      },
+      "androidTransportEvents": [
+        {
+          "ms": -1658,
+          "state": "DISCONNECTED",
+          "link": 1
+        },
+        {
+          "ms": 13433,
+          "state": "CONNECTING",
+          "link": 3
+        },
+        {
+          "ms": 13735,
+          "state": "CONNECTED",
+          "link": 3
+        }
+      ],
+      "audioPositivesByThird": {
+        "android<-desktop": [
+          7,
+          94,
+          153
+        ],
+        "android<-guest-2": [
+          156,
+          157,
+          149
+        ],
+        "android<-guest-3": [
+          147,
+          151,
+          140
+        ],
+        "android<-keeper": [
+          158,
+          159,
+          148
+        ],
+        "desktop<-android": [
+          0,
+          72,
+          58
+        ],
+        "desktop<-guest-2": [
+          4,
+          23,
+          126
+        ],
+        "desktop<-guest-3": [
+          5,
+          66,
+          123
+        ],
+        "desktop<-keeper": [
+          4,
+          4,
+          108
+        ],
+        "guest-2<-android": [
+          51,
+          54,
+          15
+        ],
+        "guest-2<-desktop": [
+          0,
+          5,
+          30
+        ],
+        "guest-2<-guest-3": [
+          54,
+          61,
+          30
+        ],
+        "guest-2<-keeper": [
+          54,
+          61,
+          30
+        ],
+        "guest-3<-android": [
+          41,
+          55,
+          17
+        ],
+        "guest-3<-desktop": [
+          0,
+          21,
+          27
+        ],
+        "guest-3<-guest-2": [
+          49,
+          65,
+          27
+        ],
+        "guest-3<-keeper": [
+          49,
+          65,
+          27
+        ],
+        "keeper<-android": [
+          52,
+          55,
+          14
+        ],
+        "keeper<-desktop": [
+          0,
+          0,
+          19
+        ],
+        "keeper<-guest-2": [
+          54,
+          60,
+          22
+        ],
+        "keeper<-guest-3": [
+          54,
+          60,
+          22
+        ]
+      },
+      "androidHalPeriodMultiplier": 8,
+      "nativeToneWindows": {
+        "android<-keeper": {
+          "analysed": 477,
+          "detected": 465
+        },
+        "android<-desktop": {
+          "analysed": 477,
+          "detected": 254
+        },
+        "android<-guest-2": {
+          "analysed": 477,
+          "detected": 462
+        },
+        "android<-guest-3": {
+          "analysed": 477,
+          "detected": 438
+        }
+      },
+      "nativeFrameReadingGapsMs": {
+        "android<-keeper": 2542,
+        "android<-desktop": 16984,
+        "android<-guest-2": 2542,
+        "android<-guest-3": 2542
+      },
+      "paths": {
+        "android<-desktop": [
+          -96,
+          14158,
+          22200,
+          19533,
+          70842,
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        "android<-guest-2": [
+          -96,
+          58,
+          772,
+          2570,
+          70842,
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        "android<-guest-3": [
+          -96,
+          58,
+          772,
+          2570,
+          70842,
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        "android<-keeper": [
+          -96,
+          58,
+          772,
+          2570,
+          70842,
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        "desktop<-android": [
+          -23,
+          13955,
+          22624,
+          13827,
+          null,
+          22554,
+          -6.2,
+          12698,
+          196,
+          63
+        ],
+        "desktop<-guest-2": [
+          -23,
+          20857,
+          29020,
+          21127,
+          null,
+          29855,
+          -17,
+          12190,
+          135,
+          101
+        ],
+        "desktop<-guest-3": [
+          -23,
+          15532,
+          23572,
+          15769,
+          null,
+          24496,
+          -17.1,
+          12069,
+          108,
+          87
+        ],
+        "desktop<-keeper": [
+          -24,
+          21825,
+          29988,
+          21854,
+          null,
+          30823,
+          -17.2,
+          12190,
+          161,
+          112
+        ],
+        "guest-2<-android": [
+          -540,
+          440,
+          7119,
+          523,
+          null,
+          2086,
+          -6,
+          6299,
+          25,
+          0
+        ],
+        "guest-2<-desktop": [
+          -540,
+          20854,
+          30040,
+          21493,
+          null,
+          29279,
+          -17.1,
+          7057,
+          27,
+          83
+        ],
+        "guest-2<-guest-3": [
+          -540,
+          440,
+          1107,
+          523,
+          null,
+          2086,
+          -17.1,
+          0,
+          0,
+          0
+        ],
+        "guest-2<-keeper": [
+          -540,
+          439,
+          1110,
+          521,
+          null,
+          2078,
+          -17.2,
+          0,
+          0,
+          0
+        ],
+        "guest-3<-android": [
+          -280,
+          290,
+          6037,
+          76,
+          null,
+          1553,
+          -6.2,
+          5291,
+          28,
+          0
+        ],
+        "guest-3<-desktop": [
+          -280,
+          15561,
+          24487,
+          15855,
+          null,
+          24377,
+          -17.1,
+          5506,
+          17,
+          76
+        ],
+        "guest-3<-guest-2": [
+          -280,
+          290,
+          1481,
+          77,
+          null,
+          1553,
+          -17.1,
+          0,
+          0,
+          0
+        ],
+        "guest-3<-keeper": [
+          -280,
+          287,
+          1478,
+          76,
+          null,
+          2073,
+          -17.1,
+          0,
+          0,
+          0
+        ],
+        "keeper<-android": [
+          -165,
+          100,
+          5839,
+          392,
+          null,
+          2192,
+          -5.5,
+          4625,
+          15,
+          0
+        ],
+        "keeper<-desktop": [
+          -165,
+          26697,
+          35508,
+          26414,
+          null,
+          34593,
+          -17.1,
+          6872,
+          34,
+          83
+        ],
+        "keeper<-guest-2": [
+          -165,
+          100,
+          1985,
+          391,
+          null,
+          2192,
+          -17.1,
+          0,
+          0,
+          0
+        ],
+        "keeper<-guest-3": [
+          -165,
+          100,
+          1985,
+          392,
+          null,
+          2193,
+          -17.1,
+          0,
+          0,
+          0
+        ]
+      }
+    },
+    {
+      "log": "03-196-attempt-1.log",
+      "desktopWeb": "0.1.196",
+      "android": "0.6.192",
+      "sha256": {
+        "desktopZip": "bab595a8f44cde14d202d1ebc8d9f10b10e75f281ce6391a2ffe03f291197d71",
+        "webTree": "5b31b0d0f0bed3e4ae49a032a344b0d607e2dab3cc8347689a214e1a1950ac87",
+        "androidApk": "cf8edb9b50ae617c1153b1f15e1ff410faedfd5560a1a07ad2647f2a21e0a99a",
+        "nodeAdapter": "6a985a75cec1736372a78281d962a5b421434df695a723f04fd2b75ef64c83a0",
+        "linkRelay": "3bd7c49ed2feae16aaec1d00beaa4ce12a5f0cf6741c9e4f3d93b4dfcdc58f94",
+        "emulatorMicrophoneWav": "b4bf06efd5e4dcfe7867321b65253cbb28d57acee68ea72c15d3ced99df45c21"
+      },
+      "interruptionMs": 8337,
+      "completeRoomMs": 20938,
+      "twoRoomWindowsPassed": true,
+      "roomCheck": "shortfall",
+      "failure": null,
+      "positiveAndroidFrameCheckpoint": "pass",
+      "browserDesktopChat": "pass",
+      "androidChatMessages": 2,
+      "unaffectedRoomSocketCloses": 0,
+      "desktopSignedAccessMs": 1611,
+      "desktopCredentialsMs": 4110,
+      "desktopFirstConnectedMs": {
+        "android": 6807,
+        "guest-2": 8435,
+        "guest-3": 8742,
+        "keeper": 9692
+      },
+      "rendererSampling": [
+        {
+          "receiver": "keeper",
+          "samples": 133,
+          "longestIntervalMs": 980,
+          "clockRoundTripMs": 17
+        },
+        {
+          "receiver": "desktop",
+          "samples": 267,
+          "longestIntervalMs": 146,
+          "clockRoundTripMs": 2
+        },
+        {
+          "receiver": "guest-2",
+          "samples": 134,
+          "longestIntervalMs": 854,
+          "clockRoundTripMs": 12
+        },
+        {
+          "receiver": "guest-3",
+          "samples": 134,
+          "longestIntervalMs": 799,
+          "clockRoundTripMs": 181
+        }
+      ],
+      "nativeSpeaker": {
+        "source": "virtual-speaker-wav",
+        "periodMs": 100,
+        "startRoundTripMs": 61,
+        "stopRoundTripMs": 65,
+        "durationMs": 32368.625,
+        "audioEndMinusStopMs": -555,
+        "endpointToleranceMs": 163.0,
+        "endpointWithinTolerance": false
+      },
+      "nativeSpeakerTransport": {
+        "passed": false,
+        "minCaptureWallMs": 32861,
+        "maxCaptureWallMs": 32987,
+        "requestedWindowMs": 30073,
+        "decodedSampleMs": 32369,
+        "firstFrameMs": 0,
+        "lastFrameEndMs": 32368.61678004535,
+        "coveredByThirdMs": [
+          10024,
+          10024,
+          9502
+        ],
+        "windowCoveragePercent": 98.26
+      },
+      "measuredDirections": {
+        "decodedFrameAdvance": 20,
+        "audioBeforeCutAndAfterReturn": 20,
+        "audioWithPassingSpeakerTransportWhereRelevant": 16,
+        "androidUplinkWithPreAndPostAudio": 4,
+        "androidUplinkWithSignalInFinalThird": 4,
+        "unaffectedAndroidUplinkWithSignalEveryThird": 3,
+        "nativeSpeakerWithPreAndPostTone": 4
+      },
+      "lastAndroidPositiveBoundsAfterReturnMs": {
+        "keeper<-android": [
+          20755,
+          21736
+        ],
+        "desktop<-android": [
+          11711,
+          21736
+        ],
+        "guest-2<-android": [
+          20723,
+          21736
+        ],
+        "guest-3<-android": [
+          20690,
+          21736
+        ]
+      },
+      "androidTransportEvents": [
+        {
+          "ms": -1117,
+          "state": "DISCONNECTED",
+          "link": 1
+        },
+        {
+          "ms": 5595,
+          "state": "CONNECTING",
+          "link": 3
+        },
+        {
+          "ms": 6747,
+          "state": "CONNECTED",
+          "link": 3
+        }
+      ],
+      "audioPositivesByThird": {
+        "android<-desktop": [
+          7,
+          45,
+          95
+        ],
+        "android<-guest-2": [
+          96,
+          99,
+          91
+        ],
+        "android<-guest-3": [
+          97,
+          96,
+          88
+        ],
+        "android<-keeper": [
+          94,
+          96,
+          91
+        ],
+        "desktop<-android": [
+          1,
+          36,
+          70
+        ],
+        "desktop<-guest-2": [
+          3,
+          27,
+          81
+        ],
+        "desktop<-guest-3": [
+          3,
+          24,
+          79
+        ],
+        "desktop<-keeper": [
+          3,
+          17,
+          80
+        ],
+        "guest-2<-android": [
+          48,
+          34,
+          26
+        ],
+        "guest-2<-desktop": [
+          0,
+          8,
+          30
+        ],
+        "guest-2<-guest-3": [
+          56,
+          40,
+          30
+        ],
+        "guest-2<-keeper": [
+          56,
+          40,
+          30
+        ],
+        "guest-3<-android": [
+          51,
+          39,
+          20
+        ],
+        "guest-3<-desktop": [
+          1,
+          12,
+          23
+        ],
+        "guest-3<-guest-2": [
+          60,
+          44,
+          23
+        ],
+        "guest-3<-keeper": [
+          60,
+          44,
+          23
+        ],
+        "keeper<-android": [
+          50,
+          35,
+          23
+        ],
+        "keeper<-desktop": [
+          1,
+          4,
+          27
+        ],
+        "keeper<-guest-2": [
+          58,
+          40,
+          27
+        ],
+        "keeper<-guest-3": [
+          58,
+          40,
+          27
+        ]
+      },
+      "androidHalPeriodMultiplier": 8,
+      "nativeToneWindows": {
+        "android<-keeper": {
+          "analysed": 295,
+          "detected": 281
+        },
+        "android<-desktop": {
+          "analysed": 295,
+          "detected": 147
+        },
+        "android<-guest-2": {
+          "analysed": 295,
+          "detected": 286
+        },
+        "android<-guest-3": {
+          "analysed": 295,
+          "detected": 281
+        }
+      },
+      "nativeFrameReadingGapsMs": {
+        "android<-keeper": 2570,
+        "android<-desktop": 9386,
+        "android<-guest-2": 2570,
+        "android<-guest-3": 2570
+      },
+      "paths": {
+        "android<-desktop": [
+          -17,
+          7246,
+          14900,
+          12233,
+          49643,
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        "android<-guest-2": [
+          -17,
+          46,
+          591,
+          2823,
+          49643,
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        "android<-guest-3": [
+          -17,
+          46,
+          591,
+          2823,
+          49643,
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        "android<-keeper": [
+          -17,
+          46,
+          591,
+          2823,
+          49643,
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        "desktop<-android": [
+          -91,
+          7051,
+          15343,
+          7005,
+          null,
+          15432,
+          -6.5,
+          15101,
+          137,
+          0
+        ],
+        "desktop<-guest-2": [
+          -91,
+          8525,
+          16573,
+          8716,
+          null,
+          17143,
+          -17.1,
+          16333,
+          133,
+          0
+        ],
+        "desktop<-guest-3": [
+          -90,
+          8889,
+          16937,
+          8959,
+          null,
+          17385,
+          -17.1,
+          16696,
+          138,
+          0
+        ],
+        "desktop<-keeper": [
+          -91,
+          9741,
+          17789,
+          9935,
+          null,
+          18362,
+          -17,
+          11991,
+          118,
+          26
+        ],
+        "guest-2<-android": [
+          -275,
+          149,
+          1013,
+          280,
+          null,
+          1197,
+          -6.4,
+          262,
+          18,
+          0
+        ],
+        "guest-2<-desktop": [
+          -275,
+          9013,
+          17625,
+          9015,
+          null,
+          16574,
+          -17.1,
+          4652,
+          43,
+          45
+        ],
+        "guest-2<-guest-3": [
+          -274,
+          149,
+          854,
+          280,
+          null,
+          1197,
+          -17.1,
+          0,
+          0,
+          0
+        ],
+        "guest-2<-keeper": [
+          -275,
+          149,
+          855,
+          280,
+          null,
+          1196,
+          -17.1,
+          0,
+          0,
+          0
+        ],
+        "guest-3<-android": [
+          -642,
+          74,
+          1046,
+          172,
+          null,
+          1200,
+          -6.2,
+          194,
+          17,
+          0
+        ],
+        "guest-3<-desktop": [
+          -642,
+          8921,
+          17101,
+          9171,
+          null,
+          16709,
+          -17.1,
+          6548,
+          59,
+          32
+        ],
+        "guest-3<-guest-2": [
+          -642,
+          74,
+          971,
+          172,
+          null,
+          1479,
+          -17,
+          0,
+          0,
+          0
+        ],
+        "guest-3<-keeper": [
+          -642,
+          74,
+          971,
+          172,
+          null,
+          1183,
+          -17,
+          0,
+          0,
+          0
+        ],
+        "keeper<-android": [
+          -182,
+          51,
+          981,
+          52,
+          null,
+          1363,
+          -6,
+          169,
+          17,
+          0
+        ],
+        "keeper<-desktop": [
+          -182,
+          10274,
+          18340,
+          10331,
+          null,
+          18377,
+          -17.1,
+          6358,
+          45,
+          48
+        ],
+        "keeper<-guest-2": [
+          -182,
+          51,
+          981,
+          51,
+          null,
+          1363,
+          -17,
+          0,
+          0,
+          0
+        ],
+        "keeper<-guest-3": [
+          -182,
+          51,
+          980,
+          52,
+          null,
+          1364,
+          -17.1,
+          0,
+          0,
+          0
+        ]
+      },
+      "externalAndroidHal": {
+        "coveredMeasurementWindow": true,
+        "readerExitedEarly": false,
+        "beforeCut10s": {
+          "pcmIOError": 0,
+          "otherPcmError": 0,
+          "lateNotices": 25,
+          "insertedMs": 400.0,
+          "fallback": 0
+        },
+        "thirds": [
+          {
+            "pcmIOError": 0,
+            "otherPcmError": 0,
+            "lateNotices": 20,
+            "insertedMs": 320.0,
+            "fallback": 0
+          },
+          {
+            "pcmIOError": 0,
+            "otherPcmError": 0,
+            "lateNotices": 8,
+            "insertedMs": 128.0,
+            "fallback": 0
+          },
+          {
+            "pcmIOError": 0,
+            "otherPcmError": 0,
+            "lateNotices": 18,
+            "insertedMs": 288.0,
+            "fallback": 0
+          }
+        ],
+        "afterWindow10s": {
+          "pcmIOError": 0,
+          "otherPcmError": 0,
+          "lateNotices": 17,
+          "insertedMs": 272.0,
+          "fallback": 0
+        },
+        "streamRecorderEventCounts": {},
+        "recorderTaggedLines": 0,
+        "clockRoundTripMs": [
+          107,
+          88
+        ],
+        "clockOffsetChangeMs": -21,
+        "restoreLogPollMs": 162,
+        "stopFileClockCrosscheckMs": 26
+      }
+    },
+    {
+      "log": "04-197-attempt-1.log",
+      "desktopWeb": "0.1.197",
+      "android": "0.6.192",
+      "sha256": {
+        "desktopZip": "0b971924879a535d2fd3a7e64ad6a59328c269bca9a93d905a7c81bd83fa5803",
+        "webTree": "d0247263141704c796def4e9c5d787ec9b90bfd6b6bb85abad220b9cc1898c0f",
+        "androidApk": "cf8edb9b50ae617c1153b1f15e1ff410faedfd5560a1a07ad2647f2a21e0a99a",
+        "nodeAdapter": "6a985a75cec1736372a78281d962a5b421434df695a723f04fd2b75ef64c83a0",
+        "linkRelay": "3bd7c49ed2feae16aaec1d00beaa4ce12a5f0cf6741c9e4f3d93b4dfcdc58f94",
+        "emulatorMicrophoneWav": "b4bf06efd5e4dcfe7867321b65253cbb28d57acee68ea72c15d3ced99df45c21"
+      },
+      "interruptionMs": 8440,
+      "completeRoomMs": 26446,
+      "twoRoomWindowsPassed": true,
+      "roomCheck": "shortfall",
+      "failure": null,
+      "positiveAndroidFrameCheckpoint": "pass",
+      "browserDesktopChat": "pass",
+      "androidChatMessages": 2,
+      "unaffectedRoomSocketCloses": 0,
+      "desktopSignedAccessMs": 1165,
+      "desktopCredentialsMs": 4068,
+      "desktopFirstConnectedMs": {
+        "keeper": 7397,
+        "android": 15006,
+        "guest-3": 16926,
+        "guest-2": 18574
+      },
+      "rendererSampling": [
+        {
+          "receiver": "keeper",
+          "samples": 167,
+          "longestIntervalMs": 1225,
+          "clockRoundTripMs": 201
+        },
+        {
+          "receiver": "desktop",
+          "samples": 306,
+          "longestIntervalMs": 148,
+          "clockRoundTripMs": 2
+        },
+        {
+          "receiver": "guest-2",
+          "samples": 168,
+          "longestIntervalMs": 1166,
+          "clockRoundTripMs": 332
+        },
+        {
+          "receiver": "guest-3",
+          "samples": 166,
+          "longestIntervalMs": 1146,
+          "clockRoundTripMs": 340
+        }
+      ],
+      "nativeSpeaker": {
+        "source": "virtual-speaker-wav",
+        "periodMs": 100,
+        "startRoundTripMs": 121,
+        "stopRoundTripMs": 75,
+        "durationMs": 37198.375,
+        "audioEndMinusStopMs": -751,
+        "endpointToleranceMs": 198.0,
+        "endpointWithinTolerance": false
+      },
+      "nativeSpeakerTransport": {
+        "passed": false,
+        "minCaptureWallMs": 37851,
+        "maxCaptureWallMs": 38047,
+        "requestedWindowMs": 35395,
+        "decodedSampleMs": 37198,
+        "firstFrameMs": 0,
+        "lastFrameEndMs": 37198.36734693877,
+        "coveredByThirdMs": [
+          11798,
+          11798,
+          11087
+        ],
+        "windowCoveragePercent": 97.99
+      },
+      "measuredDirections": {
+        "decodedFrameAdvance": 20,
+        "audioBeforeCutAndAfterReturn": 20,
+        "audioWithPassingSpeakerTransportWhereRelevant": 16,
+        "androidUplinkWithPreAndPostAudio": 4,
+        "androidUplinkWithSignalInFinalThird": 4,
+        "unaffectedAndroidUplinkWithSignalEveryThird": 3,
+        "nativeSpeakerWithPreAndPostTone": 4
+      },
+      "lastAndroidPositiveBoundsAfterReturnMs": {
+        "keeper<-android": [
+          25728,
+          26955
+        ],
+        "desktop<-android": [
+          15533,
+          26955
+        ],
+        "guest-2<-android": [
+          25404,
+          26955
+        ],
+        "guest-3<-android": [
+          25804,
+          26955
+        ]
+      },
+      "androidTransportEvents": [
+        {
+          "ms": -2294,
+          "state": "DISCONNECTED",
+          "link": 1
+        },
+        {
+          "ms": 14829,
+          "state": "CONNECTING",
+          "link": 4
+        },
+        {
+          "ms": 14977,
+          "state": "CONNECTED",
+          "link": 4
+        }
+      ],
+      "audioPositivesByThird": {
+        "android<-desktop": [
+          8,
+          1,
+          108
+        ],
+        "android<-guest-2": [
+          118,
+          116,
+          98
+        ],
+        "android<-guest-3": [
+          117,
+          116,
+          101
+        ],
+        "android<-keeper": [
+          117,
+          118,
+          107
+        ],
+        "desktop<-android": [
+          3,
+          0,
+          80
+        ],
+        "desktop<-guest-2": [
+          7,
+          0,
+          64
+        ],
+        "desktop<-guest-3": [
+          1,
+          0,
+          79
+        ],
+        "desktop<-keeper": [
+          6,
+          63,
+          92
+        ],
+        "guest-2<-android": [
+          59,
+          59,
+          25
+        ],
+        "guest-2<-desktop": [
+          1,
+          0,
+          22
+        ],
+        "guest-2<-guest-3": [
+          67,
+          66,
+          28
+        ],
+        "guest-2<-keeper": [
+          67,
+          66,
+          28
+        ],
+        "guest-3<-android": [
+          60,
+          56,
+          25
+        ],
+        "guest-3<-desktop": [
+          0,
+          0,
+          26
+        ],
+        "guest-3<-guest-2": [
+          64,
+          63,
+          30
+        ],
+        "guest-3<-keeper": [
+          64,
+          63,
+          30
+        ],
+        "keeper<-android": [
+          61,
+          55,
+          26
+        ],
+        "keeper<-desktop": [
+          1,
+          40,
+          30
+        ],
+        "keeper<-guest-2": [
+          67,
+          62,
+          30
+        ],
+        "keeper<-guest-3": [
+          67,
+          62,
+          30
+        ]
+      },
+      "androidHalPeriodMultiplier": 8,
+      "nativeToneWindows": {
+        "android<-keeper": {
+          "analysed": 346,
+          "detected": 342
+        },
+        "android<-desktop": {
+          "analysed": 346,
+          "detected": 117
+        },
+        "android<-guest-2": {
+          "analysed": 346,
+          "detected": 332
+        },
+        "android<-guest-3": {
+          "analysed": 346,
+          "detected": 334
+        }
+      },
+      "nativeFrameReadingGapsMs": {
+        "android<-keeper": 2639,
+        "android<-desktop": 21219,
+        "android<-guest-2": 2639,
+        "android<-guest-3": 2639
+      },
+      "paths": {
+        "android<-desktop": [
+          -14,
+          15146,
+          22800,
+          21889,
+          59482,
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        "android<-guest-2": [
+          -14,
+          46,
+          810,
+          3023,
+          59482,
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        "android<-guest-3": [
+          -14,
+          46,
+          810,
+          3023,
+          59482,
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        "android<-keeper": [
+          -14,
+          46,
+          810,
+          3023,
+          59482,
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        "desktop<-android": [
+          -116,
+          15533,
+          23721,
+          15276,
+          null,
+          23976,
+          -6.6,
+          12038,
+          117,
+          86
+        ],
+        "desktop<-guest-2": [
+          -116,
+          18675,
+          26376,
+          18971,
+          null,
+          27428,
+          -17.1,
+          11553,
+          130,
+          85
+        ],
+        "desktop<-guest-3": [
+          -116,
+          17159,
+          25593,
+          17502,
+          null,
+          26202,
+          -17.1,
+          12282,
+          123,
+          83
+        ],
+        "desktop<-keeper": [
+          -116,
+          7477,
+          15298,
+          7487,
+          null,
+          16187,
+          -17.2,
+          11674,
+          108,
+          17
+        ],
+        "guest-2<-android": [
+          -122,
+          171,
+          1551,
+          220,
+          null,
+          2047,
+          -6,
+          173,
+          18,
+          0
+        ],
+        "guest-2<-desktop": [
+          -122,
+          19328,
+          27609,
+          19668,
+          null,
+          27954,
+          -17.1,
+          5738,
+          42,
+          96
+        ],
+        "guest-2<-guest-3": [
+          -122,
+          171,
+          1166,
+          220,
+          null,
+          2002,
+          -17.1,
+          0,
+          0,
+          0
+        ],
+        "guest-2<-keeper": [
+          -122,
+          171,
+          1166,
+          220,
+          null,
+          2005,
+          -17.2,
+          0,
+          0,
+          0
+        ],
+        "guest-3<-android": [
+          -65,
+          74,
+          1151,
+          149,
+          null,
+          1854,
+          -6.1,
+          169,
+          16,
+          0
+        ],
+        "guest-3<-desktop": [
+          -65,
+          17596,
+          26101,
+          17918,
+          null,
+          26096,
+          -17.1,
+          6316,
+          42,
+          89
+        ],
+        "guest-3<-guest-2": [
+          -65,
+          74,
+          1151,
+          149,
+          null,
+          1860,
+          -17.1,
+          0,
+          0,
+          0
+        ],
+        "guest-3<-keeper": [
+          -65,
+          74,
+          1148,
+          149,
+          null,
+          1854,
+          -17.1,
+          0,
+          0,
+          0
+        ],
+        "keeper<-android": [
+          -481,
+          206,
+          1227,
+          81,
+          null,
+          1757,
+          -6.1,
+          550,
+          17,
+          0
+        ],
+        "keeper<-desktop": [
+          -481,
+          7452,
+          15741,
+          8120,
+          null,
+          16258,
+          -17.1,
+          5692,
+          41,
+          47
+        ],
+        "keeper<-guest-2": [
+          -481,
+          206,
+          1227,
+          82,
+          null,
+          1754,
+          -17,
+          0,
+          0,
+          0
+        ],
+        "keeper<-guest-3": [
+          -481,
+          206,
+          1227,
+          82,
+          null,
+          1757,
+          -17.1,
+          0,
+          0,
+          0
+        ]
+      },
+      "externalAndroidHal": {
+        "coveredMeasurementWindow": true,
+        "readerExitedEarly": false,
+        "beforeCut10s": {
+          "pcmIOError": 0,
+          "otherPcmError": 0,
+          "lateNotices": 14,
+          "insertedMs": 224.0,
+          "fallback": 0
+        },
+        "thirds": [
+          {
+            "pcmIOError": 0,
+            "otherPcmError": 0,
+            "lateNotices": 19,
+            "insertedMs": 304.0,
+            "fallback": 0
+          },
+          {
+            "pcmIOError": 0,
+            "otherPcmError": 0,
+            "lateNotices": 12,
+            "insertedMs": 192.0,
+            "fallback": 0
+          },
+          {
+            "pcmIOError": 0,
+            "otherPcmError": 0,
+            "lateNotices": 12,
+            "insertedMs": 192.0,
+            "fallback": 0
+          }
+        ],
+        "afterWindow10s": {
+          "pcmIOError": 0,
+          "otherPcmError": 0,
+          "lateNotices": 5,
+          "insertedMs": 80.0,
+          "fallback": 0
+        },
+        "streamRecorderEventCounts": {},
+        "recorderTaggedLines": 0,
+        "clockRoundTripMs": [
+          69,
+          160
+        ],
+        "clockOffsetChangeMs": -33,
+        "restoreLogPollMs": 167,
+        "stopFileClockCrosscheckMs": -59
+      }
+    },
+    {
+      "log": "05-197-attempt-1.log",
+      "desktopWeb": "0.1.197",
+      "android": "0.6.192",
+      "sha256": {
+        "desktopZip": "0b971924879a535d2fd3a7e64ad6a59328c269bca9a93d905a7c81bd83fa5803",
+        "webTree": "d0247263141704c796def4e9c5d787ec9b90bfd6b6bb85abad220b9cc1898c0f",
+        "androidApk": "cf8edb9b50ae617c1153b1f15e1ff410faedfd5560a1a07ad2647f2a21e0a99a",
+        "nodeAdapter": "6a985a75cec1736372a78281d962a5b421434df695a723f04fd2b75ef64c83a0",
+        "linkRelay": "3bd7c49ed2feae16aaec1d00beaa4ce12a5f0cf6741c9e4f3d93b4dfcdc58f94",
+        "emulatorMicrophoneWav": "b4bf06efd5e4dcfe7867321b65253cbb28d57acee68ea72c15d3ced99df45c21"
+      },
+      "interruptionMs": 8413,
+      "completeRoomMs": 17802,
+      "twoRoomWindowsPassed": true,
+      "roomCheck": "shortfall",
+      "failure": null,
+      "positiveAndroidFrameCheckpoint": "pass",
+      "browserDesktopChat": "pass",
+      "androidChatMessages": 2,
+      "unaffectedRoomSocketCloses": 0,
+      "desktopSignedAccessMs": 2342,
+      "desktopCredentialsMs": 3972,
+      "desktopFirstConnectedMs": {
+        "guest-3": 8324,
+        "android": 8557,
+        "guest-2": 8722,
+        "keeper": 9010
+      },
+      "rendererSampling": [
+        {
+          "receiver": "keeper",
+          "samples": 127,
+          "longestIntervalMs": 924,
+          "clockRoundTripMs": 24
+        },
+        {
+          "receiver": "desktop",
+          "samples": 236,
+          "longestIntervalMs": 156,
+          "clockRoundTripMs": 1
+        },
+        {
+          "receiver": "guest-2",
+          "samples": 130,
+          "longestIntervalMs": 753,
+          "clockRoundTripMs": 155
+        },
+        {
+          "receiver": "guest-3",
+          "samples": 136,
+          "longestIntervalMs": 927,
+          "clockRoundTripMs": 109
+        }
+      ],
+      "nativeSpeaker": {
+        "source": "virtual-speaker-wav",
+        "periodMs": 100,
+        "startRoundTripMs": 66,
+        "stopRoundTripMs": 143,
+        "durationMs": 28467.75,
+        "audioEndMinusStopMs": -755,
+        "endpointToleranceMs": 204.5,
+        "endpointWithinTolerance": false
+      },
+      "nativeSpeakerTransport": {
+        "passed": false,
+        "minCaptureWallMs": 29118,
+        "maxCaptureWallMs": 29327,
+        "requestedWindowMs": 26568,
+        "decodedSampleMs": 28468,
+        "firstFrameMs": 0,
+        "lastFrameEndMs": 28467.66439909297,
+        "coveredByThirdMs": [
+          8856,
+          8856,
+          8174
+        ],
+        "windowCoveragePercent": 97.43
+      },
+      "measuredDirections": {
+        "decodedFrameAdvance": 20,
+        "audioBeforeCutAndAfterReturn": 16,
+        "audioWithPassingSpeakerTransportWhereRelevant": 12,
+        "androidUplinkWithPreAndPostAudio": 0,
+        "androidUplinkWithSignalInFinalThird": 0,
+        "unaffectedAndroidUplinkWithSignalEveryThird": 0,
+        "nativeSpeakerWithPreAndPostTone": 4
+      },
+      "lastAndroidPositiveBoundsAfterReturnMs": {
+        "keeper<-android": [
+          -7609,
+          0
+        ],
+        "desktop<-android": [
+          -8328,
+          0
+        ],
+        "guest-2<-android": [
+          -7653,
+          0
+        ],
+        "guest-3<-android": [
+          -7760,
+          0
+        ]
+      },
+      "androidTransportEvents": [
+        {
+          "ms": -2280,
+          "state": "DISCONNECTED",
+          "link": 1
+        },
+        {
+          "ms": 5399,
+          "state": "CONNECTING",
+          "link": 3
+        },
+        {
+          "ms": 8563,
+          "state": "CONNECTED",
+          "link": 3
+        }
+      ],
+      "audioPositivesByThird": {
+        "android<-desktop": [
+          8,
+          8,
+          80
+        ],
+        "android<-guest-2": [
+          85,
+          86,
+          75
+        ],
+        "android<-guest-3": [
+          83,
+          85,
+          78
+        ],
+        "android<-keeper": [
+          89,
+          88,
+          81
+        ],
+        "desktop<-android": [
+          1,
+          0,
+          0
+        ],
+        "desktop<-guest-2": [
+          4,
+          4,
+          72
+        ],
+        "desktop<-guest-3": [
+          3,
+          7,
+          72
+        ],
+        "desktop<-keeper": [
+          3,
+          2,
+          72
+        ],
+        "guest-2<-android": [
+          3,
+          0,
+          0
+        ],
+        "guest-2<-desktop": [
+          1,
+          1,
+          29
+        ],
+        "guest-2<-guest-3": [
+          40,
+          48,
+          29
+        ],
+        "guest-2<-keeper": [
+          40,
+          48,
+          29
+        ],
+        "guest-3<-android": [
+          5,
+          0,
+          0
+        ],
+        "guest-3<-desktop": [
+          2,
+          1,
+          37
+        ],
+        "guest-3<-guest-2": [
+          40,
+          45,
+          37
+        ],
+        "guest-3<-keeper": [
+          40,
+          45,
+          37
+        ],
+        "keeper<-android": [
+          3,
+          0,
+          0
+        ],
+        "keeper<-desktop": [
+          0,
+          1,
+          30
+        ],
+        "keeper<-guest-2": [
+          41,
+          45,
+          30
+        ],
+        "keeper<-guest-3": [
+          41,
+          45,
+          30
+        ]
+      },
+      "androidHalPeriodMultiplier": 8,
+      "nativeToneWindows": {
+        "android<-keeper": {
+          "analysed": 259,
+          "detected": 258
+        },
+        "android<-desktop": {
+          "analysed": 259,
+          "detected": 96
+        },
+        "android<-guest-2": {
+          "analysed": 259,
+          "detected": 246
+        },
+        "android<-guest-3": {
+          "analysed": 259,
+          "detected": 246
+        }
+      },
+      "nativeFrameReadingGapsMs": {
+        "android<-keeper": 2479,
+        "android<-desktop": 11777,
+        "android<-guest-2": 2479,
+        "android<-guest-3": 2479
+      },
+      "paths": {
+        "android<-desktop": [
+          -82,
+          8505,
+          16200,
+          12615,
+          45353,
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        "android<-guest-2": [
+          -82,
+          5,
+          750,
+          3178,
+          45353,
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        "android<-guest-3": [
+          -82,
+          5,
+          750,
+          3178,
+          45353,
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        "android<-keeper": [
+          -82,
+          5,
+          750,
+          3178,
+          45353,
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        "desktop<-android": [
+          -38,
+          null,
+          26483,
+          8684,
+          null,
+          16937,
+          -7.7,
+          26286,
+          214,
+          0
+        ],
+        "desktop<-guest-2": [
+          -38,
+          8842,
+          16802,
+          8926,
+          null,
+          17422,
+          -17,
+          16557,
+          135,
+          0
+        ],
+        "desktop<-guest-3": [
+          -38,
+          8474,
+          16556,
+          8442,
+          null,
+          16938,
+          -17.1,
+          16311,
+          133,
+          0
+        ],
+        "desktop<-keeper": [
+          -38,
+          9085,
+          17167,
+          9172,
+          null,
+          17910,
+          -17.1,
+          16925,
+          138,
+          0
+        ],
+        "guest-2<-android": [
+          -224,
+          null,
+          25808,
+          94,
+          null,
+          1125,
+          -7.2,
+          25476,
+          114,
+          0
+        ],
+        "guest-2<-desktop": [
+          -224,
+          9170,
+          17258,
+          9191,
+          null,
+          17094,
+          -17.1,
+          7077,
+          60,
+          26
+        ],
+        "guest-2<-guest-3": [
+          -224,
+          114,
+          753,
+          95,
+          null,
+          1124,
+          -17.1,
+          0,
+          0,
+          0
+        ],
+        "guest-2<-keeper": [
+          -224,
+          114,
+          752,
+          92,
+          null,
+          1122,
+          -17.1,
+          0,
+          0,
+          0
+        ],
+        "guest-3<-android": [
+          -467,
+          null,
+          25915,
+          14,
+          null,
+          1234,
+          -5.9,
+          25309,
+          117,
+          0
+        ],
+        "guest-3<-desktop": [
+          -467,
+          9287,
+          17426,
+          9317,
+          null,
+          17453,
+          -17.1,
+          7239,
+          55,
+          27
+        ],
+        "guest-3<-guest-2": [
+          -468,
+          12,
+          926,
+          13,
+          null,
+          1233,
+          -17,
+          0,
+          0,
+          0
+        ],
+        "guest-3<-keeper": [
+          -467,
+          12,
+          927,
+          14,
+          null,
+          1234,
+          -17.1,
+          0,
+          0,
+          0
+        ],
+        "keeper<-android": [
+          -72,
+          null,
+          25764,
+          197,
+          null,
+          1321,
+          -6.2,
+          25132,
+          113,
+          0
+        ],
+        "keeper<-desktop": [
+          -72,
+          9094,
+          17579,
+          9196,
+          null,
+          17140,
+          -17.1,
+          6596,
+          53,
+          32
+        ],
+        "keeper<-guest-2": [
+          -72,
+          199,
+          922,
+          197,
+          null,
+          1321,
+          -17,
+          0,
+          0,
+          0
+        ],
+        "keeper<-guest-3": [
+          -72,
+          199,
+          924,
+          197,
+          null,
+          1321,
+          -17.1,
+          0,
+          0,
+          0
+        ]
+      },
+      "externalAndroidHal": {
+        "coveredMeasurementWindow": true,
+        "readerExitedEarly": false,
+        "beforeCut10s": {
+          "pcmIOError": 0,
+          "otherPcmError": 0,
+          "lateNotices": 9,
+          "insertedMs": 144.0,
+          "fallback": 0
+        },
+        "thirds": [
+          {
+            "pcmIOError": 58,
+            "otherPcmError": 0,
+            "lateNotices": 538,
+            "insertedMs": 8608.0,
+            "fallback": 0
+          },
+          {
+            "pcmIOError": 61,
+            "otherPcmError": 0,
+            "lateNotices": 553,
+            "insertedMs": 8848.0,
+            "fallback": 0
+          },
+          {
+            "pcmIOError": 61,
+            "otherPcmError": 0,
+            "lateNotices": 554,
+            "insertedMs": 8864.0,
+            "fallback": 0
+          }
+        ],
+        "afterWindow10s": {
+          "pcmIOError": 69,
+          "otherPcmError": 0,
+          "lateNotices": 625,
+          "insertedMs": 10000.0,
+          "fallback": 0
+        },
+        "streamRecorderEventCounts": {
+          "recorderStart": 1
+        },
+        "recorderTaggedLines": 18,
+        "clockRoundTripMs": [
+          67,
+          157
+        ],
+        "clockOffsetChangeMs": -41,
+        "restoreLogPollMs": 164,
+        "stopFileClockCrosscheckMs": -65
+      }
+    },
+    {
+      "log": "06-196-attempt-1.log",
+      "desktopWeb": "0.1.196",
+      "android": "0.6.192",
+      "sha256": {
+        "desktopZip": "bab595a8f44cde14d202d1ebc8d9f10b10e75f281ce6391a2ffe03f291197d71",
+        "webTree": "5b31b0d0f0bed3e4ae49a032a344b0d607e2dab3cc8347689a214e1a1950ac87",
+        "androidApk": "cf8edb9b50ae617c1153b1f15e1ff410faedfd5560a1a07ad2647f2a21e0a99a",
+        "nodeAdapter": "6a985a75cec1736372a78281d962a5b421434df695a723f04fd2b75ef64c83a0",
+        "linkRelay": "3bd7c49ed2feae16aaec1d00beaa4ce12a5f0cf6741c9e4f3d93b4dfcdc58f94",
+        "emulatorMicrophoneWav": "b4bf06efd5e4dcfe7867321b65253cbb28d57acee68ea72c15d3ced99df45c21"
+      },
+      "interruptionMs": 8507,
+      "completeRoomMs": 27128,
+      "twoRoomWindowsPassed": true,
+      "roomCheck": "pass",
+      "failure": null,
+      "positiveAndroidFrameCheckpoint": "pass",
+      "browserDesktopChat": "pass",
+      "androidChatMessages": 2,
+      "unaffectedRoomSocketCloses": 0,
+      "desktopSignedAccessMs": 1149,
+      "desktopCredentialsMs": 3911,
+      "desktopFirstConnectedMs": {
+        "android": 6493,
+        "guest-2": 9281,
+        "guest-3": 11784,
+        "keeper": 15618
+      },
+      "rendererSampling": [
+        {
+          "receiver": "keeper",
+          "samples": 97,
+          "longestIntervalMs": 1729,
+          "clockRoundTripMs": 62
+        },
+        {
+          "receiver": "desktop",
+          "samples": 317,
+          "longestIntervalMs": 152,
+          "clockRoundTripMs": 2
+        },
+        {
+          "receiver": "guest-2",
+          "samples": 115,
+          "longestIntervalMs": 1474,
+          "clockRoundTripMs": 258
+        },
+        {
+          "receiver": "guest-3",
+          "samples": 123,
+          "longestIntervalMs": 1415,
+          "clockRoundTripMs": 241
+        }
+      ],
+      "nativeSpeaker": {
+        "source": "virtual-speaker-wav",
+        "periodMs": 100,
+        "startRoundTripMs": 97,
+        "stopRoundTripMs": 62,
+        "durationMs": 38475.5,
+        "audioEndMinusStopMs": -557,
+        "endpointToleranceMs": 179.5,
+        "endpointWithinTolerance": false
+      },
+      "nativeSpeakerTransport": {
+        "passed": true,
+        "minCaptureWallMs": 38953,
+        "maxCaptureWallMs": 39112,
+        "requestedWindowMs": 36298,
+        "decodedSampleMs": 38475,
+        "firstFrameMs": 0,
+        "lastFrameEndMs": 38475.46485260771,
+        "coveredByThirdMs": [
+          12099,
+          12099,
+          11575
+        ],
+        "windowCoveragePercent": 98.56
+      },
+      "measuredDirections": {
+        "decodedFrameAdvance": 20,
+        "audioBeforeCutAndAfterReturn": 20,
+        "audioWithPassingSpeakerTransportWhereRelevant": 20,
+        "androidUplinkWithPreAndPostAudio": 4,
+        "androidUplinkWithSignalInFinalThird": 4,
+        "unaffectedAndroidUplinkWithSignalEveryThird": 3,
+        "nativeSpeakerWithPreAndPostTone": 4
+      },
+      "lastAndroidPositiveBoundsAfterReturnMs": {
+        "keeper<-android": [
+          25799,
+          27791
+        ],
+        "desktop<-android": [
+          15691,
+          27791
+        ],
+        "guest-2<-android": [
+          26274,
+          27791
+        ],
+        "guest-3<-android": [
+          26340,
+          27791
+        ]
+      },
+      "androidTransportEvents": [
+        {
+          "ms": -3452,
+          "state": "DISCONNECTED",
+          "link": 1
+        },
+        {
+          "ms": 5391,
+          "state": "CONNECTING",
+          "link": 3
+        },
+        {
+          "ms": 6423,
+          "state": "CONNECTED",
+          "link": 3
+        }
+      ],
+      "audioPositivesByThird": {
+        "android<-desktop": [
+          7,
+          89,
+          115
+        ],
+        "android<-guest-2": [
+          119,
+          118,
+          111
+        ],
+        "android<-guest-3": [
+          111,
+          115,
+          108
+        ],
+        "android<-keeper": [
+          120,
+          120,
+          114
+        ],
+        "desktop<-android": [
+          4,
+          57,
+          73
+        ],
+        "desktop<-guest-2": [
+          2,
+          51,
+          99
+        ],
+        "desktop<-guest-3": [
+          1,
+          31,
+          98
+        ],
+        "desktop<-keeper": [
+          1,
+          0,
+          98
+        ],
+        "guest-2<-android": [
+          39,
+          31,
+          24
+        ],
+        "guest-2<-desktop": [
+          2,
+          17,
+          31
+        ],
+        "guest-2<-guest-3": [
+          43,
+          35,
+          31
+        ],
+        "guest-2<-keeper": [
+          43,
+          35,
+          31
+        ],
+        "guest-3<-android": [
+          41,
+          33,
+          29
+        ],
+        "guest-3<-desktop": [
+          2,
+          12,
+          35
+        ],
+        "guest-3<-guest-2": [
+          45,
+          37,
+          35
+        ],
+        "guest-3<-keeper": [
+          45,
+          37,
+          35
+        ],
+        "keeper<-android": [
+          31,
+          26,
+          16
+        ],
+        "keeper<-desktop": [
+          2,
+          0,
+          22
+        ],
+        "keeper<-guest-2": [
+          36,
+          35,
+          22
+        ],
+        "keeper<-guest-3": [
+          36,
+          35,
+          22
+        ]
+      },
+      "androidHalPeriodMultiplier": 8,
+      "nativeToneWindows": {
+        "android<-keeper": {
+          "analysed": 357,
+          "detected": 354
+        },
+        "android<-desktop": {
+          "analysed": 357,
+          "detected": 211
+        },
+        "android<-guest-2": {
+          "analysed": 357,
+          "detected": 348
+        },
+        "android<-guest-3": {
+          "analysed": 357,
+          "detected": 334
+        }
+      },
+      "nativeFrameReadingGapsMs": {
+        "android<-keeper": 2466,
+        "android<-desktop": 11839,
+        "android<-guest-2": 2466,
+        "android<-guest-3": 2466
+      },
+      "paths": {
+        "android<-desktop": [
+          -1,
+          6892,
+          14700,
+          12454,
+          57061,
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        "android<-guest-2": [
+          -1,
+          92,
+          600,
+          3018,
+          57061,
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        "android<-guest-3": [
+          -1,
+          92,
+          600,
+          3018,
+          57061,
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        "android<-keeper": [
+          -1,
+          92,
+          600,
+          3018,
+          57061,
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        "desktop<-android": [
+          -65,
+          6811,
+          14897,
+          6697,
+          null,
+          15150,
+          -6.4,
+          14655,
+          161,
+          0
+        ],
+        "desktop<-guest-2": [
+          -66,
+          9377,
+          17707,
+          9621,
+          null,
+          18317,
+          -17,
+          12059,
+          122,
+          21
+        ],
+        "desktop<-guest-3": [
+          -65,
+          11888,
+          20339,
+          12053,
+          null,
+          21501,
+          -17.1,
+          12181,
+          129,
+          36
+        ],
+        "desktop<-keeper": [
+          -66,
+          15706,
+          24157,
+          15787,
+          null,
+          25477,
+          -17.1,
+          12181,
+          122,
+          74
+        ],
+        "guest-2<-android": [
+          -1055,
+          40,
+          1517,
+          32,
+          null,
+          1541,
+          -6.5,
+          0,
+          15,
+          0
+        ],
+        "guest-2<-desktop": [
+          -1056,
+          9939,
+          17597,
+          10698,
+          null,
+          18412,
+          -17.1,
+          4810,
+          21,
+          38
+        ],
+        "guest-2<-guest-3": [
+          -1055,
+          40,
+          1474,
+          32,
+          null,
+          1541,
+          -17.1,
+          0,
+          0,
+          0
+        ],
+        "guest-2<-keeper": [
+          -1056,
+          39,
+          1475,
+          28,
+          null,
+          1539,
+          -17.1,
+          0,
+          0,
+          0
+        ],
+        "guest-3<-android": [
+          -1098,
+          80,
+          1451,
+          92,
+          null,
+          1803,
+          -6.8,
+          293,
+          14,
+          0
+        ],
+        "guest-3<-desktop": [
+          -1097,
+          12212,
+          19786,
+          12342,
+          null,
+          19128,
+          -17.1,
+          5713,
+          29,
+          39
+        ],
+        "guest-3<-guest-2": [
+          -1097,
+          80,
+          1416,
+          92,
+          null,
+          1809,
+          -17,
+          0,
+          0,
+          0
+        ],
+        "guest-3<-keeper": [
+          -1098,
+          80,
+          1414,
+          92,
+          null,
+          1804,
+          -17.1,
+          0,
+          0,
+          0
+        ],
+        "keeper<-android": [
+          -1105,
+          54,
+          1992,
+          163,
+          null,
+          2006,
+          -6.8,
+          829,
+          20,
+          0
+        ],
+        "keeper<-desktop": [
+          -1105,
+          15848,
+          23321,
+          16240,
+          null,
+          23736,
+          -17.1,
+          3467,
+          14,
+          55
+        ],
+        "keeper<-guest-2": [
+          -1105,
+          54,
+          1728,
+          163,
+          null,
+          2004,
+          -17,
+          0,
+          0,
+          0
+        ],
+        "keeper<-guest-3": [
+          -1105,
+          54,
+          1729,
+          165,
+          null,
+          2008,
+          -17.1,
+          0,
+          0,
+          0
+        ]
+      },
+      "externalAndroidHal": {
+        "coveredMeasurementWindow": true,
+        "readerExitedEarly": false,
+        "beforeCut10s": {
+          "pcmIOError": 0,
+          "otherPcmError": 0,
+          "lateNotices": 12,
+          "insertedMs": 192.0,
+          "fallback": 0
+        },
+        "thirds": [
+          {
+            "pcmIOError": 1,
+            "otherPcmError": 0,
+            "lateNotices": 22,
+            "insertedMs": 352.0,
+            "fallback": 0
+          },
+          {
+            "pcmIOError": 0,
+            "otherPcmError": 0,
+            "lateNotices": 14,
+            "insertedMs": 224.0,
+            "fallback": 0
+          },
+          {
+            "pcmIOError": 0,
+            "otherPcmError": 0,
+            "lateNotices": 12,
+            "insertedMs": 192.0,
+            "fallback": 0
+          }
+        ],
+        "afterWindow10s": {
+          "pcmIOError": 0,
+          "otherPcmError": 0,
+          "lateNotices": 14,
+          "insertedMs": 224.0,
+          "fallback": 0
+        },
+        "streamRecorderEventCounts": {
+          "recorderStart": 1
+        },
+        "recorderTaggedLines": 18,
+        "clockRoundTripMs": [
+          65,
+          86
+        ],
+        "clockOffsetChangeMs": -6,
+        "restoreLogPollMs": 161,
+        "stopFileClockCrosscheckMs": 26
+      }
+    },
+    {
+      "log": "07-196-attempt-1.log",
+      "desktopWeb": "0.1.196",
+      "android": "0.6.192",
+      "sha256": {
+        "desktopZip": "bab595a8f44cde14d202d1ebc8d9f10b10e75f281ce6391a2ffe03f291197d71",
+        "webTree": "5b31b0d0f0bed3e4ae49a032a344b0d607e2dab3cc8347689a214e1a1950ac87",
+        "androidApk": "cf8edb9b50ae617c1153b1f15e1ff410faedfd5560a1a07ad2647f2a21e0a99a",
+        "nodeAdapter": "6a985a75cec1736372a78281d962a5b421434df695a723f04fd2b75ef64c83a0",
+        "linkRelay": "3bd7c49ed2feae16aaec1d00beaa4ce12a5f0cf6741c9e4f3d93b4dfcdc58f94",
+        "emulatorMicrophoneWav": "b4bf06efd5e4dcfe7867321b65253cbb28d57acee68ea72c15d3ced99df45c21"
+      },
+      "interruptionMs": 8405,
+      "completeRoomMs": 20737,
+      "twoRoomWindowsPassed": true,
+      "roomCheck": "shortfall",
+      "failure": null,
+      "positiveAndroidFrameCheckpoint": "pass",
+      "browserDesktopChat": "pass",
+      "androidChatMessages": 2,
+      "unaffectedRoomSocketCloses": 0,
+      "desktopSignedAccessMs": 348,
+      "desktopCredentialsMs": 4169,
+      "desktopFirstConnectedMs": {
+        "guest-2": 6332,
+        "android": 6424,
+        "guest-3": 6571,
+        "keeper": 9438
+      },
+      "rendererSampling": [
+        {
+          "receiver": "keeper",
+          "samples": 125,
+          "longestIntervalMs": 852,
+          "clockRoundTripMs": 198
+        },
+        {
+          "receiver": "desktop",
+          "samples": 265,
+          "longestIntervalMs": 154,
+          "clockRoundTripMs": 2
+        },
+        {
+          "receiver": "guest-2",
+          "samples": 133,
+          "longestIntervalMs": 777,
+          "clockRoundTripMs": 66
+        },
+        {
+          "receiver": "guest-3",
+          "samples": 128,
+          "longestIntervalMs": 737,
+          "clockRoundTripMs": 149
+        }
+      ],
+      "nativeSpeaker": {
+        "source": "virtual-speaker-wav",
+        "periodMs": 100,
+        "startRoundTripMs": 59,
+        "stopRoundTripMs": 62,
+        "durationMs": 32043.625,
+        "audioEndMinusStopMs": -715,
+        "endpointToleranceMs": 160.5,
+        "endpointWithinTolerance": false
+      },
+      "nativeSpeakerTransport": {
+        "passed": false,
+        "minCaptureWallMs": 32698,
+        "maxCaptureWallMs": 32819,
+        "requestedWindowMs": 29978,
+        "decodedSampleMs": 32044,
+        "firstFrameMs": 0,
+        "lastFrameEndMs": 32043.537414965987,
+        "coveredByThirdMs": [
+          9993,
+          9993,
+          9310
+        ],
+        "windowCoveragePercent": 97.72
+      },
+      "measuredDirections": {
+        "decodedFrameAdvance": 20,
+        "audioBeforeCutAndAfterReturn": 20,
+        "audioWithPassingSpeakerTransportWhereRelevant": 16,
+        "androidUplinkWithPreAndPostAudio": 4,
+        "androidUplinkWithSignalInFinalThird": 4,
+        "unaffectedAndroidUplinkWithSignalEveryThird": 3,
+        "nativeSpeakerWithPreAndPostTone": 4
+      },
+      "lastAndroidPositiveBoundsAfterReturnMs": {
+        "keeper<-android": [
+          20633,
+          21573
+        ],
+        "desktop<-android": [
+          11580,
+          21573
+        ],
+        "guest-2<-android": [
+          20535,
+          21573
+        ],
+        "guest-3<-android": [
+          20804,
+          21573
+        ]
+      },
+      "androidTransportEvents": [
+        {
+          "ms": -3226,
+          "state": "DISCONNECTED",
+          "link": 1
+        },
+        {
+          "ms": 6018,
+          "state": "CONNECTING",
+          "link": 3
+        },
+        {
+          "ms": 6386,
+          "state": "CONNECTED",
+          "link": 3
+        }
+      ],
+      "audioPositivesByThird": {
+        "android<-desktop": [
+          5,
+          50,
+          93
+        ],
+        "android<-guest-2": [
+          95,
+          98,
+          92
+        ],
+        "android<-guest-3": [
+          93,
+          97,
+          87
+        ],
+        "android<-keeper": [
+          97,
+          100,
+          93
+        ],
+        "desktop<-android": [
+          1,
+          39,
+          68
+        ],
+        "desktop<-guest-2": [
+          1,
+          42,
+          81
+        ],
+        "desktop<-guest-3": [
+          0,
+          40,
+          81
+        ],
+        "desktop<-keeper": [
+          2,
+          17,
+          81
+        ],
+        "guest-2<-android": [
+          39,
+          40,
+          24
+        ],
+        "guest-2<-desktop": [
+          0,
+          16,
+          30
+        ],
+        "guest-2<-guest-3": [
+          47,
+          45,
+          30
+        ],
+        "guest-2<-keeper": [
+          47,
+          45,
+          30
+        ],
+        "guest-3<-android": [
+          36,
+          39,
+          26
+        ],
+        "guest-3<-desktop": [
+          1,
+          18,
+          34
+        ],
+        "guest-3<-guest-2": [
+          44,
+          43,
+          34
+        ],
+        "guest-3<-keeper": [
+          44,
+          43,
+          34
+        ],
+        "keeper<-android": [
+          36,
+          34,
+          27
+        ],
+        "keeper<-desktop": [
+          0,
+          8,
+          30
+        ],
+        "keeper<-guest-2": [
+          47,
+          38,
+          30
+        ],
+        "keeper<-guest-3": [
+          47,
+          38,
+          30
+        ]
+      },
+      "androidHalPeriodMultiplier": 8,
+      "nativeToneWindows": {
+        "android<-keeper": {
+          "analysed": 293,
+          "detected": 290
+        },
+        "android<-desktop": {
+          "analysed": 293,
+          "detected": 148
+        },
+        "android<-guest-2": {
+          "analysed": 293,
+          "detected": 285
+        },
+        "android<-guest-3": {
+          "analysed": 293,
+          "detected": 277
+        }
+      },
+      "nativeFrameReadingGapsMs": {
+        "android<-keeper": 2611,
+        "android<-desktop": 9446,
+        "android<-guest-2": 2611,
+        "android<-guest-3": 2611
+      },
+      "paths": {
+        "android<-desktop": [
+          -148,
+          6647,
+          14600,
+          10294,
+          50133,
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        "android<-guest-2": [
+          -148,
+          47,
+          727,
+          3242,
+          50133,
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        "android<-guest-3": [
+          -148,
+          47,
+          727,
+          3242,
+          50133,
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        "android<-keeper": [
+          -48,
+          47,
+          727,
+          3242,
+          50133,
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        "desktop<-android": [
+          -2,
+          6558,
+          14843,
+          6463,
+          null,
+          14890,
+          -5.9,
+          14594,
+          134,
+          0
+        ],
+        "desktop<-guest-2": [
+          -2,
+          6431,
+          14716,
+          6463,
+          null,
+          14890,
+          -17,
+          14474,
+          118,
+          0
+        ],
+        "desktop<-guest-3": [
+          -123,
+          6678,
+          15206,
+          6726,
+          null,
+          15399,
+          -17.1,
+          14843,
+          121,
+          0
+        ],
+        "desktop<-keeper": [
+          -2,
+          9497,
+          17661,
+          9662,
+          null,
+          18335,
+          -17.1,
+          12090,
+          119,
+          23
+        ],
+        "guest-2<-android": [
+          -294,
+          54,
+          1038,
+          488,
+          null,
+          1076,
+          -5.8,
+          422,
+          19,
+          0
+        ],
+        "guest-2<-desktop": [
+          -295,
+          6819,
+          15519,
+          7479,
+          null,
+          15836,
+          -17.1,
+          5797,
+          40,
+          36
+        ],
+        "guest-2<-guest-3": [
+          -292,
+          54,
+          777,
+          488,
+          null,
+          1076,
+          -17.1,
+          0,
+          0,
+          0
+        ],
+        "guest-2<-keeper": [
+          -294,
+          54,
+          779,
+          488,
+          null,
+          1076,
+          -17.1,
+          0,
+          0,
+          0
+        ],
+        "guest-3<-android": [
+          -610,
+          225,
+          769,
+          26,
+          null,
+          1221,
+          -6.5,
+          318,
+          20,
+          0
+        ],
+        "guest-3<-desktop": [
+          -610,
+          6988,
+          15272,
+          7509,
+          null,
+          15324,
+          -17.1,
+          6425,
+          38,
+          30
+        ],
+        "guest-3<-guest-2": [
+          -610,
+          225,
+          736,
+          26,
+          null,
+          1213,
+          -17,
+          0,
+          0,
+          0
+        ],
+        "guest-3<-keeper": [
+          -610,
+          225,
+          736,
+          26,
+          null,
+          1209,
+          -17.1,
+          0,
+          0,
+          0
+        ],
+        "keeper<-android": [
+          -536,
+          310,
+          940,
+          450,
+          null,
+          1368,
+          -6.4,
+          456,
+          18,
+          0
+        ],
+        "keeper<-desktop": [
+          -557,
+          9384,
+          18346,
+          9655,
+          null,
+          17481,
+          -17,
+          6311,
+          35,
+          42
+        ],
+        "keeper<-guest-2": [
+          -557,
+          310,
+          851,
+          450,
+          null,
+          1367,
+          -17.1,
+          0,
+          0,
+          0
+        ],
+        "keeper<-guest-3": [
+          -536,
+          310,
+          852,
+          452,
+          null,
+          1366,
+          -17.1,
+          0,
+          0,
+          0
+        ]
+      },
+      "externalAndroidHal": {
+        "coveredMeasurementWindow": true,
+        "readerExitedEarly": false,
+        "beforeCut10s": {
+          "pcmIOError": 0,
+          "otherPcmError": 0,
+          "lateNotices": 13,
+          "insertedMs": 208.0,
+          "fallback": 0
+        },
+        "thirds": [
+          {
+            "pcmIOError": 0,
+            "otherPcmError": 0,
+            "lateNotices": 26,
+            "insertedMs": 416.0,
+            "fallback": 0
+          },
+          {
+            "pcmIOError": 0,
+            "otherPcmError": 0,
+            "lateNotices": 8,
+            "insertedMs": 128.0,
+            "fallback": 0
+          },
+          {
+            "pcmIOError": 0,
+            "otherPcmError": 0,
+            "lateNotices": 10,
+            "insertedMs": 160.0,
+            "fallback": 0
+          }
+        ],
+        "afterWindow10s": {
+          "pcmIOError": 0,
+          "otherPcmError": 0,
+          "lateNotices": 19,
+          "insertedMs": 304.0,
+          "fallback": 0
+        },
+        "streamRecorderEventCounts": {
+          "recorderStart": 1
+        },
+        "recorderTaggedLines": 18,
+        "clockRoundTripMs": [
+          190,
+          106
+        ],
+        "clockOffsetChangeMs": -39,
+        "restoreLogPollMs": 166,
+        "stopFileClockCrosscheckMs": 26
+      }
+    },
+    {
+      "log": "08-197-attempt-1.log",
+      "desktopWeb": "0.1.197",
+      "android": "0.6.192",
+      "sha256": {
+        "desktopZip": "0b971924879a535d2fd3a7e64ad6a59328c269bca9a93d905a7c81bd83fa5803",
+        "webTree": "d0247263141704c796def4e9c5d787ec9b90bfd6b6bb85abad220b9cc1898c0f",
+        "androidApk": "cf8edb9b50ae617c1153b1f15e1ff410faedfd5560a1a07ad2647f2a21e0a99a",
+        "nodeAdapter": "6a985a75cec1736372a78281d962a5b421434df695a723f04fd2b75ef64c83a0",
+        "linkRelay": "3bd7c49ed2feae16aaec1d00beaa4ce12a5f0cf6741c9e4f3d93b4dfcdc58f94",
+        "emulatorMicrophoneWav": "b4bf06efd5e4dcfe7867321b65253cbb28d57acee68ea72c15d3ced99df45c21"
+      },
+      "interruptionMs": 8523,
+      "completeRoomMs": 32693,
+      "twoRoomWindowsPassed": true,
+      "roomCheck": "pass",
+      "failure": null,
+      "positiveAndroidFrameCheckpoint": "pass",
+      "browserDesktopChat": "pass",
+      "androidChatMessages": 2,
+      "unaffectedRoomSocketCloses": 0,
+      "desktopSignedAccessMs": 2607,
+      "desktopCredentialsMs": 4259,
+      "desktopFirstConnectedMs": {
+        "keeper": 8532,
+        "guest-3": 8918,
+        "android": 13553,
+        "guest-2": 19248
+      },
+      "rendererSampling": [
+        {
+          "receiver": "keeper",
+          "samples": 169,
+          "longestIntervalMs": 1206,
+          "clockRoundTripMs": 59
+        },
+        {
+          "receiver": "desktop",
+          "samples": 362,
+          "longestIntervalMs": 148,
+          "clockRoundTripMs": 1
+        },
+        {
+          "receiver": "guest-2",
+          "samples": 174,
+          "longestIntervalMs": 1328,
+          "clockRoundTripMs": 238
+        },
+        {
+          "receiver": "guest-3",
+          "samples": 170,
+          "longestIntervalMs": 942,
+          "clockRoundTripMs": 112
+        }
+      ],
+      "nativeSpeaker": {
+        "source": "virtual-speaker-wav",
+        "periodMs": 100,
+        "startRoundTripMs": 61,
+        "stopRoundTripMs": 91,
+        "durationMs": 44025.125,
+        "audioEndMinusStopMs": -554,
+        "endpointToleranceMs": 176.0,
+        "endpointWithinTolerance": false
+      },
+      "nativeSpeakerTransport": {
+        "passed": true,
+        "minCaptureWallMs": 44503,
+        "maxCaptureWallMs": 44655,
+        "requestedWindowMs": 41810,
+        "decodedSampleMs": 44025,
+        "firstFrameMs": 0,
+        "lastFrameEndMs": 44025.034013605444,
+        "coveredByThirdMs": [
+          13937,
+          13937,
+          13429
+        ],
+        "windowCoveragePercent": 98.79
+      },
+      "measuredDirections": {
+        "decodedFrameAdvance": 20,
+        "audioBeforeCutAndAfterReturn": 20,
+        "audioWithPassingSpeakerTransportWhereRelevant": 20,
+        "androidUplinkWithPreAndPostAudio": 4,
+        "androidUplinkWithSignalInFinalThird": 4,
+        "unaffectedAndroidUplinkWithSignalEveryThird": 3,
+        "nativeSpeakerWithPreAndPostTone": 4
+      },
+      "lastAndroidPositiveBoundsAfterReturnMs": {
+        "keeper<-android": [
+          32080,
+          33287
+        ],
+        "desktop<-android": [
+          19350,
+          33287
+        ],
+        "guest-2<-android": [
+          31969,
+          33287
+        ],
+        "guest-3<-android": [
+          31873,
+          33287
+        ]
+      },
+      "androidTransportEvents": [
+        {
+          "ms": -3426,
+          "state": "DISCONNECTED",
+          "link": 1
+        },
+        {
+          "ms": 13355,
+          "state": "CONNECTING",
+          "link": 3
+        },
+        {
+          "ms": 13519,
+          "state": "CONNECTED",
+          "link": 3
+        }
+      ],
+      "audioPositivesByThird": {
+        "android<-desktop": [
+          7,
+          52,
+          135
+        ],
+        "android<-guest-2": [
+          129,
+          128,
+          122
+        ],
+        "android<-guest-3": [
+          134,
+          135,
+          132
+        ],
+        "android<-keeper": [
+          130,
+          134,
+          129
+        ],
+        "desktop<-android": [
+          0,
+          41,
+          100
+        ],
+        "desktop<-guest-2": [
+          2,
+          0,
+          112
+        ],
+        "desktop<-guest-3": [
+          2,
+          83,
+          112
+        ],
+        "desktop<-keeper": [
+          2,
+          87,
+          114
+        ],
+        "guest-2<-android": [
+          64,
+          53,
+          29
+        ],
+        "guest-2<-desktop": [
+          0,
+          0,
+          32
+        ],
+        "guest-2<-guest-3": [
+          73,
+          56,
+          32
+        ],
+        "guest-2<-keeper": [
+          73,
+          56,
+          32
+        ],
+        "guest-3<-android": [
+          59,
+          52,
+          29
+        ],
+        "guest-3<-desktop": [
+          0,
+          38,
+          33
+        ],
+        "guest-3<-guest-2": [
+          67,
+          58,
+          33
+        ],
+        "guest-3<-keeper": [
+          67,
+          58,
+          33
+        ],
+        "keeper<-android": [
+          58,
+          57,
+          27
+        ],
+        "keeper<-desktop": [
+          0,
+          46,
+          30
+        ],
+        "keeper<-guest-2": [
+          66,
+          62,
+          30
+        ],
+        "keeper<-guest-3": [
+          66,
+          62,
+          30
+        ]
+      },
+      "androidHalPeriodMultiplier": 8,
+      "nativeToneWindows": {
+        "android<-keeper": {
+          "analysed": 413,
+          "detected": 393
+        },
+        "android<-desktop": {
+          "analysed": 413,
+          "detected": 194
+        },
+        "android<-guest-2": {
+          "analysed": 413,
+          "detected": 379
+        },
+        "android<-guest-3": {
+          "analysed": 413,
+          "detected": 401
+        }
+      },
+      "nativeFrameReadingGapsMs": {
+        "android<-keeper": 2636,
+        "android<-desktop": 18958,
+        "android<-guest-2": 2636,
+        "android<-guest-3": 2636
+      },
+      "paths": {
+        "android<-desktop": [
+          -22,
+          14055,
+          21900,
+          19363,
+          59858,
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        "android<-guest-2": [
+          -122,
+          55,
+          533,
+          2745,
+          59858,
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        "android<-guest-3": [
+          -22,
+          55,
+          533,
+          2745,
+          59858,
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        "android<-keeper": [
+          -22,
+          55,
+          533,
+          2745,
+          59858,
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        "desktop<-android": [
+          -248,
+          13699,
+          22470,
+          13566,
+          null,
+          22087,
+          -5.4,
+          12592,
+          127,
+          72
+        ],
+        "desktop<-guest-2": [
+          -124,
+          19368,
+          27756,
+          19407,
+          null,
+          28177,
+          -17,
+          12323,
+          141,
+          85
+        ],
+        "desktop<-guest-3": [
+          -124,
+          9019,
+          17407,
+          9174,
+          null,
+          17944,
+          -17.1,
+          17150,
+          143,
+          0
+        ],
+        "desktop<-keeper": [
+          -124,
+          8650,
+          17039,
+          8691,
+          null,
+          17461,
+          -17.1,
+          16778,
+          137,
+          0
+        ],
+        "guest-2<-android": [
+          -262,
+          255,
+          1318,
+          420,
+          null,
+          1677,
+          -5.5,
+          121,
+          15,
+          0
+        ],
+        "guest-2<-desktop": [
+          -6,
+          19687,
+          28216,
+          19696,
+          null,
+          28106,
+          -17.1,
+          6080,
+          47,
+          82
+        ],
+        "guest-2<-guest-3": [
+          -5,
+          255,
+          1327,
+          420,
+          null,
+          1673,
+          -17.1,
+          0,
+          0,
+          0
+        ],
+        "guest-2<-keeper": [
+          -6,
+          255,
+          1318,
+          420,
+          null,
+          1674,
+          -17.1,
+          0,
+          0,
+          0
+        ],
+        "guest-3<-android": [
+          -202,
+          63,
+          1414,
+          95,
+          null,
+          1382,
+          -6.4,
+          142,
+          18,
+          0
+        ],
+        "guest-3<-desktop": [
+          -202,
+          9176,
+          17901,
+          9026,
+          null,
+          17636,
+          -17.1,
+          5936,
+          58,
+          29
+        ],
+        "guest-3<-guest-2": [
+          -202,
+          63,
+          940,
+          95,
+          null,
+          1278,
+          -17,
+          0,
+          0,
+          0
+        ],
+        "guest-3<-keeper": [
+          -202,
+          63,
+          942,
+          95,
+          null,
+          1278,
+          -17.1,
+          0,
+          0,
+          0
+        ],
+        "keeper<-android": [
+          -195,
+          550,
+          1207,
+          24,
+          null,
+          2064,
+          -6.4,
+          125,
+          16,
+          0
+        ],
+        "keeper<-desktop": [
+          -195,
+          8761,
+          17479,
+          8776,
+          null,
+          17178,
+          -17,
+          6084,
+          54,
+          28
+        ],
+        "keeper<-guest-2": [
+          -195,
+          22,
+          1207,
+          24,
+          null,
+          2064,
+          -17,
+          0,
+          0,
+          0
+        ],
+        "keeper<-guest-3": [
+          -195,
+          23,
+          1207,
+          24,
+          null,
+          2064,
+          -17.1,
+          0,
+          0,
+          0
+        ]
+      },
+      "externalAndroidHal": {
+        "coveredMeasurementWindow": true,
+        "readerExitedEarly": false,
+        "beforeCut10s": {
+          "pcmIOError": 0,
+          "otherPcmError": 0,
+          "lateNotices": 3,
+          "insertedMs": 48.0,
+          "fallback": 0
+        },
+        "thirds": [
+          {
+            "pcmIOError": 0,
+            "otherPcmError": 0,
+            "lateNotices": 23,
+            "insertedMs": 368.0,
+            "fallback": 0
+          },
+          {
+            "pcmIOError": 0,
+            "otherPcmError": 0,
+            "lateNotices": 14,
+            "insertedMs": 224.0,
+            "fallback": 0
+          },
+          {
+            "pcmIOError": 0,
+            "otherPcmError": 0,
+            "lateNotices": 21,
+            "insertedMs": 336.0,
+            "fallback": 0
+          }
+        ],
+        "afterWindow10s": {
+          "pcmIOError": 0,
+          "otherPcmError": 0,
+          "lateNotices": 17,
+          "insertedMs": 272.0,
+          "fallback": 0
+        },
+        "streamRecorderEventCounts": {
+          "recorderStart": 1
+        },
+        "recorderTaggedLines": 18,
+        "clockRoundTripMs": [
+          176,
+          178
+        ],
+        "clockOffsetChangeMs": 5,
+        "restoreLogPollMs": 166,
+        "stopFileClockCrosscheckMs": -49
+      }
+    },
+    {
+      "log": "09-197-attempt-1.log",
+      "desktopWeb": "0.1.197",
+      "android": "0.6.192",
+      "sha256": {
+        "desktopZip": "0b971924879a535d2fd3a7e64ad6a59328c269bca9a93d905a7c81bd83fa5803",
+        "webTree": "d0247263141704c796def4e9c5d787ec9b90bfd6b6bb85abad220b9cc1898c0f",
+        "androidApk": "cf8edb9b50ae617c1153b1f15e1ff410faedfd5560a1a07ad2647f2a21e0a99a",
+        "nodeAdapter": "6a985a75cec1736372a78281d962a5b421434df695a723f04fd2b75ef64c83a0",
+        "linkRelay": "3bd7c49ed2feae16aaec1d00beaa4ce12a5f0cf6741c9e4f3d93b4dfcdc58f94",
+        "emulatorMicrophoneWav": "b4bf06efd5e4dcfe7867321b65253cbb28d57acee68ea72c15d3ced99df45c21"
+      },
+      "interruptionMs": 8623,
+      "completeRoomMs": 29137,
+      "twoRoomWindowsPassed": true,
+      "roomCheck": "pass",
+      "failure": null,
+      "positiveAndroidFrameCheckpoint": "pass",
+      "browserDesktopChat": "pass",
+      "androidChatMessages": 2,
+      "unaffectedRoomSocketCloses": 0,
+      "desktopSignedAccessMs": 1650,
+      "desktopCredentialsMs": 3896,
+      "desktopFirstConnectedMs": {
+        "android": 14149,
+        "guest-3": 14573,
+        "guest-2": 15368,
+        "keeper": 15904
+      },
+      "rendererSampling": [
+        {
+          "receiver": "keeper",
+          "samples": 174,
+          "longestIntervalMs": 1093,
+          "clockRoundTripMs": 92
+        },
+        {
+          "receiver": "desktop",
+          "samples": 331,
+          "longestIntervalMs": 154,
+          "clockRoundTripMs": 1
+        },
+        {
+          "receiver": "guest-2",
+          "samples": 185,
+          "longestIntervalMs": 1167,
+          "clockRoundTripMs": 112
+        },
+        {
+          "receiver": "guest-3",
+          "samples": 196,
+          "longestIntervalMs": 1022,
+          "clockRoundTripMs": 102
+        }
+      ],
+      "nativeSpeaker": {
+        "source": "virtual-speaker-wav",
+        "periodMs": 100,
+        "startRoundTripMs": 68,
+        "stopRoundTripMs": 65,
+        "durationMs": 40565.25,
+        "audioEndMinusStopMs": -464,
+        "endpointToleranceMs": 166.5,
+        "endpointWithinTolerance": false
+      },
+      "nativeSpeakerTransport": {
+        "passed": true,
+        "minCaptureWallMs": 40963,
+        "maxCaptureWallMs": 41096,
+        "requestedWindowMs": 38335,
+        "decodedSampleMs": 40565,
+        "firstFrameMs": 0,
+        "lastFrameEndMs": 40565.26077097506,
+        "coveredByThirdMs": [
+          12778,
+          12778,
+          12347
+        ],
+        "windowCoveragePercent": 98.87
+      },
+      "measuredDirections": {
+        "decodedFrameAdvance": 20,
+        "audioBeforeCutAndAfterReturn": 16,
+        "audioWithPassingSpeakerTransportWhereRelevant": 16,
+        "androidUplinkWithPreAndPostAudio": 0,
+        "androidUplinkWithSignalInFinalThird": 0,
+        "unaffectedAndroidUplinkWithSignalEveryThird": 0,
+        "nativeSpeakerWithPreAndPostTone": 4
+      },
+      "lastAndroidPositiveBoundsAfterReturnMs": {},
+      "androidTransportEvents": [
+        {
+          "ms": -2063,
+          "state": "DISCONNECTED",
+          "link": 1
+        },
+        {
+          "ms": 8202,
+          "state": "CONNECTING",
+          "link": 3
+        },
+        {
+          "ms": 8836,
+          "state": "FAILED",
+          "link": 1
+        },
+        {
+          "ms": 14131,
+          "state": "CONNECTED",
+          "link": 3
+        }
+      ],
+      "audioPositivesByThird": {
+        "android<-desktop": [
+          9,
+          26,
+          123
+        ],
+        "android<-guest-2": [
+          123,
+          124,
+          120
+        ],
+        "android<-guest-3": [
+          120,
+          120,
+          118
+        ],
+        "android<-keeper": [
+          128,
+          123,
+          123
+        ],
+        "desktop<-android": [
+          0,
+          0,
+          0
+        ],
+        "desktop<-guest-2": [
+          3,
+          12,
+          104
+        ],
+        "desktop<-guest-3": [
+          3,
+          19,
+          104
+        ],
+        "desktop<-keeper": [
+          3,
+          8,
+          103
+        ],
+        "guest-2<-android": [
+          0,
+          0,
+          0
+        ],
+        "guest-2<-desktop": [
+          1,
+          3,
+          42
+        ],
+        "guest-2<-guest-3": [
+          76,
+          62,
+          42
+        ],
+        "guest-2<-keeper": [
+          76,
+          62,
+          42
+        ],
+        "guest-3<-android": [
+          0,
+          0,
+          0
+        ],
+        "guest-3<-desktop": [
+          2,
+          7,
+          47
+        ],
+        "guest-3<-guest-2": [
+          78,
+          65,
+          47
+        ],
+        "guest-3<-keeper": [
+          78,
+          65,
+          47
+        ],
+        "keeper<-android": [
+          0,
+          0,
+          0
+        ],
+        "keeper<-desktop": [
+          2,
+          1,
+          41
+        ],
+        "keeper<-guest-2": [
+          73,
+          56,
+          41
+        ],
+        "keeper<-guest-3": [
+          73,
+          55,
+          41
+        ]
+      },
+      "androidHalPeriodMultiplier": 8,
+      "nativeToneWindows": {
+        "android<-keeper": {
+          "analysed": 379,
+          "detected": 374
+        },
+        "android<-desktop": {
+          "analysed": 379,
+          "detected": 158
+        },
+        "android<-guest-2": {
+          "analysed": 379,
+          "detected": 367
+        },
+        "android<-guest-3": {
+          "analysed": 379,
+          "detected": 358
+        }
+      },
+      "nativeFrameReadingGapsMs": {
+        "android<-keeper": 2558,
+        "android<-desktop": 18876,
+        "android<-guest-2": 2558,
+        "android<-guest-3": 2558
+      },
+      "paths": {
+        "android<-desktop": [
+          -62,
+          14415,
+          22200,
+          19366,
+          55237,
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        "android<-guest-2": [
+          -62,
+          15,
+          497,
+          2901,
+          55237,
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        "android<-guest-3": [
+          -62,
+          15,
+          497,
+          2901,
+          55237,
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        "android<-keeper": [
+          -62,
+          15,
+          497,
+          2901,
+          55237,
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        "desktop<-android": [
+          null,
+          null,
+          null,
+          14356,
+          null,
+          23164,
+          -92.8,
+          38234,
+          309,
+          0
+        ],
+        "desktop<-guest-2": [
+          -39,
+          15492,
+          23790,
+          15568,
+          null,
+          24130,
+          -17.1,
+          23545,
+          190,
+          0
+        ],
+        "desktop<-guest-3": [
+          -39,
+          14635,
+          22932,
+          14840,
+          null,
+          23402,
+          -17.1,
+          22691,
+          183,
+          0
+        ],
+        "desktop<-keeper": [
+          -39,
+          15992,
+          24290,
+          16053,
+          null,
+          24861,
+          -17.1,
+          24042,
+          195,
+          0
+        ],
+        "guest-2<-android": [
+          null,
+          null,
+          null,
+          78,
+          null,
+          1529,
+          -92.8,
+          37694,
+          181,
+          0
+        ],
+        "guest-2<-desktop": [
+          -202,
+          15700,
+          24132,
+          15704,
+          null,
+          23878,
+          -17.1,
+          7462,
+          87,
+          48
+        ],
+        "guest-2<-guest-3": [
+          -202,
+          56,
+          918,
+          78,
+          null,
+          1529,
+          -17.1,
+          0,
+          1,
+          0
+        ],
+        "guest-2<-keeper": [
+          -202,
+          56,
+          918,
+          78,
+          null,
+          1529,
+          -17.1,
+          0,
+          1,
+          0
+        ],
+        "guest-3<-android": [
+          null,
+          null,
+          null,
+          171,
+          null,
+          1531,
+          -92.7,
+          37818,
+          191,
+          0
+        ],
+        "guest-3<-desktop": [
+          -488,
+          14760,
+          22934,
+          14843,
+          null,
+          22960,
+          -17.1,
+          7166,
+          85,
+          50
+        ],
+        "guest-3<-guest-2": [
+          -488,
+          53,
+          1023,
+          171,
+          null,
+          1524,
+          -17,
+          0,
+          1,
+          0
+        ],
+        "guest-3<-keeper": [
+          -488,
+          53,
+          1023,
+          171,
+          null,
+          1528,
+          -17.2,
+          0,
+          1,
+          0
+        ],
+        "keeper<-android": [
+          null,
+          null,
+          null,
+          104,
+          null,
+          1523,
+          -92.7,
+          38198,
+          170,
+          0
+        ],
+        "keeper<-desktop": [
+          -475,
+          16569,
+          24765,
+          16567,
+          null,
+          24484,
+          -17.1,
+          8538,
+          84,
+          42
+        ],
+        "keeper<-guest-2": [
+          -475,
+          28,
+          984,
+          104,
+          null,
+          1520,
+          -17.1,
+          0,
+          0,
+          0
+        ],
+        "keeper<-guest-3": [
+          -470,
+          28,
+          984,
+          104,
+          null,
+          1523,
+          -17.1,
+          0,
+          1,
+          0
+        ]
+      },
+      "externalAndroidHal": {
+        "coveredMeasurementWindow": true,
+        "readerExitedEarly": false,
+        "beforeCut10s": {
+          "pcmIOError": 68,
+          "otherPcmError": 0,
+          "lateNotices": 625,
+          "insertedMs": 10000.0,
+          "fallback": 0
+        },
+        "thirds": [
+          {
+            "pcmIOError": 86,
+            "otherPcmError": 0,
+            "lateNotices": 799,
+            "insertedMs": 12784.0,
+            "fallback": 0
+          },
+          {
+            "pcmIOError": 88,
+            "otherPcmError": 0,
+            "lateNotices": 799,
+            "insertedMs": 12784.0,
+            "fallback": 0
+          },
+          {
+            "pcmIOError": 88,
+            "otherPcmError": 0,
+            "lateNotices": 798,
+            "insertedMs": 12768.0,
+            "fallback": 0
+          }
+        ],
+        "afterWindow10s": {
+          "pcmIOError": 69,
+          "otherPcmError": 0,
+          "lateNotices": 625,
+          "insertedMs": 10000.0,
+          "fallback": 0
+        },
+        "streamRecorderEventCounts": {
+          "recorderStart": 1
+        },
+        "recorderTaggedLines": 18,
+        "clockRoundTripMs": [
+          96,
+          101
+        ],
+        "clockOffsetChangeMs": 5,
+        "restoreLogPollMs": 164,
+        "stopFileClockCrosscheckMs": 71
+      }
+    },
+    {
+      "log": "10-196-attempt-1.log",
+      "desktopWeb": "0.1.196",
+      "android": "0.6.192",
+      "sha256": {
+        "desktopZip": "bab595a8f44cde14d202d1ebc8d9f10b10e75f281ce6391a2ffe03f291197d71",
+        "webTree": "5b31b0d0f0bed3e4ae49a032a344b0d607e2dab3cc8347689a214e1a1950ac87",
+        "androidApk": "cf8edb9b50ae617c1153b1f15e1ff410faedfd5560a1a07ad2647f2a21e0a99a",
+        "nodeAdapter": "6a985a75cec1736372a78281d962a5b421434df695a723f04fd2b75ef64c83a0",
+        "linkRelay": "3bd7c49ed2feae16aaec1d00beaa4ce12a5f0cf6741c9e4f3d93b4dfcdc58f94",
+        "emulatorMicrophoneWav": "b4bf06efd5e4dcfe7867321b65253cbb28d57acee68ea72c15d3ced99df45c21"
+      },
+      "interruptionMs": 8746,
+      "completeRoomMs": 16555,
+      "twoRoomWindowsPassed": true,
+      "roomCheck": "pass",
+      "failure": null,
+      "positiveAndroidFrameCheckpoint": "pass",
+      "browserDesktopChat": "pass",
+      "androidChatMessages": 2,
+      "unaffectedRoomSocketCloses": 0,
+      "desktopSignedAccessMs": 1724,
+      "desktopCredentialsMs": 3658,
+      "desktopFirstConnectedMs": {
+        "keeper": 7417,
+        "android": 8076,
+        "guest-2": 8111,
+        "guest-3": 8607
+      },
+      "rendererSampling": [
+        {
+          "receiver": "keeper",
+          "samples": 104,
+          "longestIntervalMs": 912,
+          "clockRoundTripMs": 79
+        },
+        {
+          "receiver": "desktop",
+          "samples": 232,
+          "longestIntervalMs": 147,
+          "clockRoundTripMs": 1
+        },
+        {
+          "receiver": "guest-2",
+          "samples": 110,
+          "longestIntervalMs": 837,
+          "clockRoundTripMs": 163
+        },
+        {
+          "receiver": "guest-3",
+          "samples": 106,
+          "longestIntervalMs": 794,
+          "clockRoundTripMs": 138
+        }
+      ],
+      "nativeSpeaker": {
+        "source": "virtual-speaker-wav",
+        "periodMs": 100,
+        "startRoundTripMs": 69,
+        "stopRoundTripMs": 88,
+        "durationMs": 28723.125,
+        "audioEndMinusStopMs": -44,
+        "endpointToleranceMs": 178.5,
+        "endpointWithinTolerance": true
+      },
+      "nativeSpeakerTransport": {
+        "passed": true,
+        "minCaptureWallMs": 28689,
+        "maxCaptureWallMs": 28846,
+        "requestedWindowMs": 26036,
+        "decodedSampleMs": 28723,
+        "firstFrameMs": 0,
+        "lastFrameEndMs": 28723.083900226757,
+        "coveredByThirdMs": [
+          8679,
+          8679,
+          8679
+        ],
+        "windowCoveragePercent": 100
+      },
+      "measuredDirections": {
+        "decodedFrameAdvance": 20,
+        "audioBeforeCutAndAfterReturn": 16,
+        "audioWithPassingSpeakerTransportWhereRelevant": 16,
+        "androidUplinkWithPreAndPostAudio": 0,
+        "androidUplinkWithSignalInFinalThird": 0,
+        "unaffectedAndroidUplinkWithSignalEveryThird": 0,
+        "nativeSpeakerWithPreAndPostTone": 4
+      },
+      "lastAndroidPositiveBoundsAfterReturnMs": {},
+      "androidTransportEvents": [
+        {
+          "ms": -3377,
+          "state": "DISCONNECTED",
+          "link": 1
+        },
+        {
+          "ms": 5119,
+          "state": "CONNECTING",
+          "link": 3
+        },
+        {
+          "ms": 8064,
+          "state": "CONNECTED",
+          "link": 3
+        }
+      ],
+      "audioPositivesByThird": {
+        "android<-desktop": [
+          8,
+          0,
+          85
+        ],
+        "android<-guest-2": [
+          83,
+          84,
+          83
+        ],
+        "android<-guest-3": [
+          85,
+          87,
+          86
+        ],
+        "android<-keeper": [
+          84,
+          84,
+          85
+        ],
+        "desktop<-android": [
+          0,
+          0,
+          0
+        ],
+        "desktop<-guest-2": [
+          2,
+          3,
+          70
+        ],
+        "desktop<-guest-3": [
+          3,
+          0,
+          69
+        ],
+        "desktop<-keeper": [
+          1,
+          8,
+          70
+        ],
+        "guest-2<-android": [
+          0,
+          0,
+          0
+        ],
+        "guest-2<-desktop": [
+          1,
+          2,
+          24
+        ],
+        "guest-2<-guest-3": [
+          45,
+          34,
+          24
+        ],
+        "guest-2<-keeper": [
+          45,
+          34,
+          24
+        ],
+        "guest-3<-android": [
+          0,
+          0,
+          0
+        ],
+        "guest-3<-desktop": [
+          1,
+          0,
+          24
+        ],
+        "guest-3<-guest-2": [
+          45,
+          29,
+          25
+        ],
+        "guest-3<-keeper": [
+          45,
+          29,
+          25
+        ],
+        "keeper<-android": [
+          0,
+          0,
+          0
+        ],
+        "keeper<-desktop": [
+          1,
+          1,
+          27
+        ],
+        "keeper<-guest-2": [
+          43,
+          27,
+          27
+        ],
+        "keeper<-guest-3": [
+          43,
+          27,
+          27
+        ]
+      },
+      "androidHalPeriodMultiplier": 8,
+      "nativeToneWindows": {
+        "android<-keeper": {
+          "analysed": 261,
+          "detected": 253
+        },
+        "android<-desktop": {
+          "analysed": 261,
+          "detected": 93
+        },
+        "android<-guest-2": {
+          "analysed": 261,
+          "detected": 250
+        },
+        "android<-guest-3": {
+          "analysed": 261,
+          "detected": 258
+        }
+      },
+      "nativeFrameReadingGapsMs": {
+        "android<-keeper": 2611,
+        "android<-desktop": 14425,
+        "android<-guest-2": 2611,
+        "android<-guest-3": 2611
+      },
+      "paths": {
+        "android<-desktop": [
+          -86,
+          8768,
+          16800,
+          14815,
+          48913,
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        "android<-guest-2": [
+          -86,
+          68,
+          300,
+          2979,
+          48913,
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        "android<-guest-3": [
+          -86,
+          68,
+          200,
+          2979,
+          48913,
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        "android<-keeper": [
+          -86,
+          68,
+          200,
+          2979,
+          48913,
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        "desktop<-android": [
+          null,
+          null,
+          null,
+          8190,
+          null,
+          16900,
+          -92.7,
+          25837,
+          210,
+          0
+        ],
+        "desktop<-guest-2": [
+          -36,
+          8254,
+          16790,
+          8439,
+          null,
+          17391,
+          -17,
+          16542,
+          135,
+          0
+        ],
+        "desktop<-guest-3": [
+          -36,
+          8749,
+          17160,
+          8927,
+          null,
+          17637,
+          -17.1,
+          16916,
+          138,
+          0
+        ],
+        "desktop<-keeper": [
+          -36,
+          7625,
+          16284,
+          7704,
+          null,
+          16656,
+          -17.1,
+          16039,
+          131,
+          0
+        ],
+        "guest-2<-android": [
+          null,
+          null,
+          null,
+          265,
+          null,
+          1257,
+          -92.9,
+          25739,
+          103,
+          0
+        ],
+        "guest-2<-desktop": [
+          -536,
+          8202,
+          16880,
+          8241,
+          null,
+          16606,
+          -17.1,
+          5002,
+          51,
+          25
+        ],
+        "guest-2<-guest-3": [
+          -536,
+          135,
+          668,
+          265,
+          null,
+          1257,
+          -17.1,
+          0,
+          0,
+          0
+        ],
+        "guest-2<-keeper": [
+          -536,
+          135,
+          668,
+          264,
+          null,
+          1258,
+          -17,
+          0,
+          0,
+          0
+        ],
+        "guest-3<-android": [
+          null,
+          null,
+          null,
+          93,
+          null,
+          1328,
+          -93,
+          25685,
+          99,
+          0
+        ],
+        "guest-3<-desktop": [
+          -355,
+          9100,
+          17682,
+          9019,
+          null,
+          17137,
+          -17,
+          7186,
+          53,
+          21
+        ],
+        "guest-3<-guest-2": [
+          -355,
+          263,
+          794,
+          94,
+          null,
+          1324,
+          -17,
+          0,
+          0,
+          0
+        ],
+        "guest-3<-keeper": [
+          -355,
+          286,
+          794,
+          94,
+          null,
+          1322,
+          -17,
+          0,
+          0,
+          0
+        ],
+        "keeper<-android": [
+          null,
+          null,
+          null,
+          649,
+          null,
+          1538,
+          -93,
+          25719,
+          97,
+          0
+        ],
+        "keeper<-desktop": [
+          -560,
+          8471,
+          17083,
+          8509,
+          null,
+          16674,
+          -17.1,
+          7187,
+          51,
+          17
+        ],
+        "keeper<-guest-2": [
+          -560,
+          90,
+          912,
+          648,
+          null,
+          1537,
+          -17,
+          0,
+          0,
+          0
+        ],
+        "keeper<-guest-3": [
+          -560,
+          90,
+          912,
+          649,
+          null,
+          1538,
+          -17,
+          0,
+          0,
+          0
+        ]
+      },
+      "externalAndroidHal": {
+        "coveredMeasurementWindow": true,
+        "readerExitedEarly": false,
+        "beforeCut10s": {
+          "pcmIOError": 69,
+          "otherPcmError": 0,
+          "lateNotices": 625,
+          "insertedMs": 10000.0,
+          "fallback": 0
+        },
+        "thirds": [
+          {
+            "pcmIOError": 59,
+            "otherPcmError": 0,
+            "lateNotices": 542,
+            "insertedMs": 8672.0,
+            "fallback": 0
+          },
+          {
+            "pcmIOError": 60,
+            "otherPcmError": 0,
+            "lateNotices": 543,
+            "insertedMs": 8688.0,
+            "fallback": 0
+          },
+          {
+            "pcmIOError": 60,
+            "otherPcmError": 0,
+            "lateNotices": 542,
+            "insertedMs": 8672.0,
+            "fallback": 0
+          }
+        ],
+        "afterWindow10s": {
+          "pcmIOError": 69,
+          "otherPcmError": 0,
+          "lateNotices": 625,
+          "insertedMs": 10000.0,
+          "fallback": 0
+        },
+        "streamRecorderEventCounts": {
+          "recorderStart": 1
+        },
+        "recorderTaggedLines": 18,
+        "clockRoundTripMs": [
+          63,
+          84
+        ],
+        "clockOffsetChangeMs": -5,
+        "restoreLogPollMs": 168,
+        "stopFileClockCrosscheckMs": -71
+      }
+    }
+  ],
+  "protocol": {
+    "series": "follow-up after qualified Android microphone and speaker timing",
+    "android": "0.6.192",
+    "balancedPairOrder": [
+      [
+        "0.1.197",
+        "0.1.196"
+      ],
+      [
+        "0.1.196",
+        "0.1.197"
+      ],
+      [
+        "0.1.197",
+        "0.1.196"
+      ],
+      [
+        "0.1.196",
+        "0.1.197"
+      ],
+      [
+        "0.1.197",
+        "0.1.196"
+      ]
+    ],
+    "eligibility": "a fresh room reaching the outage counts, including all its post-cut failures; pre-cut setup attempts are retained independently",
+    "selectedApparatus": {
+      "commit": "c1570ec21c9ca8d3833f6fbafbd70cb76b19e8e5",
+      "mode": "--ordinary-only, QEMU WAV driver plus enlarged Android emulator HAL buffer",
+      "speakerCoverage": "true decoded audio frames covering >=95% in each third of the wall-clock window"
+    },
+    "webPins": {
+      "0.1.196": "5b31b0d0f0bed3e4ae49a032a344b0d607e2dab3cc8347689a214e1a1950ac87",
+      "0.1.197": "d0247263141704c796def4e9c5d787ec9b90bfd6b6bb85abad220b9cc1898c0f"
+    }
+  }
+}
