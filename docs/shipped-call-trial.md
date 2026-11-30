@@ -248,3 +248,13 @@ The retained console-only 0.1.198 outage recovered two complete media windows in
 On the 0.1.198 handoff, two complete media windows took 8.77 seconds after the emulator switched to mobile and 4.41 seconds on return to Wi-Fi. Withdrawing the standby mobile connection took 4.37 seconds. The two messages and Android’s reply produced all 14 receipts at each change. Downstream console coverage on these three sustained recordings was 91.17%, 90.03% and 88.39%. All three missed the threshold. The measured networks are the emulator’s guest networks.
 
 The signed 0.1.199 candidate passed the short desktop outage with the raw emulator speaker selected. Idle calibration passed on all four scheduled tones. Under five-caller load the weakest third had 96.99% coverage. During recovery the raw endpoint delivered 2,554 packets and covered 97.39% of the 28-second interval. The simultaneous console covered 92.56%. The measured start of the desktop listener, the first successful signed access response (2.008 s) and the TURN credentials response (2.056 s) are retained separately. All 20 directed sound paths qualified. Android reached the desktop at 13.651 s and the desktop reached Android at 14.266 s, with respective timing margins of 33 ms and 568 ms. Two complete media windows passed at 19.621 s. The room also passed the 14 chat observations and Android camera-frame checks.
+
+### Isolating the access retry delay
+
+The 0.1.199 runtime can resume a failed peer’s pending repair when the existing signed access poll confirms that the node is reachable. The controlled replay used the same regression and synthetic clock on both signed clients’ source revisions. Its access response and active-access callback both occurred at 5.000 seconds. With the initial access failure at 1, 2 or 4 seconds, 0.1.198 rebuilt the affected peer at 6, 7 or 9 seconds. Version 0.1.199 rebuilt it at 5 seconds in all three cases. Both versions kept the original backoff when access or TURN returned HTTP 429. Every case kept the healthy peer connected, performed one affected-peer rebuild and minted two credentials including initial login. This measures client scheduling. The live room measurements also include signalling, ICE and receiver buffering. [Replay results](../tests/mixed-call/results/2026-11-30-access-retry.json) · [KithMoot fix and regression](https://github.com/forgesworn/kithmoot/pull/961)
+
+To reproduce the nine cases on each revision, use a KithMoot checkout containing the two commits in the results file and dependencies installed from the candidate’s lockfile.
+
+```sh
+python3 -B tests/mixed-call/replay-access-retry.py "$KITHMOOT_CHECKOUT" "$KITHMOOT_CHECKOUT/node_modules"
+```
