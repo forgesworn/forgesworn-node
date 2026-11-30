@@ -322,6 +322,48 @@ recorder and the emulator console records its speaker.
 Use `--android-input wav` to repeat the virtual hardware measurements above. Each trial names
 the selected source. [Framework input setup and evidence](../tests/mixed-call/audio_policy/README.md)
 
+### Signed Android framework-input handoff
+
+On 30 November 2026, the M4 ran the signed Android 0.6.193 client in a
+five-caller room with signed desktop 0.1.197 and its matching published web
+build. At the healthy baseline and all three checkpoints, Android reported
+the same unsilenced 48 kHz voice communication recording on the framework
+remote submix (device type 25). The fixture generated synthetic speech
+specifically for the installed KithMoot UID. Its PCM SHA-256 was
+`681823ad5440679c3adb97426a2b417420d406f8e55f1c1cd0d8ea812aa5b250`.
+The browser and desktop receivers measured the decoded audio from Android.
+Android's emulator console recording supplied the reverse-direction audio.
+
+| Android network | Network switch | Two receiver windows after switch | Remote clients hearing Android in all thirds | Remote tones heard by Android in all thirds | Measured speaker samples in listening window |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Mobile only | 0.701 s | 18.948 s | 4 of 4 | 4 of 4 | 92.76% |
+| Wi-Fi with mobile available | 4.373 s | 9.345 s | 4 of 4 | 4 of 4 | 92.55% |
+| Wi-Fi after withdrawing mobile | Already selected | Separate media and chat checkpoint | 4 of 4 | 4 of 4 | 91.79% |
+
+The four receivers each detected Android speech at least 14 times per third
+across these checkpoints. Android detected each remote tone in at least 89
+100 ms windows per third. All video and chat checks passed. The virtual
+speaker clock fell below the required 95% sample coverage per third, so the
+overall trial reported a shortfall. For the 29.229, 31.224 and 33.408
+second listening windows, the corresponding full recordings yielded
+28.584, 30.697 and 32.461 seconds of decoded samples. The coverage
+calculation counts overlapping frame times once and excludes gaps. The result qualifies framework speech injection for
+the signed client in this emulator. Physical handset pickup and cellular
+handoff require a separate trial.
+
+A separate five-caller room repeated the ordinary desktop interruption
+with signed Android 0.6.192 and the same 0.1.197 desktop and web build.
+The same input policy passed at baseline and after recovery. All four
+renderers detected Android speech in every third, including the restored
+desktop, which first heard it 7.373 seconds after return. Following an
+8.626 second interruption, two consecutive room media windows passed at
+16.732 seconds. The Android console produced 77 Vorbis frames of 1,024
+samples at 44.1 kHz. They contained 1.788 seconds of audio over at least
+28.820 seconds of recording, with a median 348 ms gap between frames.
+Only 6.23% of the listening window had decoded speaker samples. The
+fixture measured pre- and post-interruption audio on 16 of 20 directions.
+The four directions received by Android lacked speaker tone observations.
+
 ### Physical GrapheneOS handoff
 
 Use a disposable room on a public Link edge. Join with a physical GrapheneOS
