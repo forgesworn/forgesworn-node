@@ -183,3 +183,28 @@ The final five-pair comparison on 30 November 2026 fixed the signed Android clie
 The signed Android 0.6.193 handoff qualified the input before these rooms. Android reported an unsilenced 48 kHz virtual audio device for the signed call, and all four other callers detected Android speech in every listening third at each handoff checkpoint. The emulator console recorded the receiving speaker on a separate clock. A speaker recording qualifies for wall-clock timing only when its actual decoded samples cover at least 95% of every third and satisfy the capture-duration check.
 
 The first reached 0.1.197 ordinary outage was designated arm 01 before it ran. The complete series counts each room that reached the intended interruption, including partial measurements and failed fixture checks.
+
+The record contains the original fixture outcome, verified input route at each checkpoint, missing waveform directions, decoded camera times and audio-frame coverage. The later waveform gate was also replayed on these archived observations. [Full per-direction results](../tests/mixed-call/results/2026-11-30-framework-audio.json)
+
+| Arm and desktop/web | Two room windows (s) | First Android speech on repaired desktop (s) | Raw audio before/after | Audio with speaker-clock coverage | Android speaker paths with pre/post tone | Actual speaker frame coverage |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 01 · 0.1.197 | 16.73 | 7.37 | 16/20 | 16/20 | 0/4 | 6.23% |
+| 02 · 0.1.196 | 16.66 | 7.10 | 16/20 | 16/20 | 0/4 | 6.23% |
+| 03 · 0.1.196 | 24.15 | 6.62 | 20/20 | 16/20 | 4/4 | 93.64% |
+| 04 · 0.1.197 | 22.60 | 9.31 | 20/20 | 16/20 | 4/4 | 94.01% |
+| 05 · 0.1.197 | 16.40 | 7.32 | 20/20 | 16/20 | 4/4 | 93.02% |
+| 06 · 0.1.196 | 25.32 | 14.28 | 20/20 | 16/20 | 4/4 | 93.91% |
+| 07 · 0.1.196 | 23.63 | 14.05 | 20/20 | 16/20 | 4/4 | 92.72% |
+| 08 · 0.1.197 | 24.58 | 9.52 | 20/20 | 16/20 | 4/4 | 92.78% |
+| 09 · 0.1.197 | 24.65 | 14.50 | 20/20 | 16/20 | 4/4 | 93.02% |
+| 10 · 0.1.196 | 20.74 | 8.17 | 20/20 | 16/20 | 4/4 | 93.08% |
+
+All ten rooms reached the planned outage on their first setup attempt. The signed app reported the unsilenced 48 kHz remote-submix input both before and after each cut. Every one of the 40 Android-sourced paths had received speech before the cut, after the listener returned and in the final third. The 30 paths from Android to the three unaffected browsers had speech observations in all three thirds. Renderer waveform peaks for Android ranged from −11.3 to −6.4 dBFS.
+
+Both complete RTP and camera windows passed in every room and all 200 directed camera counters advanced. The three unaffected browsers recorded zero room-socket closes. Recovery chat passed in nine rooms. In arm 08 on 0.1.197 the desktop chat check passed, the keeper chat check failed and Android displayed one of two recovery messages.
+
+The median room-gate times were 23.63 s (16.66–25.32) on 0.1.196 and 22.60 s (16.40–24.65) on 0.1.197. The newer build reached this gate sooner in two of five pairs. The repaired desktop first received Android speech at medians of 8.17 s (6.62–14.28) and 9.31 s (7.32–14.50). Across the six desktop/browser directions the median latest first sound was 10.55 s and 12.23 s. Across all eight desktop camera directions the corresponding times were 12.33 s and 14.54 s. Five pairs per version leave the ordinary recovery-speed comparison inconclusive.
+
+The longest gap between positive waveform observations on an unaffected browser-to-browser path was 1.56 s. On the final baseline arm, the keeper’s received Android speech had a 6.36 s gap, including a 5.01 s span of quiet samples. The synthetic source includes speech pauses. The largest renderer sampling interval was 1.56 s and the maximum clock round trip was 0.50 s. Android camera-sheet readings for an individual sender could be 21.30 s apart.
+
+The probes observed audio before and after the outage on 192 of 200 directions. Eight rooms had positive readings at all 20 receivers and passed the replayed waveform gate. The first two rooms had no confirmed pre/post tones in the Android recording: each captured just 6.23% of the requested window. The other eight detected four tones on the Android speaker, with 92.72–94.01% of the requested window covered by real decoded audio frames. Every console recording fell short of the unchanged transport check, leaving 160 browser/desktop receiver directions with timing evidence and **zero qualified Android speaker timing runs**. All ten frozen fixture outcomes therefore remain shortfalls. The M4 tests measured the framework microphone reliably across both signed desktop/web versions. Acoustic playout on a handset and a carrier handoff remain separate field measurements.
