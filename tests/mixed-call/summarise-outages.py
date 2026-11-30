@@ -137,7 +137,7 @@ def summary(path):
         endpoint = output
         input_report["virtualSpeaker"] = endpoint.copy()
         input_report["virtualSpeaker"]["passed"] = media.get("virtualSpeakerPassed")
-    if "consoleSpeaker" in output:
+    if "consoleSpeaker" in playback:
         input_report["consoleSpeaker"] = playback["consoleSpeaker"]
     for stage, key in (("android-speaker-calibration", "calibration"), ("healthy-five/android-speaker-preflight", "preflight")):
         if stage in stages:
