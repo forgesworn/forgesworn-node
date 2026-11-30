@@ -132,6 +132,7 @@ def summary(path):
         },
         "interruptionMs": stages.get("first-cut/restored", {}).get("interruptionMs"),
         "completeRoomMs": stages.get("first-cut/timing", {}).get("recoveryMs"),
+        "twoRoomWindowsPassed": stages.get("first-cut/timing", {}).get("recovered"),
         "roomCheck": stages.get("done", {}).get("result"),
         "failure": stages.get("fixture-failed", {}).get("reason"),
         "positiveAndroidFrameCheckpoint": stages.get("first-cut/android-receive", {}).get("result"),
