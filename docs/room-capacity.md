@@ -221,7 +221,8 @@ Sustained media quality and recovery on a carrier network need field testing.
 ### Rehearse the handoff on the M4 emulator
 
 Use the [shipped-client fixture setup](shipped-call-trial.md#run-the-trial)
-and add `--handoff-only`. This creates one five-client room and switches its
+and add `--handoff-only --client-release 0.1.197 --android-release 0.6.193`
+to repeat the signed-client comparison. This creates one five-client room and switches its
 disposable Android 35 emulator from Wi-Fi to virtual mobile data and back.
 Public Internet validation is disabled on this isolated guest so that Android
 can select Wi-Fi on a network that serves only the test node.
@@ -243,6 +244,14 @@ native video and chat, along with its completion time. Both virtual networks
 reach the same private Link
 edge through the M4 host. Carrier routing and handset acoustics require the
 physical check below.
+
+In a 30 November 2026 run with the emulator's default audio backend, the
+Android virtual speaker received all four remote tones after each switch.
+The mobile-only checkpoint counted 3,752,266 bytes from the app to the test
+edge on mobile. On ordinary return to Wi-Fi it counted 4,311,767 bytes on
+Wi-Fi and 1,378 on standby mobile. With mobile data switched off, the app
+sent 2,995,437 bytes on Wi-Fi and zero elsewhere. Video advanced and chat
+arrived both ways at all three checkpoints.
 
 ### Physical GrapheneOS handoff
 
