@@ -1,0 +1,43 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { nativeFrameReport, toneWindows } from './mixed-call/android-output.mjs';
+import { receiverReport } from './mixed-call/receiver-sampling.mjs';
+
+test('measures the interrupted track across replacement and keeps known silence or missing baselines visible', () => {
+    const make = (at, rows) => ({ at: at - 10, rows: rows.map(([instance, signal, frames]) =>
+        [instance, signal, at - 10, frames, at - 10]) });
+    const records = [
+        { ids: [[0, { local: 'a', remote: 'd' }], [1, { local: 'a2', remote: 'd2' }],
+                [2, { local: 'g', remote: 'native' }]],
+            samples: [make(100, [[0, true, 3], [2, true, 5]]), make(200, [[0, true, 4], [2, true, 6]]),
+                make(300, [[0, false, 4], [2, true, 7]]), make(400, [[1, false, 8], [2, true, 8]]),
+                make(500, [[1, true, 9], [2, true, 9]])] },
+        { ids: [[0, { local: 'd' }], [1, { local: 'd2' }]], samples: [] },
+    ];
+    const result = receiverReport(records, [{ offset: 10, roundTripMs: 4 }, { offset: 0, roundTripMs: 3 }], 250, 350, 520);
+    assert.deepEqual(result.paths['keeper<-desktop'].audio, { beforeCutMs: -50, firstAfterReturnMs: 150,
+        gapAcrossReturnMs: 300, longestObservationGapMs: 300, quietSamples: 2, missingSamples: 0, peakWindowDbfs: null, longestQuietSampleSpanMs: 100 });
+    assert.equal(result.paths['keeper<-desktop'].video.firstAfterReturnMs, 150);
+    assert.equal(result.paths['keeper<-android'].audio.longestObservationGapMs, 100);
+    assert.equal(result.paths['keeper<-guest-2'].audio.longestObservationGapMs, null);
+    assert.equal(result.sampling[0].longestIntervalMs, 100);
+});
+
+
+test('detects each fixture tone at the Android output and rejects silence or a neighbouring tone', () => {
+    const pcm = Buffer.alloc(5 * 800 * 2);
+    for (let i = 800; i < 4000; i++) {
+        const hz = [0, 350, 390, 370, 470][Math.floor(i / 800)];
+        pcm.writeInt16LE(Math.round(1500 * Math.sin(i * hz * Math.PI / 4000)), 2 * i);
+    }
+    assert.deepEqual(toneWindows(pcm), [[200], [300], [], [500]]);
+});
+
+test('Android decoded time requires advancing counters from the same named sender in two post-return readings', () => {
+    const observations = [{ at: 10, frames: { Keeper: 87 } }, { at: 45, frames: { Keeper: 80 } },
+        { at: 70, frames: { Keeper: 1 } }, { at: 75, frames: {} }, { at: 90, frames: { Keeper: 2 } }];
+    const result = nativeFrameReport(observations, 20, 42, 95);
+    assert.deepEqual(result['android<-keeper'], { baselineSamples: 1, visibleSamples: 4, firstAfterReturnMs: 48,
+        longestReadingGapMs: 35 });
+    assert.equal(result['android<-desktop'].firstAfterReturnMs, null);
+});

@@ -61,8 +61,33 @@ case "$action" in
         echo no | "$manager" create avd -n "$name" -k 'system-images;android-35;default;arm64-v8a' -d pixel_6
         sed -i '' -e 's/^hw.camera.front=.*/hw.camera.front=emulated/' \
           -e 's/^hw.camera.back=.*/hw.camera.back=virtualscene/' "$avd_home/$name.avd/config.ini"
-        nohup "$ANDROID_HOME/emulator/emulator" -avd "$name" -port "$port" \
-          -no-audio -no-window -no-snapshot -memory 3072 -cores 4 -gpu swiftshader_indirect \
+        if [ "${5:-}" = synthetic-audio ]; then
+            # The WAV backend opens only these files. The emulator folds the
+            # short synthetic voice back to its beginning when it reaches EOF.
+            export QEMU_WAV_IN_PATH="$lab/input.wav" QEMU_WAV_PATH="$lab/output.wav"
+            /usr/bin/say -v Samantha -r 185 --file-format=WAVE --data-format=LEI16@44100 \
+              -o "$lab/voice.wav" 'This is the Android call. Four remote callers receive my voice. We keep speaking while the network reconnects.'
+            python3 - "$lab/voice.wav" "$QEMU_WAV_IN_PATH" <<'PYTHON'
+import array, hashlib, sys, wave
+from pathlib import Path
+with wave.open(sys.argv[1], "rb") as source:
+    assert (source.getnchannels(), source.getsampwidth(), source.getframerate()) == (1, 2, 44100)
+    mono = array.array("h", source.readframes(source.getnframes()))
+stereo = array.array("h", (value for sample in mono for value in (sample, sample)))
+with wave.open(sys.argv[2], "wb") as out:
+    out.setparams((2, 2, 44100, 0, "NONE", ""))
+    out.writeframes(stereo.tobytes())
+print("Virtual Android speech input SHA-256:", hashlib.sha256(Path(sys.argv[2]).read_bytes()).hexdigest())
+PYTHON
+            export QEMU_AUDIO_DRV=wav QEMU_AUDIO_IN_DRV=wav QEMU_AUDIO_OUT_DRV=wav
+            # Even if a future emulator changes how it selects its backend,
+            # the macOS sandbox denies access to every physical microphone.
+            set -- /usr/bin/sandbox-exec -p '(version 1)(allow default)(deny device-microphone)' \
+                "$ANDROID_HOME/emulator/emulator" -avd "$name" -port "$port" -audio wav -allow-host-audio
+        else
+            set -- "$ANDROID_HOME/emulator/emulator" -avd "$name" -port "$port" -no-audio
+        fi
+        nohup "$@" -no-window -no-snapshot -memory 3072 -cores 4 -gpu swiftshader_indirect \
           -writable-system -qemu -append arm64.nosme >"$lab/emulator.log" 2>&1 </dev/null &
         emu_pid=$!
         printf '%s\n' "$emu_pid" > "$lab/emulator.pid"
@@ -91,6 +116,13 @@ case "$action" in
             sleep 1
         done
         test "$rooted" = 1 || fail "ADB root did not become ready on $serial"
+        if test -f "$lab/input.wav"; then
+            # Require an open WAV output on this process before selecting its
+            # matching file input. Keep all connection rows on the phone layout.
+            lsof -a -p "$emu_pid" "$lab/output.wav" >/dev/null || fail "Virtual WAV output unavailable"
+            "$adb" -s "$serial" emu avd hostmicon
+            "$adb" -s "$serial" shell wm density 305
+        fi
         "$adb" -s "$serial" shell cat /proc/cmdline | tr ' ' '\n' | grep -x 'arm64.nosme'
         "$adb" -s "$serial" shell cat /proc/cpuinfo | awk '/^Features/ { seen++; for(i=3;i<=NF;i++) if ($i ~ /^sme/) sme++ } END { if (!seen || sme) exit 1; print "Verified guest CPU features without SME on",seen,"vCPUs" }'
         ;;

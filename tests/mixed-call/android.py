@@ -43,6 +43,40 @@ def tap(node):
 def exact(name, seconds=22):
     return wait_for(lambda node: label(node) == name, seconds)
 
+expected_senders = {"Keeper", "Caller 1", "Caller 2", "Caller 3"}
+
+def open_connections():
+    for attempt in range(7):
+        nodes = fields()
+        return_to_call = next((node for node in nodes if label(node) == "Return"), None)
+        if return_to_call is not None:
+            tap(return_to_call)
+            continue
+        more = next((node for node in nodes if label(node) == "More call options"), None)
+        if more is not None:
+            tap(more)
+            break
+        tap_x, tap_y = map(int, re.findall(r"(\d+)x(\d+)", adb("shell", "wm", "size"))[-1])
+        adb("shell", "input", "tap", str(tap_x // 2), str(tap_y // 2))
+    tap(wait_for(lambda node: label(node).startswith("Connection details"), seconds=12))
+
+
+def read_visible():
+    result = {}
+    names = [label(node) for node in fields() if label(node)]
+    for i, name in enumerate(names[:-1]):
+        if name not in expected_senders or not names[i + 1].startswith("Device 1 · connected"):
+            continue
+        values = names[i + 2:i + 5]
+        if not any(all(term in value for term in ("TURN relay", "TLS", "other end also uses a relay"))
+                   for value in values):
+            continue
+        frames = next((re.search(r"(\d+) frames decoded", value) for value in values
+                       if "frames decoded" in value), None)
+        if frames:
+            result[name] = int(frames[1])
+    return result
+
 assert adb("emu", "avd", "name").splitlines()[0] == os.environ["CALL_AVD"]
 operation = argv[1]
 if operation == "ask":
@@ -118,40 +152,33 @@ elif operation == "call":
     if not acquired:
         raise RuntimeError("Camera control unavailable")
     print(json.dumps({"android": "joined with camera"}))
+elif operation == "sample-video":
+    # The native app refreshes counters while the person keeps its connection
+    # sheet open. Scroll between rows that do not fit on this emulator.
+    open_connections()
+    samples = []
+    all_fit = False
+    deadline = monotonic() + 175
+    try:
+        while monotonic() < deadline and not (LAB / "stop-native-video").exists():
+            rows = read_visible()
+            samples.append({"at": time_ns() // 1_000_000, "frames": rows})
+            if rows:
+                (LAB / "native-video-ready").touch()
+            all_fit = all_fit or rows.keys() == expected_senders
+            # A peer disappearing during the outage leaves an empty row. A
+            # downward swipe on a sheet that already fits can dismiss it.
+            if not all_fit and rows.keys() != expected_senders:
+                y1, y2 = (1750, 1000) if len(samples) % 2 else (1000, 1750)
+                adb("shell", "input", "swipe", "530", str(y1), "530", str(y2), "220")
+            sleep(0.25)
+    finally:
+        adb("shell", "input", "keyevent", "BACK")
+    print(json.dumps(samples), flush=True)
 elif operation == "receive":
     # The fixture assigns each guest a unique synthetic display name. Scroll
     # the native sheet and correlate counters by name across both readings.
-    expected = {"Keeper", "Caller 1", "Caller 2", "Caller 3"}
-    for attempt in range(7):
-        nodes = fields()
-        return_to_call = next((node for node in nodes if label(node) == "Return"), None)
-        if return_to_call is not None:
-            tap(return_to_call)
-            continue
-        more = next((node for node in nodes if label(node) == "More call options"), None)
-        if more is not None:
-            tap(more)
-            break
-        tap_x, tap_y = map(int, re.findall(r"(\d+)x(\d+)", adb("shell", "wm", "size"))[-1])
-        adb("shell", "input", "tap", str(tap_x // 2), str(tap_y // 2))
-    tap(wait_for(lambda node: label(node).startswith("Connection details"), seconds=12))
-
-    def read_visible():
-        result = {}
-        names = [label(node) for node in fields() if label(node)]
-        for i, name in enumerate(names[:-1]):
-            if name not in expected or not names[i + 1].startswith("Device 1 · connected"):
-                continue
-            values = names[i + 2:i + 5]
-            if not any(all(term in value for term in ("TURN relay", "TLS", "other end also uses a relay"))
-                       for value in values):
-                continue
-            frames = next((re.search(r"(\d+) frames decoded", value) for value in values
-                           if "frames decoded" in value), None)
-            if frames:
-                result[name] = int(frames[1])
-        return result
-
+    open_connections()
     try:
         changes = {}
         first_observed = {}
@@ -164,12 +191,12 @@ elif operation == "receive":
                 changes[name] = max(changes.get(name, 0), gain)
                 if gain > 0 and len(argv) == 3:
                     first_observed.setdefault(name, time_ns() // 1_000_000 - int(argv[2]))
-            if set(changes) == expected and min(changes.values()) > 0:
+            if set(changes) == expected_senders and min(changes.values()) > 0:
                 break
             adb("shell", "input", "swipe", "530", "1720", "530", "1230", "320")
         print(json.dumps({"androidDecodedFrameAdvances": changes,
                           "firstObservedAtNativeCheckpointMs": first_observed}), flush=True)
-        if changes.keys() != expected or min(changes.values()) <= 0:
+        if changes.keys() != expected_senders or min(changes.values()) <= 0:
             raise RuntimeError("Four native receivers did not report advancing decoded video")
     finally:
         adb("shell", "input", "keyevent", "BACK")
