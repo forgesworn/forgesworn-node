@@ -75,13 +75,23 @@ session starts without recording individual guest requests or connections.
    calls using the hostname already configured on the node.
 
    ```sh
-   ./bin/forgesworn-node install-tls "$CERT_CHAIN" "$CERT_KEY"
+   ./bin/forgesworn-node install-tls --if-idle "$CERT_CHAIN" "$CERT_KEY"
    ```
 
-   Matching files leave active calls alone. A changed pair restarts its
-   running service to load the new certificate, which can interrupt calls.
-   Keep the issued chain and key outside `state/tls` so you can rerun the
-   command with those same files if installation stops partway through.
+   If a running service needs to restart, the command checks Spry's local
+   TURN allocation count before publishing either file. Active allocations,
+   an unavailable count or an uncertain service state defer the operation
+   with exit code 75. Retry at
+   the next quiet period. A DNS-01 deployment hook should alert on repeated
+   deferrals and allow an operator to schedule maintenance before expiry.
+   The dashboard also shows the current allocation count. Several allocations
+   can belong to one call, and a new allocation can arrive after the check.
+
+   Matching files leave active calls alone. To perform immediate maintenance,
+   omit `--if-idle`. A changed pair restarts its running service and can
+   interrupt calls. Keep the issued chain and key outside `state/tls` so you
+   can rerun the command with those same files if installation stops partway
+   through.
 3. **Install the adapter on each Linux machine.** The release archives contain
    the native binary and systemd units. They support x86-64 and ARM64 Linux
    with glibc 2.35 or newer. Set `VERSION` to the release you intend to install.
@@ -295,3 +305,20 @@ node down disconnects active clients.
    install -m 0600 "$BACKUP.env" .env
    ./bin/forgesworn-node restore "$BACKUP"
    ```
+
+## Certificate maintenance check
+
+A disposable Linux node on 30 November 2026 used the managed ARM64 RC1 bundle
+(`2a5b6d8e…`) and the production Link home Compose overlays. With one
+authenticated TURN/TLS allocation, `install-tls --if-idle` returned 75. Both
+readers kept their original start times and leaf, and the same allocation
+accepted an authenticated refresh. Replacing the certificate files atomically
+and reloading Nginx alone left both readers' file mounts on the old chain.
+Fresh HTTPS and TURN/TLS connections through the gateway still received the
+original leaf.
+
+After the client closed its allocation, the guarded installer reported zero,
+restarted Spry and Nginx, and both routes served the new leaf. Suspending the
+Spry process made its status unavailable. In that case the installer deferred
+without changing either pair, and the node operation lock rejected a second
+installer during the check.

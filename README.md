@@ -223,12 +223,14 @@ with the stack.
 ```
 
 Run `renew` from a host timer in the dedicated profile. The shared profile uses
-its Caddy certificate timer. Link home uses the DNS-01 client you choose and
-`./bin/forgesworn-node install-tls FULLCHAIN KEY`. All three leave active TURN
-allocations running when the installed files match. Installing a changed pair
-can restart Spry or the gateway and interrupt calls. If the restart command
-fails, rerun the certificate command for your profile to finish the install.
-[RC5 Link home TLS maintenance checks](docs/rc5-maintenance-checks.md)
+its Caddy certificate timer. Both restart the affected services when certificate
+files change. For Link home, use your DNS-01 client, then run
+`./bin/forgesworn-node install-tls --if-idle FULLCHAIN KEY`. Exit 75 defers
+installation when TURN allocations are active or their count is unavailable.
+Retry between calls and allow time before the installed certificate expires.
+Matching files leave active allocations running on all three profiles. If a
+restart fails, rerun the certificate command for your profile to finish it.
+[Link home certificate instructions](docs/link-home.md)
 
 The default Spry image is pinned to the 0.5.0 prerelease. To adopt this default on an
 existing installation, copy `SPRY_IMAGE` from `.env.example` into `.env` and run
