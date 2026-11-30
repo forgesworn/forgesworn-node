@@ -83,6 +83,12 @@ async function audioFrameIntervals(file) {
     });
 }
 
+export function speakerSource(input, waveBytes) {
+    if (input === 'framework' && waveBytes < 0) return 'emulator-screenrecord';
+    if (input === 'wav' && waveBytes >= 44) return 'virtual-speaker-wav';
+    throw Error(`Unexpected Android speaker capture for ${input} input (output.wav bytes: ${waveBytes})`);
+}
+
 export async function recordAndroidOutput(env) {
     const { CALL_LAB: lab, CALL_AVD: name, CALL_SERIAL: serial, CALL_M4_HOST: host } = env;
     if (!/^fsn-mixed-[0-9a-f]{12}$/.test(name)) throw Error('Invalid disposable emulator name');
@@ -100,7 +106,7 @@ export async function recordAndroidOutput(env) {
     // QEMU redirects output away from screen recording when its WAV driver is
     // active. Read only the interval of the already running virtual speaker.
     const offset = await waveSize();
-    const source = offset >= 0 ? 'virtual-speaker-wav' : 'emulator-screenrecord';
+    const source = speakerSource(env.CALL_ANDROID_INPUT, offset);
     if (offset < 0) await consoleCommand('screenrecord', 'start', '--size', '120x80', '--fps', '1', '--time-limit', '180', remote);
     const started = Date.now();
     return async function finish(cutAt, restoredAt, endAt) {

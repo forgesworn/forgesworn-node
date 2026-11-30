@@ -61,7 +61,8 @@ case "$action" in
         echo no | "$manager" create avd -n "$name" -k 'system-images;android-35;default;arm64-v8a' -d pixel_6
         sed -i '' -e 's/^hw.camera.front=.*/hw.camera.front=emulated/' \
           -e 's/^hw.camera.back=.*/hw.camera.back=virtualscene/' "$avd_home/$name.avd/config.ini"
-        if [ "${5:-}" = synthetic-audio ]; then
+        audio_mode=${5:-}
+        if [ "$audio_mode" = synthetic-audio ]; then
             # AudioRecord receives silence when the stock ranchu capture ring
             # overruns under five simultaneous callers. Clone the SDK image onto
             # this run's APFS volume before touching the guest's vendor settings.
@@ -101,29 +102,43 @@ with private.open("r+b") as file, mmap.mmap(file.fileno(), 0) as image:
     image.flush()
 print("Verified disposable logical vendor audio configuration:", trial)
 PYTHON
-            # The WAV backend opens only these files. The emulator folds the
-            # short synthetic voice back to its beginning when it reaches EOF.
-            export QEMU_WAV_IN_PATH="$lab/input.wav" QEMU_WAV_PATH="$lab/output.wav"
-            /usr/bin/say -v Samantha -r 185 --file-format=WAVE --data-format=LEI16@44100 \
+        fi
+        if [ "$audio_mode" = synthetic-audio ] || [ "$audio_mode" = framework-audio ]; then
+            rate=44100
+            if [ "$audio_mode" = framework-audio ]; then rate=48000; fi
+            /usr/bin/say -v Samantha -r 185 --file-format=WAVE --data-format="LEI16@$rate" \
               -o "$lab/voice.wav" 'This is the Android call. Four remote callers receive my voice. We keep speaking while the network reconnects.'
-            python3 - "$lab/voice.wav" "$QEMU_WAV_IN_PATH" <<'PYTHON'
-import array, hashlib, sys, wave
+            python3 - "$lab" "$audio_mode" "$rate" <<'PYTHON'
+import array, hashlib, json, sys, wave
 from pathlib import Path
-with wave.open(sys.argv[1], "rb") as source:
-    assert (source.getnchannels(), source.getsampwidth(), source.getframerate()) == (1, 2, 44100)
-    mono = array.array("h", source.readframes(source.getnframes()))
-stereo = array.array("h", (value for sample in mono for value in (sample, sample)))
-with wave.open(sys.argv[2], "wb") as out:
-    out.setparams((2, 2, 44100, 0, "NONE", ""))
-    out.writeframes(stereo.tobytes())
-print("Virtual Android speech input SHA-256:", hashlib.sha256(Path(sys.argv[2]).read_bytes()).hexdigest())
+lab, mode, rate = Path(sys.argv[1]), sys.argv[2], int(sys.argv[3])
+with wave.open(str(lab / "voice.wav"), "rb") as voice:
+    assert (voice.getnchannels(), voice.getsampwidth(), voice.getframerate()) == (1, 2, rate)
+    pcm = voice.readframes(voice.getnframes())
+if mode == "framework-audio":
+    (lab / "voice.pcm").write_bytes(pcm)
+    print(json.dumps({"stage": "android-input-speech", "source": "framework-audiopolicy-remote-submix",
+                      "speakerSource": "emulator-screenrecord", "rateHz": rate, "channels": 1,
+                      "pcmSha256": hashlib.sha256(pcm).hexdigest()}))
+else:
+    mono = array.array("h")
+    mono.frombytes(pcm)
+    stereo = array.array("h", (value for sample in mono for value in (sample, sample)))
+    with wave.open(str(lab / "input.wav"), "wb") as out:
+        out.setparams((2, 2, rate, 0, "NONE", ""))
+        out.writeframes(stereo.tobytes())
+    print("Virtual Android speech input SHA-256:", hashlib.sha256((lab / "input.wav").read_bytes()).hexdigest())
 PYTHON
-            export QEMU_AUDIO_DRV=wav QEMU_AUDIO_IN_DRV=wav QEMU_AUDIO_OUT_DRV=wav
-            # Even if a future emulator changes how it selects its backend,
-            # the macOS sandbox denies access to every physical microphone.
             set -- /usr/bin/sandbox-exec -p '(version 1)(allow default)(deny device-microphone)' \
-                "$ANDROID_HOME/emulator/emulator" -avd "$name" -port "$port" -audio wav -allow-host-audio \
-                -sysdir "$audio_system" -system "$audio_system/system.img"
+                "$ANDROID_HOME/emulator/emulator" -avd "$name" -port "$port"
+            if [ "$audio_mode" = framework-audio ]; then
+                unset QEMU_AUDIO_DRV QEMU_AUDIO_IN_DRV QEMU_AUDIO_OUT_DRV QEMU_WAV_IN_PATH QEMU_WAV_PATH
+                set -- "$@" -no-audio
+            else
+                export QEMU_WAV_IN_PATH="$lab/input.wav" QEMU_WAV_PATH="$lab/output.wav"
+                export QEMU_AUDIO_DRV=wav QEMU_AUDIO_IN_DRV=wav QEMU_AUDIO_OUT_DRV=wav
+                set -- "$@" -audio wav -allow-host-audio -sysdir "$audio_system" -system "$audio_system/system.img"
+            fi
         else
             set -- "$ANDROID_HOME/emulator/emulator" -avd "$name" -port "$port" -no-audio
         fi
@@ -166,6 +181,8 @@ PYTHON
             # matching file input. Keep all connection rows on the phone layout.
             lsof -a -p "$emu_pid" "$lab/output.wav" >/dev/null || fail "Virtual WAV output unavailable"
             "$adb" -s "$serial" emu avd hostmicon
+        fi
+        if test -f "$lab/voice.wav"; then
             "$adb" -s "$serial" shell wm density 305
         fi
         "$adb" -s "$serial" shell cat /proc/cmdline | tr ' ' '\n' | grep -x 'arm64.nosme'
@@ -190,11 +207,40 @@ PYTHON
         for permission in CAMERA RECORD_AUDIO POST_NOTIFICATIONS; do
             "$adb" -s "$serial" shell pm grant dev.forgesworn.kithmoot "android.permission.$permission"
         done
+        if test -f "$lab/voice.pcm"; then
+            base=/data/local/tmp/fsn-qa
+            "$adb" -s "$serial" push "$lab/voice-input.jar" "$base/voice-input.jar"
+            "$adb" -s "$serial" push "$lab/voice.pcm" "$base/voice.pcm"
+            "$adb" -s "$serial" shell chmod 444 "$base/voice-input.jar" "$base/voice.pcm"
+            nohup "$adb" -s "$serial" shell su 2000 env "CLASSPATH=$base/voice-input.jar" app_process / VoiceInput \
+                start dev.forgesworn.kithmoot "$base/voice.pcm" "$base/stop-input" > "$lab/input-policy.log" 2>&1 </dev/null &
+            input_pid=$!
+            for check in $(seq 1 30); do
+                grep -q android-input-registered "$lab/input-policy.log" && break
+                kill -0 "$input_pid" 2>/dev/null || break
+                sleep 0.25
+            done
+            cat "$lab/input-policy.log"
+            grep -q android-input-registered "$lab/input-policy.log" || fail "AudioPolicy did not register"
+        fi
         "$adb" -s "$serial" shell settings put secure accessibility_interactive_ui_timeout_ms 100000
         ;;
     clean)
         test -d "$lab" || exit 0
+        policy_cleanup_failed=0
         if test -e "$lab/owns-avd"; then
+            if test -f "$lab/input-policy.log" && [ "$(avd_name)" = "$name" ]; then
+                "$adb" -s "$serial" shell touch /data/local/tmp/fsn-qa/stop-input || true
+                for check in $(seq 1 12); do
+                    grep -q android-input-unregistered "$lab/input-policy.log" && break
+                    sleep 0.25
+                done
+                tail -1 "$lab/input-policy.log"
+                if grep -q android-input-registered "$lab/input-policy.log" &&
+                   ! grep -q android-input-unregistered "$lab/input-policy.log"; then
+                    policy_cleanup_failed=1
+                fi
+            fi
             emu_pid=
             if test -f "$lab/emulator.pid"; then read -r emu_pid < "$lab/emulator.pid"; fi
             if test "$(avd_name)" = "$name" && "$adb" -s "$serial" emu kill; then
@@ -220,6 +266,7 @@ PYTHON
             if test -d "$avd_home/$name.avd"; then rm -r -- "$avd_home/$name.avd"; fi
         fi
         rm -rf -- "$lab"
+        test "$policy_cleanup_failed" = 0 || fail "AudioPolicy unregistration unconfirmed before AVD removal"
         ;;
     *) exit 2 ;;
 esac
