@@ -31,6 +31,20 @@ To exercise a signed Android candidate, add `--android-candidate /path/to/record
 
 After publication, independently verify the published APK before adding its record under `android-releases/<version>.json`. Records become selectable immediately. Changing the default is a separate edit after the published release and field verification.
 
+### Running the current signed clients
+
+For desktop and web 0.1.198 with Android 0.6.194, add the following options to the fixture command. Run once with `--ordinary-only` and once with `--handoff-only`.
+
+```sh
+--client-release 0.1.198 --android-release 0.6.194 --android-input framework
+```
+
+Before callers join, the fixture plays a timed four-tone sequence on the disposable emulator. Once five callers are exchanging media, it checks all four remote tones again for twelve seconds. The `android-speaker-calibration` and `healthy-five/android-speaker-preflight` records report sample coverage and tone detections on Android's communication playback mix and on the emulator's virtual speaker. Each recorder must cover at least 95% of each third to qualify its own timing. The room's endpoint verdict also requires the tones at the virtual speaker. `--widen-framework-speaker-ring` selects the larger PCM ring for a separate emulator comparison.
+
+During recovery, `<stage>/reconnect-stages` times the room socket, access response, TURN credentials, negotiation, peer connection and first positive audio sample against the same network event. Each direction includes its own baseline and clock qualification. Missing transitions may indicate the existing connection survived. Check the peer instance before calculating intervals between transitions. A missing or unqualified first sound has no elapsed-time estimate.
+
+Each `<stage>/chat-probes` record identifies the sender, the send actions and the recipients for each unique test message. A sender's own chat entry and a remote client's received entry are recorded separately. The timestamps give the first time the fixture observed the entry. On Android this includes the time needed to open the conversation and read its accessibility tree. The `recoveryChat` entry in the trial summary retains these results.
+
 ## Read the measurements
 
 The three browsers and Electron report the first observed increase in incoming audio packets and audio energy, and the first increase in decoded camera frames, for each peer. Times are upper bounds from the return of the desktop listener or the first successful check of the replacement certificate. Signed access, fresh TURN credentials, signalling and ICE transitions have separate timestamps. Two consecutive full media windows, Android's decoded-frame counters and chat arriving on all five clients provide the end-to-end checks. Android exposes each sender’s decoded camera frames in its connection sheet. The [physical field trial](room-capacity.md#first-party-path-to-larger-rooms) checks audio through the handset’s speaker and microphone and recovery when switching between Wi-Fi and mobile data.
