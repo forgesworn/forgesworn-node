@@ -208,8 +208,12 @@ PYTHON
         # Confirm that the exact verified bytes are installed on the named AVD's primary profile.
         package_path=$("$adb" -s "$serial" shell pm path --user 0 dev.forgesworn.kithmoot | tr -d '\r')
         case "$package_path" in package:/data/app/*/base.apk) ;; *) fail "Expected the KithMoot base APK" ;; esac
-        installed_sha=$("$adb" -s "$serial" exec-out cat "${package_path#package:}" | shasum -a 256 | cut -d' ' -f1)
-        test "$installed_sha" = "${5:?Expected the host-verified APK digest}" || fail "Installed APK differs from trial input"
+        # Hash where PackageManager installed the file, without streaming the
+        # full signed APK through ADB or masking a truncated transfer.
+        installed_row=$("$adb" -s "$serial" shell sha256sum "${package_path#package:}") || fail "Could not hash installed APK"
+        installed_sha=${installed_row%% *}
+        test "$installed_sha" = "${5:?Expected the host-verified APK digest}" ||
+            fail "Installed APK digest $installed_sha differs from expected $5"
         echo "Verified installed KithMoot APK on $serial user 0: $installed_sha"
         "$adb" -s "$serial" shell am force-stop dev.forgesworn.kithmoot
         "$adb" -s "$serial" shell setprop log.tag.KithMootRepair DEBUG
