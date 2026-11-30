@@ -1,5 +1,5 @@
 import { pathToFileURL, fileURLToPath } from 'node:url';
-import { nativeFrameReport, recordAndroidOutput } from './android-output.mjs';
+import { nativeFrameReport, preflightAndroidOutput, recordAndroidOutput } from './android-output.mjs';
 import { receiverReport, startReceiverSampling, waveformCompleteness } from './receiver-sampling.mjs';
 import { openAndroidAudioObserver } from './android-audio-observer.mjs';
 import { openAndroidRepair } from './android-repair.mjs';
@@ -807,6 +807,12 @@ async function runMixed() {
             throw new Error('Healthy five-client baseline unavailable');
         }
         await logInputRoute('healthy-five');
+        if (process.env.CALL_ANDROID_INPUT === 'framework' &&
+            (process.env.CALL_ORDINARY_ONLY === '1' || process.env.CALL_HANDOFF_ONLY === '1')) {
+            const receipt = await preflightAndroidOutput(process.env);
+            log('healthy-five/android-speaker-preflight', receipt);
+            if (!receipt.passed) throw Error('Five-caller Android speaker preflight failed');
+        }
         try {
             nativeRepair = await openAndroidRepair(process.env);
         } catch {
