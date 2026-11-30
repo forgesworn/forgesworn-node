@@ -1,8 +1,28 @@
 """Write comparable, identity-free media observations from ordinary five-caller logs."""
 import argparse
 import json
+import math
 import re
 from pathlib import Path
+
+
+def last_positive_bounds(audio, window, outage):
+    """Bracket the last observed signal relative to restoration from retained samples."""
+    positives = [i for i, count in enumerate(audio.get("positivePerThird") or []) if count]
+    if not positives:
+        return None
+    i = positives[-1]
+    lower = i * window / 3 - outage
+    upper = (i + 1) * window / 3 - outage
+    # The trailing interval from the last signal to the end cannot be longer
+    # than the maximum interval reported across this path.
+    if audio.get("longestObservationGapMs") is not None:
+        lower = max(lower, window - outage - audio["longestObservationGapMs"])
+    if audio.get("firstAfterReturnMs") is not None:
+        lower = max(lower, audio["firstAfterReturnMs"])
+    else:
+        upper = min(upper, 0)
+    return [math.floor(lower), math.ceil(upper)]
 
 
 def summary(path):
@@ -52,6 +72,15 @@ def summary(path):
         uncertainty = speaker["periodMs"] + (speaker["startRoundTripMs"] + speaker["stopRoundTripMs"]) / 2
         speaker["endpointToleranceMs"] = uncertainty
         speaker["endpointWithinTolerance"] = abs(speaker["audioEndMinusStopMs"]) <= uncertainty
+    window = (output.get("transport") or {}).get("requestedWindowMs")
+    outage = stages.get("first-cut/restored", {}).get("interruptionMs")
+    last_android_signal = {}
+    if window is not None and outage is not None:
+        for name, data in paths.items():
+            if name.endswith("<-android"):
+                bounds = last_positive_bounds(data["audio"], window, outage)
+                if bounds is not None:
+                    last_android_signal[name] = bounds
     return {
         "log": path.name,
         "desktopWeb": stages.get("shipped-desktop", {}).get("version"),
@@ -79,6 +108,10 @@ def summary(path):
         "rendererSampling": media.get("sampling"),
         "nativeSpeaker": speaker,
         "nativeSpeakerTransport": output.get("transport"),
+        "lastAndroidPositiveBoundsAfterReturnMs": last_android_signal,
+        "androidTransportEvents": [{"ms": e["ms"], "state": e["value"], "link": e["nativeLink"]}
+                                   for e in stages.get("first-cut/android-repair", {}).get("events", [])
+                                   if e.get("event") == "transport"],
         "audioPositivesByThird": {name: path["audio"].get("positivePerThird") for name, path in sorted(paths.items())},
         "androidHalPeriodMultiplier": int(multiplier[1]) if multiplier else None,
         "nativeToneWindows": {name: {"analysed": data["analysedWindows"], "detected": data["detectedWindows"]}
