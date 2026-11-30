@@ -605,7 +605,7 @@ async function recoverDesktop(stage, targetExpiry = 0, hardExpiry = false) {
             androidOutput, androidVideo, waveforms, virtualSpeakerPassed: endpointPassed });
         log(stage + '/reconnect-stages', reconnectStages({ affected: 'desktop', reference: 'desktop-listener-return',
             faultAt: cutAt, restoredAt: restartAt, endAt, beforeClocks: clocks, afterClocks, recovery,
-            receivers: observed, speaker: androidOutput, confirmedAt: timing.confirmedAt, deadline: timing.deadline }));
+            receivers: observed, speaker: endpoint, confirmedAt: timing.confirmedAt, deadline: timing.deadline }));
         if (androidAudioObserver) log(stage + '/android-audio-input', await androidAudioObserver.report(cutAt, restartAt, endAt));
         if (!endpointPassed || !androidOutput.transport.passed || !waveforms.passed) process.exitCode = 2;
     } else {
@@ -768,7 +768,8 @@ async function handoffAndroid() {
         const receivers = receiverReport(recordings, clocks, change.requestedAt, change.observedAt, endAt, afterClocks);
         log(stage + '/reconnect-stages', reconnectStages({ affected: 'android', reference,
             faultAt: change.requestedAt, restoredAt: change.observedAt, endAt, beforeClocks: clocks, afterClocks,
-            recovery, receivers, speaker, confirmedAt: timing.confirmedAt, deadline: timing.deadline }));
+            recovery, receivers, speaker: speaker.virtualSpeaker ?? speaker, confirmedAt: timing.confirmedAt, deadline: timing.deadline }));
+        if (speaker.consoleSpeaker) log(stage + '/console-speaker', speaker.consoleSpeaker);
         if (!recovered) process.exitCode = 2;
         return change;
     }
@@ -826,6 +827,7 @@ async function runMixed() {
         const receipt = await calibrateAndroidOutput(process.env);
         log('android-speaker-calibration', receipt);
         if (!receipt.passed) throw Error('Android speaker calibration failed');
+        if (process.env.CALL_GRPC_SPEAKER === '1' && !receipt.virtualSpeaker.passed) process.exitCode = 2;
     }
     if (process.env.CALL_HANDOFF_ONLY === '1') await android('handoff-radios');
     await connectBrowser();
@@ -875,6 +877,7 @@ async function runMixed() {
             const receipt = await preflightAndroidOutput(process.env);
             log('healthy-five/android-speaker-preflight', receipt);
             if (!receipt.passed) throw Error('Five-caller Android speaker preflight failed');
+            if (process.env.CALL_GRPC_SPEAKER === '1' && !receipt.virtualSpeaker.passed) process.exitCode = 2;
         }
         try {
             nativeRepair = await openAndroidRepair(process.env);

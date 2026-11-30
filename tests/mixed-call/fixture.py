@@ -126,6 +126,8 @@ def main():
     parser.add_argument("--shipped-web", type=Path, help="Complete j/ directory from the selected web deployment")
     parser.add_argument("--android-input", choices=("wav", "framework"), default="wav",
                         help="Ordinary/handoff speech source. Framework routes a UID-filtered API 35 test mix to the signed client's AudioRecord.")
+    parser.add_argument("--grpc-speaker", action="store_true",
+                        help="Measure local framework trials at the emulator's authenticated streamAudio endpoint (requires grpcurl)")
     parser.add_argument("--widen-framework-speaker-ring", action="store_true",
                         help="Use the digest-checked eight-period multiplier on the framework-input emulator speaker")
     android = parser.add_mutually_exclusive_group()
@@ -134,6 +136,11 @@ def main():
     android.add_argument("--android-candidate", type=Path, help="Trusted local Android candidate record, requires --apk")
     parser.add_argument("--apk", type=Path, help="Local signed Android APK (default: download the selected published release)")
     args = parser.parse_args()
+    if args.grpc_speaker:
+        if not args.local_emulator or args.android_input != "framework" or not (args.ordinary_only or args.handoff_only):
+            parser.error("--grpc-speaker requires --local-emulator --android-input framework and an ordinary or handoff trial")
+        if not shutil.which("grpcurl"):
+            parser.error("--grpc-speaker requires grpcurl on PATH")
     if args.android_input == "framework" and not (args.ordinary_only or args.handoff_only):
         parser.error("--android-input framework requires an explicit --ordinary-only or --handoff-only trial")
     if args.widen_framework_speaker_ring and args.android_input != "framework":
@@ -236,6 +243,7 @@ def run_room(args, adapter, desktop, choice, revision, release):
         lab = Path(temporary).resolve()
         env = dict(os.environ, KITHMOOT_CHECKOUT=str(kith), CALL_LAB=str(lab),
                    CALL_LAB_ID=token, CALL_AVD=token, CALL_SERIAL=serial, CALL_M4_HOST=args.m4 or "",
+                   CALL_GRPC_SPEAKER="1" if args.grpc_speaker else "0",
                    CALL_LOCAL_EMULATOR="1" if args.local_emulator else "0",
                    CALL_TWO_ROOMS="1" if args.two_rooms else "0")
         env["CALL_ANDROID_INPUT"] = args.android_input

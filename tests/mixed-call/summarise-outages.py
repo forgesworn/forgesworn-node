@@ -127,14 +127,16 @@ def summary(path):
         if not stage.startswith("handoff-"):
             continue
         checkpoint, _, observation = stage.partition("/")
-        if observation not in {"timing", "android-speaker", "android-microphone", "app-egress", "android-chat", "android-receive"}:
+        if observation not in {"timing", "console-speaker", "android-speaker", "android-microphone", "app-egress", "android-chat", "android-receive"}:
             continue
         input_report.setdefault("handoffCheckpoints", {}).setdefault(checkpoint, {})[observation] = {
             k: v for k, v in event.items() if k not in ("stage", "elapsedMs")}
     if output.get("virtualSpeaker"):
         endpoint = output["virtualSpeaker"]
-        input_report["virtualSpeaker"] = {k: endpoint[k] for k in ("source", "transport", "paths")}
+        input_report["virtualSpeaker"] = endpoint.copy()
         input_report["virtualSpeaker"]["passed"] = media.get("virtualSpeakerPassed")
+    if "consoleSpeaker" in output:
+        input_report["consoleSpeaker"] = output["consoleSpeaker"]
     for stage, key in (("android-speaker-calibration", "calibration"), ("healthy-five/android-speaker-preflight", "preflight")):
         if stage in stages:
             input_report[key] = {k: v for k, v in stages[stage].items() if k not in ("stage", "elapsedMs")}

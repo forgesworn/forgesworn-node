@@ -1,0 +1,127 @@
+// EmulatorController.streamAudio returns the host timestamp after its PCM read.
+// Coverage uses the union of actual packet intervals, including overlaps/gaps.
+import { execFile, spawn } from 'node:child_process';
+import { readFile } from 'node:fs/promises';
+import { homedir } from 'node:os';
+import { join } from 'node:path';
+import { createInterface } from 'node:readline';
+import { promisify } from 'node:util';
+import { toneWindows, speakerCoverage, reportTones } from './android-output.mjs';
+
+const exec = promisify(execFile);
+const rate = 8000;
+
+export function analysePackets(packets, requested, stopped, cut, restored, end, clean) {
+    const intervals = [];
+    const hits = [[], [], [], []];
+    let lastEnd = 0, maxGapMs = 0, maxOverlapMs = 0, totalSamples = 0;
+    let analysedWindows = 0, rejectedWindows = 0;
+    let fill = 0, first, maxInteriorGap = 0;
+    const window = Buffer.alloc(1600);
+    for (const { at, pcm } of packets) {
+        const samples = pcm.length / 2;
+        const from = at - samples * 1000 / rate;
+        const gap = lastEnd ? from - lastEnd : 0;
+        if (lastEnd && at < lastEnd) clean = false;
+        maxGapMs = Math.max(maxGapMs, gap);
+        maxOverlapMs = Math.max(maxOverlapMs, -gap);
+        intervals.push([from - requested, at - requested]);
+        lastEnd = at;
+        totalSamples += samples;
+        if (fill) maxInteriorGap = Math.max(maxInteriorGap, Math.abs(gap));
+        let consumed = 0;
+        while (consumed < samples) {
+            if (!fill) first = from + consumed * 1000 / rate;
+            const take = Math.min(800 - fill, samples - consumed);
+            pcm.copy(window, fill * 2, consumed * 2, (consumed + take) * 2);
+            consumed += take;
+            fill += take;
+            if (fill !== 800) continue;
+            const finish = from + consumed * 1000 / rate;
+            // A tone window consists of precisely 800 real samples. Exclude
+            // windows with a large internal timing discontinuity. Coverage
+            // below independently counts every gap, including smaller ones.
+            if (Math.abs(finish - first - 100) <= 10 && maxInteriorGap <= 10) {
+                if (finish >= cut && finish <= end) analysedWindows++;
+                toneWindows(window).forEach((found, i) => { if (found.length) hits[i].push(finish); });
+            } else rejectedWindows++;
+            fill = 0;
+            maxInteriorGap = 0;
+        }
+    }
+    intervals.sort((a, b) => a[0] - b[0]);
+    const transport = speakerCoverage(intervals, cut - requested, end - requested, stopped - requested, stopped - requested);
+    transport.passed &&= clean && totalSamples > 0;
+    // Timestamps mark read completion; conservatively allow a whole 30 ms
+    // packet and the largest permitted discontinuity in a detection window.
+    return { source: 'emulator-grpc-stream-audio', transport,
+        paths: reportTones(hits, analysedWindows, cut, restored, end, 40), periodMs: 100,
+        packets: packets.length, totalSamples, maxGapMs, maxOverlapMs, rejectedWindows, clean,
+        durationMs: totalSamples * 1000 / rate, audioEndMinusStopMs: lastEnd ? Math.round(lastEnd - stopped) : null };
+}
+
+export async function recordGrpcSpeaker(env) {
+    const name = env.CALL_AVD;
+    if (env.CALL_LOCAL_EMULATOR !== '1' || !/^fsn-mixed-[a-f0-9]{12}$/.test(name) ||
+        !/^emulator-\d+$/.test(env.CALL_SERIAL)) throw Error('Expected the owned local AVD');
+    const guest = await exec(env.CALL_LAB + '/remote-adb', ['-s', env.CALL_SERIAL, 'emu', 'avd', 'name'], {timeout: 5000});
+    if (guest.stdout.split(/\r?\n/)[0] !== name) throw Error('Wrong streamAudio AVD');
+    const pid = (await readFile('/tmp/' + name + '/emulator.pid', 'utf8')).trim();
+    if (!/^\d+$/.test(pid)) throw Error('Invalid streamAudio AVD process');
+    const command = (await exec('ps', ['-ww', '-p', pid, '-o', 'command='])).stdout.trim().split(/\s+/);
+    if (command[command.indexOf('-avd') + 1] !== name ||
+        command[command.indexOf('-port') + 1] !== env.CALL_SERIAL.slice(9)) throw Error('Wrong streamAudio AVD process');
+    const discovery = await readFile(join(homedir(), 'Library/Caches/TemporaryItems/avd/running', 'pid_' + pid + '_info.ini'), 'utf8');
+    const port = /^grpc\.port=(\d+)\s*$/m.exec(discovery)?.[1];
+    const token = /^grpc\.token=(\S+)[ \t]*$/m.exec(discovery)?.[1];
+    if (!port || !token || Number(port) > 65535 || Number(port) < 1) throw Error('AVD authenticated gRPC discovery unavailable');
+    const sockets = (await exec('lsof', ['-nP', '-a', '-p', pid, '-iTCP:' + port, '-sTCP:LISTEN', '-Fn'])).stdout
+        .split('\n').filter(line => line.startsWith('n'));
+    if (!sockets.length || sockets.some(line => !['n127.0.0.1:' + port, 'n[::1]:' + port].includes(line))) {
+        throw Error('Expected localhost gRPC listener');
+    }
+    const address = sockets.includes('n127.0.0.1:' + port) ? '127.0.0.1:' + port : '[::1]:' + port;
+    const sdk = env.ANDROID_HOME || join(homedir(), 'Library/Android/sdk');
+    const requested = Date.now();
+    const child = spawn('grpcurl', ['-plaintext', '-connect-timeout', '4', '-max-time', '180', '-expand-headers',
+        '-rpc-header', 'authorization: Bearer ${FSN_AVD_AUDIO_TOKEN}', '-import-path', join(sdk, 'emulator/lib'),
+        '-proto', 'emulator_controller.proto', '-d', '{"samplingRate":8000,"channels":"Mono","format":"AUD_FMT_S16"}',
+        address, 'android.emulation.control.EmulatorController/streamAudio'],
+        { env: {...env, FSN_AVD_AUDIO_TOKEN: token}, stdio: ['ignore', 'pipe', 'pipe'] });
+    const packets = [];
+    let clean = true, stopping = false, text = '', failure = null;
+    child.stderr.on('data', data => {
+        const code = /\b(Unauthenticated|PermissionDenied|Unavailable|Unimplemented|InvalidArgument|DeadlineExceeded)\b/i.exec(data.toString());
+        if (code) failure = code[1];
+    });
+    const done = new Promise(resolve => {
+        child.once('error', () => { clean = false; failure = 'process-start'; resolve(); });
+        child.once('close', () => { if (!stopping) clean = false; resolve(); });
+    });
+    const lines = createInterface({input: child.stdout});
+    lines.on('line', line => {
+        if (!clean) return;
+        text += line;
+        try {
+            if (text.length > 12000 || packets.length >= 18000) throw Error();
+            if (line.trimEnd() !== '}') return;
+            const row = JSON.parse(text);
+            text = '';
+            const at = Number(row.timestamp) / 1000;
+            const pcm = Buffer.from(row.audio, 'base64');
+            if (Number(row.format.samplingRate) !== rate || (row.format.channels ?? 'Mono') !== 'Mono' ||
+                row.format.format !== 'AUD_FMT_S16' || !Number.isSafeInteger(Number(row.timestamp)) ||
+                at < requested - 100 || at > Date.now() + 100 || !pcm.length || pcm.length > 480 || pcm.length % 2) throw Error();
+            packets.push({at, pcm});
+        } catch { clean = false; failure = 'invalid-packet'; child.kill(); }
+    });
+    return async (cut, restored, end) => {
+        const stopped = Date.now();
+        stopping = true;
+        child.kill();
+        const timeout = setTimeout(() => child.kill('SIGKILL'), 2000);
+        try { await done; } finally { clearTimeout(timeout); lines.close(); }
+        const result = analysePackets(packets, requested, stopped, cut, restored, end, clean);
+        return { ...result, failure: failure ?? (clean && packets.length ? null : 'stream-unavailable') };
+    };
+}

@@ -174,7 +174,7 @@ async function recordVirtualSpeaker(env) {
     };
 }
 
-function reportTones(detections, analysedWindows, cutAt, restoredAt, endAt, clockUncertaintyMs) {
+export function reportTones(detections, analysedWindows, cutAt, restoredAt, endAt, clockUncertaintyMs) {
     const paths = {};
     detections.forEach((times, i) => {
         const hits = times.filter(t => t <= endAt).sort((a, b) => a - b);
@@ -293,16 +293,23 @@ async function recordPlayback(env, calibration) {
 export async function recordAndroidOutput(env, calibration = false) {
     if (env.CALL_ANDROID_INPUT !== 'framework') return recordVirtualSpeaker(env);
     const finishMix = await recordPlayback(env, calibration);
-    let finishEndpoint;
-    try { finishEndpoint = await recordVirtualSpeaker(env); }
-    catch (error) {
+    let finishConsole;
+    let finishRaw;
+    try {
+        finishConsole = await recordVirtualSpeaker(env);
+        if (env.CALL_GRPC_SPEAKER === '1') {
+            const { recordGrpcSpeaker } = await import('./grpc-speaker.mjs');
+            finishRaw = await recordGrpcSpeaker(env);
+        }
+    } catch (error) {
         const now = Date.now();
-        await finishMix(now, now, now);
+        await Promise.allSettled([finishMix(now, now, now), finishConsole?.(now, now, now)]);
         throw error;
     }
     return async (cut, restored, end) => {
-        const [playback, virtualSpeaker] = await Promise.all([finishMix(cut, restored, end), finishEndpoint(cut, restored, end)]);
-        return { ...playback, virtualSpeaker };
+        const [playback, consoleSpeaker, raw] = await Promise.all([finishMix(cut, restored, end),
+            finishConsole(cut, restored, end), finishRaw?.(cut, restored, end)]);
+        return { ...playback, virtualSpeaker: raw ?? consoleSpeaker, ...(raw ? {consoleSpeaker} : {}) };
     };
 }
 
@@ -330,7 +337,8 @@ export async function calibrateAndroidOutput(env) {
         if (!Number.isFinite(start)) { const now = Date.now(); await finish(now, now, now); }
     }
     const output = await finish(start, start, start + 9000);
-    return { ...calibrationReceipt(output), virtualSpeaker: calibrationReceipt(output.virtualSpeaker) };
+    return { ...calibrationReceipt(output), virtualSpeaker: calibrationReceipt(output.virtualSpeaker),
+        ...(output.consoleSpeaker ? {consoleSpeaker: calibrationReceipt(output.consoleSpeaker)} : {}) };
 }
 
 export async function preflightAndroidOutput(env) {
@@ -343,7 +351,8 @@ export async function preflightAndroidOutput(env) {
         return { source: result.source, transport: result.transport, positivePerThird,
             passed: result.transport.passed && Object.values(positivePerThird).every(counts => counts.every(n => n > 0)) };
     };
-    return { ...assess(output), virtualSpeaker: assess(output.virtualSpeaker) };
+    return { ...assess(output), virtualSpeaker: assess(output.virtualSpeaker),
+        ...(output.consoleSpeaker ? {consoleSpeaker: assess(output.consoleSpeaker)} : {}) };
 }
 
 export function nativeFrameReport(samples, cutAt, restoredAt, endAt) {

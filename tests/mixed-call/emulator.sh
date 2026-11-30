@@ -143,6 +143,13 @@ PYTHON
         else
             set -- "$ANDROID_HOME/emulator/emulator" -avd "$name" -port "$port" -no-audio
         fi
+        if [ "${CALL_GRPC_SPEAKER:-0}" = 1 ]; then
+            test "${CALL_LOCAL_EMULATOR:-0}" = 1 && test "$audio_mode" = framework-audio
+            # The emulator restricts token authentication to loopback without TLS.
+            # Allocate the service port independently of the ADB console pair.
+            grpc_port=$(python3 -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1",0)); print(s.getsockname()[1])')
+            set -- "$@" -grpc "$grpc_port" -grpc-use-token
+        fi
         nohup "$@" -no-window -no-snapshot -memory 3072 -cores 4 -gpu swiftshader_indirect \
           -writable-system -qemu -append arm64.nosme >"$lab/emulator.log" 2>&1 </dev/null &
         emu_pid=$!
@@ -150,7 +157,7 @@ PYTHON
         booted=0
         for check in $(seq 1 90); do
             if ! kill -0 "$emu_pid" 2>/dev/null; then
-                tail -n 30 "$lab/emulator.log" >&2
+                if [ "${CALL_GRPC_SPEAKER:-0}" != 1 ]; then tail -n 30 "$lab/emulator.log" >&2; fi
                 fail "Emulator $name exited during boot"
             fi
             if [ "$(avd_name)" = "$name" ] &&
