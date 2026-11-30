@@ -81,12 +81,15 @@ with wave.open(sys.argv[1], "wb") as out:
     out.setparams((2, 2, rate, 0, "NONE", ""))
     out.writeframes(samples.tobytes())
 PYTHON
-            set -- -audio wav -allow-host-audio
+            export QEMU_AUDIO_DRV=wav QEMU_AUDIO_IN_DRV=wav QEMU_AUDIO_OUT_DRV=wav
+            # Even if a future emulator changes how it selects its backend,
+            # the macOS sandbox denies access to every physical microphone.
+            set -- /usr/bin/sandbox-exec -p '(version 1)(allow default)(deny device-microphone)' \
+                "$ANDROID_HOME/emulator/emulator" -avd "$name" -port "$port" -audio wav -allow-host-audio
         else
-            set -- -no-audio
+            set -- "$ANDROID_HOME/emulator/emulator" -avd "$name" -port "$port" -no-audio
         fi
-        nohup "$ANDROID_HOME/emulator/emulator" -avd "$name" -port "$port" \
-          "$@" -no-window -no-snapshot -memory 3072 -cores 4 -gpu swiftshader_indirect \
+        nohup "$@" -no-window -no-snapshot -memory 3072 -cores 4 -gpu swiftshader_indirect \
           -writable-system -qemu -append arm64.nosme >"$lab/emulator.log" 2>&1 </dev/null &
         emu_pid=$!
         printf '%s\n' "$emu_pid" > "$lab/emulator.pid"
@@ -115,6 +118,13 @@ PYTHON
             sleep 1
         done
         test "$rooted" = 1 || fail "ADB root did not become ready on $serial"
+        if test -f "$lab/input.wav"; then
+            # Require an open WAV output on this process before selecting its
+            # matching file input. Keep all connection rows on the phone layout.
+            lsof -a -p "$emu_pid" "$lab/output.wav" >/dev/null || fail "Virtual WAV output unavailable"
+            "$adb" -s "$serial" emu avd hostmicon
+            "$adb" -s "$serial" shell wm density 305
+        fi
         "$adb" -s "$serial" shell cat /proc/cmdline | tr ' ' '\n' | grep -x 'arm64.nosme'
         "$adb" -s "$serial" shell cat /proc/cpuinfo | awk '/^Features/ { seen++; for(i=3;i<=NF;i++) if ($i ~ /^sme/) sme++ } END { if (!seen || sme) exit 1; print "Verified guest CPU features without SME on",seen,"vCPUs" }'
         ;;
