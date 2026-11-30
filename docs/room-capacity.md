@@ -282,8 +282,10 @@ generators for 27 seconds did not restore sustained outgoing speech. During
 the same call a direct read at the emulator's audio input measured −16.0 dBFS.
 In a separate two-peer call using the production Android WebRTC library, the
 same synthetic speech measured −11.4 dBFS at the receiver with normal audio
-processing enabled. The five-caller result therefore leaves sustained
-microphone capture on the emulated Android path unresolved.
+processing enabled. In a five-caller 0.6.192 run, the emulator audio driver
+repeatedly reported PCM input errors and inserted 16 ms blocks of silence.
+These runs leave sustained microphone capture through the stock virtual
+audio driver unqualified.
 
 ### Physical GrapheneOS handoff
 
