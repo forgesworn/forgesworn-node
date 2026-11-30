@@ -245,7 +245,8 @@ reach the same private Link
 edge through the M4 host. Carrier routing and handset acoustics require the
 physical check below.
 
-In a 30 November 2026 run with the emulator's default audio backend, the
+In a 30 November 2026 run with the emulator's default audio backend and the
+earlier 0.1.197 web deployment (`d669df20…`), the
 Android virtual speaker received all four remote tones after each switch.
 The mobile-only checkpoint counted 3,752,266 bytes from the app to the test
 edge on mobile. On ordinary return to Wi-Fi it counted 4,311,767 bytes on
