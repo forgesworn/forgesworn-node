@@ -125,7 +125,15 @@ async function recordVirtualSpeaker(env) {
     const offset = await waveSize();
     const source = speakerSource(env.CALL_ANDROID_INPUT, offset);
     const startRequested = offset < 0 ? Date.now() : waveRequested;
-    if (offset < 0) await consoleCommand('screenrecord', 'start', '--size', '120x80', '--fps', '1', '--time-limit', '180', remote);
+    if (offset < 0) {
+        try {
+            await consoleCommand('screenrecord', 'start', '--size', '120x80', '--fps', '1', '--time-limit', '180', remote);
+        } catch (error) {
+            // The command may have started the recorder before losing its acknowledgement.
+            await consoleCommand('screenrecord', 'stop').catch(() => {});
+            throw error;
+        }
+    }
     const started = Date.now();
     return async function finish(cutAt, restoredAt, endAt) {
         const stopRequested = Date.now();
@@ -292,14 +300,23 @@ async function recordPlayback(env, calibration) {
 
 export async function recordAndroidOutput(env, calibration = false) {
     if (env.CALL_ANDROID_INPUT !== 'framework') return recordVirtualSpeaker(env);
-    const finishMix = await recordPlayback(env, calibration);
+    const startRaw = env.CALL_GRPC_SPEAKER === '1' ? async () => {
+        const { recordGrpcSpeaker } = await import('./grpc-speaker.mjs');
+        return recordGrpcSpeaker(env);
+    } : undefined;
+    return recordFrameworkOutput(() => recordPlayback(env, calibration), () => recordVirtualSpeaker(env), startRaw);
+}
+
+export async function recordFrameworkOutput(startMix, startConsole, startRaw) {
+    const finishMix = await startMix();
     let finishConsole;
     let finishRaw;
     try {
-        finishConsole = await recordVirtualSpeaker(env);
-        if (env.CALL_GRPC_SPEAKER === '1') {
-            const { recordGrpcSpeaker } = await import('./grpc-speaker.mjs');
-            finishRaw = await recordGrpcSpeaker(env);
+        if (startRaw) {
+            finishConsole = await startConsole().catch(() => undefined);
+            finishRaw = await startRaw();
+        } else {
+            finishConsole = await startConsole();
         }
     } catch (error) {
         const now = Date.now();
@@ -307,8 +324,14 @@ export async function recordAndroidOutput(env, calibration = false) {
         throw error;
     }
     return async (cut, restored, end) => {
+        const consoleShortfall = failure => ({ source: 'emulator-screenrecord', failure, periodMs,
+            transport: { passed: false }, paths: reportTones(callers.map(() => []), 0, cut, restored, end, null) });
+        let consoleCapture = finishConsole?.(cut, restored, end);
+        if (finishRaw) {
+            consoleCapture = consoleCapture?.catch(() => consoleShortfall('finish-failed')) ?? consoleShortfall('start-failed');
+        }
         const [playback, consoleSpeaker, raw] = await Promise.all([finishMix(cut, restored, end),
-            finishConsole(cut, restored, end), finishRaw?.(cut, restored, end)]);
+            consoleCapture, finishRaw?.(cut, restored, end)]);
         return { ...playback, virtualSpeaker: raw ?? consoleSpeaker, ...(raw ? {consoleSpeaker} : {}) };
     };
 }
@@ -321,7 +344,8 @@ export function calibrationReceipt(output) {
             passed: counts.every((count, j) => j === expectedThird[i] ? count >= 3 : count === 0) };
     });
     return { source: output.source, transport: output.transport, measurements,
-        ...(output.packets !== undefined ? {packets: output.packets, totalSamples: output.totalSamples, failure: output.failure} : {}),
+        ...(output.packets !== undefined ? {packets: output.packets, totalSamples: output.totalSamples} : {}),
+        ...(output.failure !== undefined ? {failure: output.failure} : {}),
         passed: output.transport.passed && measurements.every(tone => tone.passed) };
 }
 
@@ -350,7 +374,8 @@ export async function preflightAndroidOutput(env) {
     const assess = result => {
         const positivePerThird = Object.fromEntries(Object.entries(result.paths).map(([path, value]) => [path, value.positivePerThird]));
         return { source: result.source, transport: result.transport, positivePerThird,
-            ...(result.packets !== undefined ? {packets: result.packets, totalSamples: result.totalSamples, failure: result.failure} : {}),
+            ...(result.packets !== undefined ? {packets: result.packets, totalSamples: result.totalSamples} : {}),
+            ...(result.failure !== undefined ? {failure: result.failure} : {}),
             passed: result.transport.passed && Object.values(positivePerThird).every(counts => counts.every(n => n > 0)) };
     };
     return { ...assess(output), virtualSpeaker: assess(output.virtualSpeaker),
