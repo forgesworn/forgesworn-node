@@ -583,6 +583,7 @@ async function recoverDesktop(stage, targetExpiry = 0, hardExpiry = false) {
         const androidVideo = nativeFrameReport(nativeSamples, cutAt, restartAt, Date.now());
         log(stage + '/receiver-media', { ...receiverReport(recordings, clocks, cutAt, restartAt, endAt),
             androidOutput, androidVideo });
+        if (!androidOutput.transport.passed) process.exitCode = 2;
     }
     await reportRecovery(stage, timing, clocks, cutAt, restartRequestedAt);
     await inspectPeers(recovered ? 'recovered' : 'timeout');
@@ -668,7 +669,7 @@ async function handoffAndroid() {
             Promise.all(pages.map(page => page.evaluate(() => window.qaStopReceiverSampling()))),
         ]);
         const tones = Object.values(output.paths);
-        const detected = tones.length === wanted && tones.every(path => path.positivePerThird.every(count => count > 0));
+        const detected = output.transport.passed && tones.length === wanted && tones.every(path => path.positivePerThird.every(count => count > 0));
         log(stage + '/android-speaker', { detected, recordingBeganAfterReferenceMs: start - since, ...output });
         const { paths, sampling } = receiverReport(recordings, clocks, start, start, end);
         const positive = Object.fromEntries(sampling.map(({ receiver }) =>
