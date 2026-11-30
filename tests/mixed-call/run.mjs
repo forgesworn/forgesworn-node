@@ -667,13 +667,17 @@ async function handoffAndroid() {
             finishOutput(start, since, end),
             Promise.all(pages.map(page => page.evaluate(() => window.qaStopReceiverSampling()))),
         ]);
-        const detected = Object.values(output.paths).every(path => path.detectedWindows >= 2);
+        const tones = Object.values(output.paths);
+        const detected = tones.length === wanted && tones.every(path => path.positivePerThird.every(count => count > 0));
         log(stage + '/android-speaker', { detected, recordingBeganAfterReferenceMs: start - since, ...output });
         const { paths, sampling } = receiverReport(recordings, clocks, start, start, end);
         const positive = Object.fromEntries(sampling.map(({ receiver }) =>
             [receiver, paths[receiver + '<-android'].audio.positiveSamples]));
-        log(stage + '/android-microphone', { positive, sampling });
-        if (!detected || sampling.length !== wanted || Object.values(positive).some(count => count < 2)) process.exitCode = 2;
+        const positivePerThird = Object.fromEntries(sampling.map(({ receiver }) =>
+            [receiver, paths[receiver + '<-android'].audio.positivePerThird]));
+        log(stage + '/android-microphone', { positive, positivePerThird, sampling });
+        if (!detected || sampling.length !== wanted ||
+            Object.values(positivePerThird).some(counts => counts.includes(0))) process.exitCode = 2;
         await checkEgress(stage, target, before, requireExclusive);
         log(stage + '/checkpoint-finished', { elapsedSinceReferenceMs: Date.now() - since });
     }

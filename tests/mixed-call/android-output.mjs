@@ -1,5 +1,6 @@
 // Reduce the disposable emulator's virtual speaker mix to positive tone
 // observations. Synthetic caller i transmits a triangle wave at 350+40*i Hz.
+import { observationsByThird } from './recovery-timing.mjs';
 import { execFile } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { promisify } from 'node:util';
@@ -91,6 +92,7 @@ export async function recordAndroidOutput(env) {
                 const first = hits.find(t => t >= restoredAt);
                 const bracket = [baseline, ...hits.filter(t => t >= cutAt), endAt].filter(Number.isFinite);
                 paths['android<-' + callers[i]] = {
+                    positivePerThird: observationsByThird(hits, cutAt, endAt),
                     analysedWindows: Math.max(0, Math.floor((Math.min(endAt, expectedEnd) - origin) / periodMs)
                         - Math.max(0, Math.ceil((cutAt - origin) / periodMs)) + 1),
                     detectedWindows: hits.filter(t => t >= cutAt).length,

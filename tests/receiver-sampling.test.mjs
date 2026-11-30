@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { nativeFrameReport, toneWindows } from './mixed-call/android-output.mjs';
+import { observationsByThird } from './mixed-call/recovery-timing.mjs';
 import { receiverReport } from './mixed-call/receiver-sampling.mjs';
 
 test('measures the interrupted track across replacement and keeps known silence or missing baselines visible', () => {
@@ -16,7 +17,7 @@ test('measures the interrupted track across replacement and keeps known silence 
     ];
     const result = receiverReport(records, [{ offset: 10, roundTripMs: 4 }, { offset: 0, roundTripMs: 3 }], 250, 350, 520);
     assert.deepEqual(result.paths['keeper<-desktop'].audio, { beforeCutMs: -50, firstAfterReturnMs: 150,
-        gapAcrossReturnMs: 300, longestObservationGapMs: 300, positiveSamples: 1, quietSamples: 2, missingSamples: 0,
+        gapAcrossReturnMs: 300, longestObservationGapMs: 300, positiveSamples: 1, positivePerThird: [0, 0, 1], quietSamples: 2, missingSamples: 0,
         peakWindowDbfs: null, longestQuietSampleSpanMs: 100 });
     assert.equal(result.paths['keeper<-desktop'].video.firstAfterReturnMs, 150);
     assert.equal(result.paths['keeper<-android'].audio.longestObservationGapMs, 100);
@@ -41,4 +42,11 @@ test('Android decoded time requires advancing counters from the same named sende
     assert.deepEqual(result['android<-keeper'], { baselineSamples: 1, visibleSamples: 4, firstAfterReturnMs: 48,
         longestReadingGapMs: 35 });
     assert.equal(result['android<-desktop'].firstAfterReturnMs, null);
+});
+
+
+test('distinguishes a short unmute burst from sustained speech across the listening interval', () => {
+    assert.deepEqual(observationsByThird([19, 20, 22, 25, 28, 83], 20, 80), [4, 0, 0]);
+    assert.deepEqual(observationsByThird([20, 40, 60, 80], 20, 80), [1, 1, 2]);
+    assert.deepEqual(observationsByThird([20], 20, 20), [0, 0, 0]);
 });

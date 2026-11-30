@@ -1,3 +1,5 @@
+import { observationsByThird } from './recovery-timing.mjs';
+
 // Runs in each disposable renderer. Sample decoded remote audio tracks without
 // recording the audio or changing the app's microphone, volume or output route.
 export async function startReceiverSampling() {
@@ -140,7 +142,9 @@ export function receiverReport(recordings, clocks, cutAt, restoredAt, endAt) {
                     quietSince = null;
                 }
             }
-            path.audio.positiveSamples = during.filter(row => row.audio !== undefined).length;
+            const positiveTimes = during.filter(row => row.audio !== undefined).map(row => row.audio);
+            path.audio.positiveSamples = positiveTimes.length;
+            path.audio.positivePerThird = observationsByThird(positiveTimes, cutAt, endAt);
             path.audio.quietSamples = during.filter(row => row.checked && row.audio === undefined).length;
             path.audio.missingSamples = during.filter(row => !row.checked).length;
             path.audio.longestQuietSampleSpanMs = longestQuietSampleSpanMs;
