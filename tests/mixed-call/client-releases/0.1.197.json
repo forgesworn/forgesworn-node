@@ -2,8 +2,8 @@
   "version": "0.1.197",
   "driver_commit": "875f53c4bd72564872bcf5bb0d05ac811ba1c027",
   "desktop_sha256": "0b971924879a535d2fd3a7e64ad6a59328c269bca9a93d905a7c81bd83fa5803",
-  "web_sha256": "d669df2075ae910a72aab617543deb295db5031c5db7845eeae4deb322f3a878",
-  "worker_sha256": "382ce7ca148d0f4e7c235afc80bf10c59cd80cb1af002f4eed2006d2973d3189",
+  "web_sha256": "d0247263141704c796def4e9c5d787ec9b90bfd6b6bb85abad220b9cc1898c0f",
+  "worker_sha256": "98fde918c732af47e6577133704c901d8edb937e918f1553da90bd5a6a275d23",
   "web_files": 631,
   "web_extras": [
     "assets/600-cult-cutout-Cjh-z3Go.png",
