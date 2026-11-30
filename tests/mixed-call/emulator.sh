@@ -62,6 +62,45 @@ case "$action" in
         sed -i '' -e 's/^hw.camera.front=.*/hw.camera.front=emulated/' \
           -e 's/^hw.camera.back=.*/hw.camera.back=virtualscene/' "$avd_home/$name.avd/config.ini"
         if [ "${5:-}" = synthetic-audio ]; then
+            # AudioRecord receives silence when the stock ranchu capture ring
+            # overruns under five simultaneous callers. Clone the SDK image onto
+            # this run's APFS volume before touching the guest's vendor settings.
+            sdk_image="$ANDROID_HOME/system-images/android-35/default/arm64-v8a"
+            audio_system="$lab/audio-system"
+            mkdir "$audio_system"
+            /bin/cp -cRp "$sdk_image/." "$audio_system/"
+            python3 - "$sdk_image/system.img" "$audio_system/system.img" <<'PYTHON'
+import hashlib
+import mmap
+import sys
+from pathlib import Path
+
+original, private = map(Path, sys.argv[1:])
+if private.is_symlink() or private.samefile(original):
+    raise ValueError("Expected a private copy of the emulator system image")
+
+# Android 35 default ARM64 revision 2 stores /vendor in one logical extent
+# inside system.img's GPT super partition. Pin that entire extent before
+# editing its build.prop, then check the exact bytes used by the trial.
+begin = 1417674752
+end = begin + 103817216
+stock = "4c56213ec9c58b00617b00271b5bdb1f6818caffc571b95fbe7acb96aedfc258"
+trial = "5cba543405f95a65a775235cb0f5f5dea4f1689d0521991b16e1e2cedf375876"
+old = b"ro.hardware.audio.tinyalsa.period_size_multiplier=2\n"
+new = b"ro.hardware.audio.tinyalsa.period_size_multiplier=8\n"
+with private.open("r+b") as file, mmap.mmap(file.fileno(), 0) as image:
+    with memoryview(image)[begin:end] as vendor:
+        if hashlib.sha256(vendor).hexdigest() != stock:
+            raise ValueError("Synthetic audio requires the qualified Android 35 default ARM64 revision 2 vendor image")
+        offset = image.find(old, begin, end)
+        if offset < 0 or image.find(old, offset + 1, end) >= 0:
+            raise ValueError("Expected a single stock audio HAL period setting")
+        image[offset:offset + len(old)] = new
+        if hashlib.sha256(vendor).hexdigest() != trial:
+            raise ValueError("Unexpected disposable vendor image after setting audio ring size")
+    image.flush()
+print("Verified disposable logical vendor audio configuration:", trial)
+PYTHON
             # The WAV backend opens only these files. The emulator folds the
             # short synthetic voice back to its beginning when it reaches EOF.
             export QEMU_WAV_IN_PATH="$lab/input.wav" QEMU_WAV_PATH="$lab/output.wav"
@@ -83,7 +122,8 @@ PYTHON
             # Even if a future emulator changes how it selects its backend,
             # the macOS sandbox denies access to every physical microphone.
             set -- /usr/bin/sandbox-exec -p '(version 1)(allow default)(deny device-microphone)' \
-                "$ANDROID_HOME/emulator/emulator" -avd "$name" -port "$port" -audio wav -allow-host-audio
+                "$ANDROID_HOME/emulator/emulator" -avd "$name" -port "$port" -audio wav -allow-host-audio \
+                -sysdir "$audio_system" -system "$audio_system/system.img"
         else
             set -- "$ANDROID_HOME/emulator/emulator" -avd "$name" -port "$port" -no-audio
         fi
@@ -119,6 +159,9 @@ PYTHON
         done
         test "$rooted" = 1 || fail "ADB root did not become ready on $serial"
         if test -f "$lab/input.wav"; then
+            multiplier=$("$adb" -s "$serial" shell getprop ro.hardware.audio.tinyalsa.period_size_multiplier | tr -d '\r')
+            test "$multiplier" = 8 || fail "Expected an eight-period-size audio ring in the running guest"
+            echo "Verified guest emulated audio HAL period multiplier $multiplier"
             # Require an open WAV output on this process before selecting its
             # matching file input. Keep all connection rows on the phone layout.
             lsof -a -p "$emu_pid" "$lab/output.wav" >/dev/null || fail "Virtual WAV output unavailable"

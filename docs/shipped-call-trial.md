@@ -21,6 +21,8 @@ Use `--candidate-release /path/to/record.json --desktop-zip /path/to/archive.zip
 
 The web tree digest covers every regular file in POSIX relative-path order. For each file, hash its UTF-8 path, one NUL byte and the raw 32-byte SHA-256 of its contents into the running SHA-256. The inventory count includes `sw.js`. The extra paths are deployed files absent from both the driver's `app/public` tree and the service worker's precache. Once a release is published, verify its archives and public deployment and add its record under `client-releases/<version>.json`.
 
+The ordinary-outage and mobile-handoff trials use file-backed Android audio. On the M4 they require the SDK’s Android 35 default ARM64 system image revision 2 on APFS. The fixture clones that image into the run directory, verifies the logical vendor partition and increases the emulator audio HAL buffer from 32 to 128 ms. A five-caller workload can overrun the stock buffer and make Android insert silence. The fixture verifies the running guest’s setting and removes the clone with the AVD.
+
 ### Select the Android package
 
 The Android default is 0.6.192. To repeat the 0.6.191 trial, pass `--android-release 0.6.191`. The fixture checks the APK digest, production signing certificate, application ID, version name and version code using the coordinator’s Android SDK Build Tools (`apksigner` and `aapt`). It verifies the installed base APK digest on the disposable emulator’s primary profile. The published checksums and signing identity are recorded in the [KithMoot release metadata](https://github.com/forgesworn/kithmoot/blob/v0.1.196/site/android-release.json).
