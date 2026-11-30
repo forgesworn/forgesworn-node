@@ -17,6 +17,44 @@ REPLY = "qa-chat-00000000-0000-4000-8000-000000000003"
 
 
 class RecoveryChatTests(unittest.TestCase):
+    def test_android_reuses_the_observed_composer_and_checks_send_and_return_afresh(self):
+        screens = iter([
+            f'<node text="{DESKTOP}"/><node text="{KEEPER}"/>'
+            '<node class="android.widget.EditText" bounds="[0,0][20,20]" enabled="true"/>',
+            '<node text="Send" bounds="[20,20][40,40]" enabled="true"/>',
+            '<node text="Return" bounds="[40,40][60,60]" enabled="true"/>',
+        ])
+
+        def adb(command, **kwargs):
+            args = command[3:]
+            if args == ["emu", "avd", "name"]:
+                return "test-avd\n"
+            if args[:2] == ["exec-out", "cat"]:
+                return "<hierarchy>" + next(screens) + "</hierarchy>"
+            return ""
+
+        args = [str(MIXED / "android.py"), "recovery-chat", "handoff-wifi", str(time_ns() // 1_000_000),
+                DESKTOP, KEEPER, REPLY]
+        output = io.StringIO()
+        with (
+            patch.dict("os.environ", {"CALL_LAB": "/test", "CALL_SERIAL": "test-serial", "CALL_AVD": "test-avd"}),
+            patch("subprocess.check_output", side_effect=adb) as shell,
+            patch("sys.argv", args),
+            contextlib.redirect_stdout(output),
+        ):
+            runpy.run_path(str(MIXED / "android.py"))
+        commands = [call.args[0][3:] for call in shell.call_args_list]
+        self.assertEqual(sum(call[:3] == ["shell", "uiautomator", "dump"] for call in commands), 3)
+        self.assertEqual([call for call in commands if call[:2] == ["shell", "input"]], [
+            ["shell", "input", "tap", "10", "10"], ["shell", "input", "text", REPLY],
+            ["shell", "input", "tap", "30", "30"], ["shell", "input", "tap", "50", "50"],
+        ])
+        actions = [json.loads(line) for line in output.getvalue().splitlines() if '"androidRecoveryChatAction"' in line]
+        self.assertEqual([(row["action"], row["result"]) for row in actions], [
+            ("read-receipts", "pass"), ("focus-input", "pass"), ("fill", "pass"),
+            ("submit", "pass"), ("return-to-call", "pass"),
+        ])
+
     def test_android_retains_a_read_receipt_and_replies_after_missing_the_other(self):
         def node(value="", class_name="android.widget.TextView"):
             return f'<node text="{value}" class="{class_name}" bounds="[0,0][20,20]" enabled="true"/>'
