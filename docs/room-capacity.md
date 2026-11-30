@@ -222,7 +222,7 @@ Sustained media quality and recovery on a carrier network need field testing.
 
 Use the [shipped-client fixture setup](shipped-call-trial.md#run-the-trial)
 and add `--handoff-only --client-release 0.1.197 --android-release 0.6.193`
-to repeat the signed-client comparison. This creates one five-client room and switches its
+to repeat the handoff. This creates one five-client room and switches its
 disposable Android 35 emulator from Wi-Fi to virtual mobile data and back.
 Public Internet validation is disabled on this isolated guest so that Android
 can select Wi-Fi on a network that serves only the test node.
@@ -230,8 +230,8 @@ The runner checks Android's active default network and app process, two full
 media windows, advancing incoming video on the four native connections and
 a new chat exchange in each direction after each switch. It checks for each
 of the four remote callers' synthetic tones in the Android virtual speaker
-mix and for its virtual microphone signal in each remote receiver. The fixture counts
-the app's outbound bytes per interface. A Wi-Fi default can coexist with
+mix and for its virtual microphone signal in each remote receiver. The fixture
+counts the app's outbound bytes per interface. A Wi-Fi default can coexist with
 traffic on standby mobile data. After observing the ordinary return to
 Wi-Fi, the fixture turns off mobile data and checks the full room and chat
 again. Both single-network checks require traffic on the selected interface
@@ -240,10 +240,9 @@ selected interface must carry app traffic. The byte totals include
 signalling and chat alongside media. Each timing starts at the first
 observation of the new Android default. The two media windows come from
 the three browsers and desktop. The later checkpoint records Android sound,
-native video and chat, along with its completion time. Both virtual networks
-reach the same private Link
-edge through the M4 host. Carrier routing and handset acoustics require the
-physical check below.
+native video and chat, along with its completion time. Both virtual networks reach the same
+private Link edge through the M4 host. The physical worksheet covers carrier
+routing and handset acoustics.
 
 In a 30 November 2026 run with the emulator's default audio backend and the
 earlier 0.1.197 web deployment (`d669df20…`), the
@@ -253,6 +252,26 @@ edge on mobile. On ordinary return to Wi-Fi it counted 4,311,767 bytes on
 Wi-Fi and 1,378 on standby mobile. With mobile data switched off, the app
 sent 2,995,437 bytes on Wi-Fi and zero elsewhere. Video advanced and chat
 arrived both ways at all three checkpoints.
+
+The signed 0.1.197 desktop, final 0.1.197 web deployment (`d0247263…`) and
+signed Android 0.6.193 then repeated the handoff with a synthetic microphone
+and a recording of the virtual speaker. The timings below start when Android
+reported the new default network. The network change itself took 0.64 s on
+the way to mobile and 4.20 s on the return to Wi-Fi.
+
+| Android default | Two receiver windows | Full checkpoint finished | App bytes to edge on Wi-Fi | App bytes to edge on mobile |
+| --- | ---: | ---: | ---: | ---: |
+| Mobile only | 21.70 s | 53.80 s | 0 | 2,448,589 |
+| Wi-Fi with mobile available | 19.94 s | 51.93 s | 2,333,931 | 3,508 |
+
+In the final Wi-Fi-only check, the app sent 3,712,290 bytes to the edge
+over Wi-Fi and zero on other interfaces. Video advanced on all four native
+connections, chat arrived in both directions and four distinct remote
+tones reached Android at every checkpoint. The Android microphone had
+zero decoded samples above the −50 dBFS threshold at all four receivers,
+on all three checkpoints. Android reported its in-call recording session
+as active and unsilenced. The fixture returned a shortfall for outgoing
+Android audio.
 
 ### Physical GrapheneOS handoff
 
