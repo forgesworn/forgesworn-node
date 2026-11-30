@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { nativeFrameReport, speakerCoverage, speakerSource, toneWindows } from './mixed-call/android-output.mjs';
+import { calibrationReceipt, nativeFrameReport, speakerCoverage, speakerSource, toneWindows } from './mixed-call/android-output.mjs';
 import { observationsByThird } from './mixed-call/recovery-timing.mjs';
 import { receiverReport, waveformCompleteness } from './mixed-call/receiver-sampling.mjs';
 
@@ -60,6 +60,22 @@ test('speaker coverage rejects truncated audio and timestamp holes in the listen
     assert.deepEqual(missing.coveredByThirdMs, [10000, 7500, 10000]);
     assert.equal(missing.passed, false);
     assert.equal(speakerCoverage([[25, 29990]], 120, 29800, 29900, 30200).passed, true);
+});
+
+test('known calibration sequence rejects silence, stale tones and timestamps with missing PCM', () => {
+    const counts = [[12, 0, 0], [0, 10, 0], [0, 0, 16], [0, 0, 15]];
+    const output = { source: 'android-framework-playback-loopback', transport: { passed: true },
+        paths: Object.fromEntries(['keeper', 'desktop', 'guest-2', 'guest-3'].map((caller, i) =>
+            ['android<-' + caller, { positivePerThird: counts[i] }])) };
+    assert.equal(calibrationReceipt(output).passed, true);
+    counts[2][0] = 5;
+    assert.equal(calibrationReceipt(output).passed, false);
+    counts[2][0] = 0;
+    counts[1][1] = 0;
+    assert.equal(calibrationReceipt(output).passed, false);
+    counts[1][1] = 10;
+    output.transport.passed = false;
+    assert.equal(calibrationReceipt(output).passed, false);
 });
 
 test('requires the selected virtual speaker transport for each Android input', () => {

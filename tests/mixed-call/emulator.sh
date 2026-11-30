@@ -118,7 +118,7 @@ with wave.open(str(lab / "voice.wav"), "rb") as voice:
 if mode == "framework-audio":
     (lab / "voice.pcm").write_bytes(pcm)
     print(json.dumps({"stage": "android-input-speech", "source": "framework-audiopolicy-remote-submix",
-                      "speakerSource": "emulator-screenrecord", "rateHz": rate, "channels": 1,
+                      "speakerSource": "android-framework-playback-loopback", "virtualSpeakerSource": "emulator-screenrecord", "rateHz": rate, "channels": 1,
                       "pcmSha256": hashlib.sha256(pcm).hexdigest()}))
 else:
     mono = array.array("h")
