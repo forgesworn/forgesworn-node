@@ -710,7 +710,9 @@ async function checkRecoveryClients(stage, restoredAt) {
     const returnChecked = androidActions.some(({ action, result }) =>
         action === 'return-to-call' && (result === 'pass' || result === 'no-control'));
     const androidChat = androidReceived && returnChecked && (!replyRequired || androidReplied);
-    log(stage + '/android-chat', { result: androidChat ? 'pass' : 'shortfall', recipients: pages.length, androidReceived, androidReplied });
+    const recipients = outbound.recipients.filter(receipt => receipt.result === 'observed').length;
+    log(stage + '/android-chat', { result: androidChat ? 'pass' : 'shortfall', recipients, expectedRecipients: pages.length,
+        androidReceived, androidReplied });
     log(stage + '/chat-probes', { probes: [...inbound, outbound], androidActions });
     if (!desktopChat || !keeperChat || !androidChat) process.exitCode = 2;
 }
@@ -842,7 +844,7 @@ async function runMixed() {
         const receipt = await calibrateAndroidOutput(process.env);
         log('android-speaker-calibration', receipt);
         if (!receipt.passed) throw Error('Android speaker calibration failed');
-        if (process.env.CALL_GRPC_SPEAKER === '1' && !receipt.virtualSpeaker.passed) process.exitCode = 2;
+        if (!receipt.virtualSpeaker.passed) process.exitCode = 2;
     }
     if (process.env.CALL_HANDOFF_ONLY === '1') await android('handoff-radios');
     await connectBrowser();
@@ -892,7 +894,7 @@ async function runMixed() {
             const receipt = await preflightAndroidOutput(process.env);
             log('healthy-five/android-speaker-preflight', receipt);
             if (!receipt.passed) throw Error('Five-caller Android speaker preflight failed');
-            if (process.env.CALL_GRPC_SPEAKER === '1' && !receipt.virtualSpeaker.passed) process.exitCode = 2;
+            if (!receipt.virtualSpeaker.passed) process.exitCode = 2;
         }
         try {
             nativeRepair = await openAndroidRepair(process.env);

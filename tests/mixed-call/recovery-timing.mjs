@@ -133,5 +133,5 @@ export function observationsByThird(times, start, end) {
 export function boundedFirstSound(times, faultAt, restoredAt, clockUncertaintyMs, detectorWindowMs) {
     if (!times.some(at => at + clockUncertaintyMs < faultAt)) return null;
     const observed = times.find(at => at - detectorWindowMs - clockUncertaintyMs >= restoredAt);
-    return observed === undefined ? null : Math.round(observed - restoredAt);
+    return observed === undefined ? null : Math.ceil(observed - restoredAt);
 }
