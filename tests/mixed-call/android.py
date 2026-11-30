@@ -202,7 +202,7 @@ elif operation == "receive":
         adb("shell", "input", "keyevent", "BACK")
 elif operation == "recovery-chat":
     stage = argv[2]
-    if stage not in {"first-cut", "expiry-cut", "certificate-rotation"}:
+    if stage not in {"first-cut", "expiry-cut", "certificate-rotation", "handoff-mobile", "handoff-wifi", "handoff-wifi-only"}:
         raise ValueError("Unknown recovery checkpoint")
     messages = {"Desktop restored " + stage, "Keeper confirmed " + stage}
     observed = set()
@@ -227,15 +227,33 @@ elif operation == "recovery-chat":
     print(json.dumps({"androidRecoveryChat": stage, "received": len(observed)}), flush=True)
     if observed != messages:
         raise RuntimeError("Android did not display both post-interruption chat messages")
-    if stage == "certificate-rotation":
+    if stage == "certificate-rotation" or stage.startswith("handoff-"):
         tap(wait_for(lambda node: node.get("class") == "android.widget.EditText"
                      and node.get("enabled") == "true"))
-        adb("shell", "input", "text", "Android%sconfirmed%scertificate-rotation")
+        adb("shell", "input", "text", "Android%sconfirmed%s" + stage)
         tap(wait_for(lambda node: label(node) in {"Send", "Send message"}))
     # Return to the active call without leaving or rejoining it.
     nodes = fields()
     back = next((node for node in nodes if label(node) in {"Return", "Return to call"}), None)
     if back is not None:
         tap(back)
+elif operation == "handoff-radios":
+    from android_handoff import prepare_radios
+    prepare_radios(adb)
+elif operation == "handoff-prepare":
+    from android_handoff import prepare_counters
+    prepare_counters(adb)
+elif operation == "handoff-egress":
+    from android_handoff import egress_bytes
+    print(json.dumps(egress_bytes(adb)), flush=True)
+elif operation == "handoff":
+    from android_handoff import handoff
+    print(json.dumps(handoff(adb, argv[2])), flush=True)
+elif operation == "handoff-check":
+    from android_handoff import verify_handoff
+    verify_handoff(adb, argv[2], argv[3], int(argv[4]))
+elif operation == "handoff-withdraw-mobile":
+    from android_handoff import withdraw_mobile
+    withdraw_mobile(adb, argv[2], int(argv[3]))
 else:
     raise ValueError(operation)

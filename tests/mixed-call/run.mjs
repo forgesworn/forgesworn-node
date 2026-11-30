@@ -38,6 +38,7 @@ async function android(operation, ...args) {
     try {
         const { stdout } = await run('python3', [fileURLToPath(new URL('./android.py', import.meta.url)), operation, ...args], { timeout: 115000 });
         for (const val of stdout.trim().split('\n')) if (val) console.log(val);
+        return stdout.trim();
     } catch (error) {
         for (const line of String(error.stdout ?? '').trim().split('\n')) {
             if (line.startsWith('{"androidDecodedFrameAdvances":') || line.startsWith('{"androidRecoveryChat":') || line.startsWith('{"androidCallControls":')) console.log(line);
@@ -582,6 +583,7 @@ async function recoverDesktop(stage, targetExpiry = 0, hardExpiry = false) {
         const androidVideo = nativeFrameReport(nativeSamples, cutAt, restartAt, Date.now());
         log(stage + '/receiver-media', { ...receiverReport(recordings, clocks, cutAt, restartAt, endAt),
             androidOutput, androidVideo });
+        if (!androidOutput.transport.passed) process.exitCode = 2;
     }
     await reportRecovery(stage, timing, clocks, cutAt, restartRequestedAt);
     await inspectPeers(recovered ? 'recovered' : 'timeout');
@@ -633,14 +635,81 @@ async function checkRecoveryClients(stage, restoredAt) {
     }
     try {
         await android('recovery-chat', stage);
-        if (stage === 'certificate-rotation') {
+        if (stage === 'certificate-rotation' || stage.startsWith('handoff-')) {
             await Promise.all(pages.map(page =>
-                expect(page.locator('#chatLog')).toContainText('Android confirmed certificate-rotation', { timeout: 24000 })));
+                expect(page.locator('#chatLog')).toContainText('Android confirmed ' + stage, { timeout: 24000 })));
             log(stage + '/android-chat', { result: 'pass', recipients: pages.length });
         }
     } catch {
         log(stage + '/android-chat', { result: 'shortfall' });
         process.exitCode = 2;
+    }
+}
+
+async function handoffAndroid() {
+    const counters = async () => JSON.parse(await android('handoff-egress'));
+    async function checkEgress(stage, target, before, requireExclusive = false) {
+        const after = await counters();
+        const bytes = Object.fromEntries(Object.keys(after).map(key => [key, after[key] - before[key]]));
+        const exclusive = bytes[target] > 0 && Object.keys(bytes).every(key => key === target || bytes[key] === 0);
+        const passed = bytes[target] > 0 && Object.values(bytes).every(n => n >= 0) && (!requireExclusive || exclusive);
+        log(stage + '/app-egress', { target, bytes, exclusive, requireExclusive, passed });
+        if (!passed) process.exitCode = 2;
+    }
+    async function checkHandoffClients(stage, target, since, requireExclusive) {
+        const before = await counters();
+        const clocks = await recoveryClocks(pages);
+        const finishOutput = await recordAndroidOutput(process.env);
+        const start = Date.now();
+        await Promise.all(pages.map(page => page.evaluate(startReceiverSampling)));
+        await checkRecoveryClients(stage, since);
+        const end = Date.now();
+        const [output, recordings] = await Promise.all([
+            finishOutput(start, since, end),
+            Promise.all(pages.map(page => page.evaluate(() => window.qaStopReceiverSampling()))),
+        ]);
+        const tones = Object.values(output.paths);
+        const detected = output.transport.passed && tones.length === wanted && tones.every(path => path.positivePerThird.every(count => count > 0));
+        log(stage + '/android-speaker', { detected, recordingBeganAfterReferenceMs: start - since, ...output });
+        const { paths, sampling } = receiverReport(recordings, clocks, start, start, end);
+        const positive = Object.fromEntries(sampling.map(({ receiver }) =>
+            [receiver, paths[receiver + '<-android'].audio.positiveSamples]));
+        const positivePerThird = Object.fromEntries(sampling.map(({ receiver }) =>
+            [receiver, paths[receiver + '<-android'].audio.positivePerThird]));
+        log(stage + '/android-microphone', { positive, positivePerThird, sampling });
+        if (!detected || sampling.length !== wanted ||
+            Object.values(positivePerThird).some(counts => counts.includes(0))) process.exitCode = 2;
+        await checkEgress(stage, target, before, requireExclusive);
+        log(stage + '/checkpoint-finished', { elapsedSinceReferenceMs: Date.now() - since });
+    }
+    await android('handoff-prepare');
+    const baseline = await counters();
+    await android('receive');
+    await checkEgress('before-handoff', 'WIFI', baseline);
+    let firstProcess;
+    for (const target of ['MOBILE', 'WIFI']) {
+        const stage = 'handoff-' + target.toLowerCase();
+        const clocks = await recoveryClocks(pages);
+        const change = JSON.parse(await android('handoff', target));
+        firstProcess ??= change.processId;
+        assert.equal(change.processId, firstProcess, 'Android must stay in the same app process across both handoffs');
+        const timing = new RecoveryTiming(change.observedAt);
+        const recovered = await measure(stage, wanted, -1, 120, true, timing);
+        log(stage + '/timing', { recovered, defaultNetworkChangeMs: change.observedAt - change.requestedAt,
+            receiverWindowsMs: recovered ? timing.confirmedAt - change.observedAt : null, ...counts() });
+        await reportRecovery(stage, timing, clocks, change.requestedAt, change.observedAt);
+        await checkHandoffClients(stage, target, change.observedAt, target === 'MOBILE');
+        await android('handoff-check', target, change.networkId, String(firstProcess));
+        await reportNativeRepair(stage, change.requestedAt, change.observedAt);
+        if (!recovered) process.exitCode = 2;
+        if (target === 'WIFI') {
+            const wifiOnly = 'handoff-wifi-only';
+            await android('handoff-withdraw-mobile', change.networkId, String(firstProcess));
+            const since = Date.now();
+            if (!(await measure(wifiOnly, wanted, -1, 120, true))) process.exitCode = 2;
+            await checkHandoffClients(wifiOnly, target, since, true);
+            await android('handoff-check', target, change.networkId, String(firstProcess));
+        }
     }
 }
 
@@ -675,6 +744,7 @@ async function connectBrowser(endpoint) {
 }
 
 async function runMixed() {
+    if (process.env.CALL_HANDOFF_ONLY === '1') await android('handoff-radios');
     await connectBrowser();
     const keeper = await newPage(0);
     await pairKeeper(keeper);
@@ -725,6 +795,11 @@ async function runMixed() {
         const originals = new Map();
         for (const r of credentialRequests) {
             if (r.status === 200 && !originals.has(r.index)) originals.set(r.index, r.expiresAt);
+        }
+        if (process.env.CALL_HANDOFF_ONLY === '1') {
+            await handoffAndroid();
+            log('done', { result: process.exitCode ? 'shortfall' : 'pass' });
+            return;
         }
         if (process.env.CALL_ROTATION_ONLY === '1') {
             await rotateCertificate();
