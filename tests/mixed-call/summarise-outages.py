@@ -58,6 +58,7 @@ def summary(path):
     desktop = stages.get("shipped-desktop") or stages.get("candidate-desktop", {})
     web = stages.get("shipped-web") or stages.get("candidate-web", {})
     media = stages.get("first-cut/receiver-media", {})
+    restored = stages.get("first-cut/restored", {})
     playback = media.get("androidOutput", {})
     output = playback.get("virtualSpeaker", playback)
     paths = dict(media.get("paths", {}))
@@ -95,7 +96,7 @@ def summary(path):
         delta = speaker["audioEndMinusStopMs"]
         speaker["endpointWithinTolerance"] = delta is not None and abs(delta) <= uncertainty
     window = (output.get("transport") or {}).get("requestedWindowMs")
-    outage = stages.get("first-cut/restored", {}).get("interruptionMs")
+    outage = restored.get("interruptionMs")
     last_android_signal = {}
     if window is not None and outage is not None:
         for name, data in paths.items():
@@ -105,7 +106,8 @@ def summary(path):
                     last_android_signal[name] = bounds
     transport = output.get("transport")
     thirds = {name: path["audio"].get("positivePerThird") for name, path in sorted(paths.items())}
-    selection = stages.get("fixture-room", {}).get("androidInput") or media.get("androidInput")
+    manifest = stages.get("fixture-room", {})
+    selection = manifest.get("androidInput") or media.get("androidInput")
     input_report = {}
     if selection:
         speech_source = stages.get("android-input-speech", {})
@@ -123,6 +125,13 @@ def summary(path):
                        if k in speech_source},
             "routes": routes,
         }}
+    if manifest.get("virtualSpeakerSource") is not None:
+        input_report["virtualSpeakerSource"] = manifest["virtualSpeakerSource"]
+    if "first-cut/listener-readiness" in stages:
+        input_report["desktopListenerReadiness"] = {k: v for k, v in stages["first-cut/listener-readiness"].items()
+                                                    if k not in ("stage", "elapsedMs")}
+    if "interruptionBoundsMs" in restored:
+        input_report["interruptionBoundsMs"] = restored["interruptionBoundsMs"]
     stages_timed = {stage.removesuffix("/reconnect-stages"): {k: v for k, v in event.items()
                     if k not in ("stage", "elapsedMs")} for stage, event in stages.items()
                     if stage.endswith("/reconnect-stages")}
@@ -166,7 +175,7 @@ def summary(path):
             "linkRelay": stages.get("link-relay-executable", {}).get("sha256"),
             "emulatorMicrophoneWav": speech[1] if speech else None,
         },
-        "interruptionMs": stages.get("first-cut/restored", {}).get("interruptionMs"),
+        "interruptionMs": outage,
         "completeRoomMs": stages.get("first-cut/timing", {}).get("recoveryMs"),
         "twoRoomWindowsPassed": stages.get("first-cut/timing", {}).get("recovered"),
         "roomCheck": stages.get("done", {}).get("result"),
