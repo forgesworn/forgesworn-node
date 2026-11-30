@@ -756,7 +756,6 @@ async function handoffAndroid() {
         await checkEgress(stage, target, before, requireExclusive);
         log(stage + '/checkpoint-finished', { elapsedSinceReferenceMs: Date.now() - since });
     }
-    await android('handoff-prepare');
     const baseline = await counters();
     await android('receive');
     await checkEgress('before-handoff', 'WIFI', baseline);
