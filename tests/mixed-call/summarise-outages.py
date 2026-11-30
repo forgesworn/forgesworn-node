@@ -8,6 +8,7 @@ from pathlib import Path
 def summary(path):
     events = []
     text = path.read_text()
+    multiplier = re.search(r"^Verified guest emulated audio HAL period multiplier ([0-9]+)$", text, re.MULTILINE)
     speech = re.search(r"^Virtual Android speech input SHA-256: ([a-f0-9]{64})$", text, re.MULTILINE)
     for line in text.splitlines():
         if line.startswith("{"):
@@ -77,6 +78,9 @@ def summary(path):
         "desktopFirstConnectedMs": connected,
         "rendererSampling": media.get("sampling"),
         "nativeSpeaker": speaker,
+        "nativeSpeakerTransport": output.get("transport"),
+        "audioPositivesByThird": {name: path["audio"].get("positivePerThird") for name, path in sorted(paths.items())},
+        "androidHalPeriodMultiplier": int(multiplier[1]) if multiplier else None,
         "nativeToneWindows": {name: {"analysed": data["analysedWindows"], "detected": data["detectedWindows"]}
                               for name, data in output.get("paths", {}).items()},
         "nativeFrameReadingGapsMs": {k: v.get("longestReadingGapMs") for k, v in media.get("androidVideo", {}).items()},
