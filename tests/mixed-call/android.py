@@ -116,13 +116,14 @@ def recovery_chat(stage, reference_arg, desktop, keeper, reply):
 
     observed = set()
     read_chat = False
+    receipt_composer = None
 
     def receipt(message_id, result, observed_at=None):
         print(json.dumps({"androidRecoveryChatReceipt": stage, "messageId": message_id,
                           "result": result, "firstObservedAfterReferenceMs": observed_at}), flush=True)
 
     def read_recovery_chat():
-        nonlocal read_chat
+        nonlocal read_chat, receipt_composer
         deadline = monotonic() + 36
         while monotonic() < deadline:
             try:
@@ -139,6 +140,7 @@ def recovery_chat(stage, reference_arg, desktop, keeper, reply):
                     receipt(message, "observed", observed_at)
                     observed.add(message)
                 if observed == messages:
+                    receipt_composer = next((node for node in nodes if composer(node)), None)
                     return
                 adb("shell", "input", "swipe", "530", "1580", "530", "1080", "300")
                 continue
@@ -151,6 +153,10 @@ def recovery_chat(stage, reference_arg, desktop, keeper, reply):
             else:
                 adb("shell", "input", "tap", "530", "1050")
         raise TimeoutError("Android did not display both post-interruption chat messages")
+
+    def focus_composer():
+        # No UI action intervenes after the snapshot that contained both receipts.
+        tap(receipt_composer if receipt_composer is not None else wait_for(composer, seconds=12))
 
     def return_to_call():
         # Avoid leaving or rejoining the active call.
@@ -166,7 +172,7 @@ def recovery_chat(stage, reference_arg, desktop, keeper, reply):
         print(json.dumps({"androidRecoveryChat": stage, "received": len(observed)}), flush=True)
 
         # Probe the outbound path even when an inbound receipt was missing.
-        focused = report_action("focus-input", lambda: tap(wait_for(composer, seconds=12)), reply)
+        focused = report_action("focus-input", focus_composer, reply)
         filled = report_action("fill", lambda: adb("shell", "input", "text", reply), reply, attempted=focused)
         sent = report_action("submit", lambda: tap(wait_for(
             lambda node: label(node) in {"Send", "Send message"} and node.get("enabled") == "true",
