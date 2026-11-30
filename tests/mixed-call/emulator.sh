@@ -62,10 +62,9 @@ case "$action" in
         sed -i '' -e 's/^hw.camera.front=.*/hw.camera.front=emulated/' \
           -e 's/^hw.camera.back=.*/hw.camera.back=virtualscene/' "$avd_home/$name.avd/config.ini"
         audio_mode=${5:-}
-        if [ "$audio_mode" = synthetic-audio ]; then
-            # AudioRecord receives silence when the stock ranchu capture ring
-            # overruns under five simultaneous callers. Clone the SDK image onto
-            # this run's APFS volume before touching the guest's vendor settings.
+        if [ "$audio_mode" = synthetic-audio ] || [ "${6:-}" = wide-ring ]; then
+            # Both TinyalsaSink and TinyalsaSource use the guest PCM period
+            # multiplier. Only change the disposable hash-pinned image clone.
             sdk_image="$ANDROID_HOME/system-images/android-35/default/arm64-v8a"
             audio_system="$lab/audio-system"
             mkdir "$audio_system"
@@ -118,7 +117,8 @@ with wave.open(str(lab / "voice.wav"), "rb") as voice:
 if mode == "framework-audio":
     (lab / "voice.pcm").write_bytes(pcm)
     print(json.dumps({"stage": "android-input-speech", "source": "framework-audiopolicy-remote-submix",
-                      "speakerSource": "android-framework-playback-loopback", "virtualSpeakerSource": "emulator-screenrecord", "rateHz": rate, "channels": 1,
+                      "speakerSource": "android-framework-playback-loopback", "virtualSpeakerSource": "emulator-screenrecord",
+                      "expectedPcmPeriodMultiplier": 8 if (lab / "audio-system").exists() else 2, "rateHz": rate, "channels": 1,
                       "pcmSha256": hashlib.sha256(pcm).hexdigest()}))
 else:
     mono = array.array("h")
@@ -137,8 +137,9 @@ PYTHON
             else
                 export QEMU_WAV_IN_PATH="$lab/input.wav" QEMU_WAV_PATH="$lab/output.wav"
                 export QEMU_AUDIO_DRV=wav QEMU_AUDIO_IN_DRV=wav QEMU_AUDIO_OUT_DRV=wav
-                set -- "$@" -audio wav -allow-host-audio -sysdir "$audio_system" -system "$audio_system/system.img"
+                set -- "$@" -audio wav -allow-host-audio
             fi
+            if test -d "$lab/audio-system"; then set -- "$@" -sysdir "$audio_system" -system "$audio_system/system.img"; fi
         else
             set -- "$ANDROID_HOME/emulator/emulator" -avd "$name" -port "$port" -no-audio
         fi
@@ -173,10 +174,12 @@ PYTHON
             sleep 1
         done
         test "$rooted" = 1 || fail "ADB root did not become ready on $serial"
-        if test -f "$lab/input.wav"; then
+        if test -d "$lab/audio-system"; then
             multiplier=$("$adb" -s "$serial" shell getprop ro.hardware.audio.tinyalsa.period_size_multiplier | tr -d '\r')
             test "$multiplier" = 8 || fail "Expected an eight-period-size audio ring in the running guest"
             echo "Verified guest emulated audio HAL period multiplier $multiplier"
+        fi
+        if test -f "$lab/input.wav"; then
             # Require an open WAV output on this process before selecting its
             # matching file input. Keep all connection rows on the phone layout.
             lsof -a -p "$emu_pid" "$lab/output.wav" >/dev/null || fail "Virtual WAV output unavailable"
