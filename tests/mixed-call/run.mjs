@@ -176,10 +176,7 @@ async function newPage(index, desktop = index === 1 && desktopMode) {
     }
     page.setDefaultTimeout(16000);
     await initContext(context, index, index === 0);
-    if (desktop) {
-        await page.waitForURL(desktopHome);
-        await page.reload({ waitUntil: 'domcontentloaded' });
-    }
+    if (desktop) await page.waitForURL(desktopHome, { waitUntil: 'commit' });
     let accessSuccesses = 0;
     let lastAccessReport = 0;
     page.on('response', async response => {
@@ -270,9 +267,12 @@ async function admit(keeper) {
 async function join(page, invite, desktop, keeper = pages[0]) {
     const destination = desktop ? desktopHome + new URL(invite).hash : invite;
     const fragmentOnly = desktop && page.url().split('#')[0] === destination.split('#')[0];
-    await page.goto(destination);
-    // The signed desktop deep-link handler reloads a fragment-only invitation.
-    if (fragmentOnly) await page.reload({ waitUntil: 'domcontentloaded' });
+    await page.goto(destination, { waitUntil: 'commit' });
+    // The invitation is the first document that needs the fixture init scripts.
+    // Re-enter a fragment-only invitation as the signed deep-link handler does.
+    if (fragmentOnly) await page.reload({ waitUntil: 'commit', timeout: 45000 });
+    if (desktop) await page.waitForFunction(() => window.qaRecoveryIdentities instanceof Map &&
+        Array.isArray(window.qaPeers), null, { timeout: 30000 });
     await page.locator('#actionConfirm').click();
     await admit(keeper);
     await expect(page.locator('#chatInput')).toBeVisible({ timeout: 30000 });
