@@ -117,6 +117,9 @@ def summary(path):
                        if k in speech_source},
             "routes": routes,
         }}
+    observer = stages.get("first-cut/android-audio-input")
+    if observer:
+        input_report["androidAudioInputObserver"] = {k: v for k, v in observer.items() if k not in {"stage", "elapsedMs"}}
     return {
         **input_report,
         "log": path.name,
