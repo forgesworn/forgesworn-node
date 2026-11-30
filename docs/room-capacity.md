@@ -287,6 +287,26 @@ repeatedly reported PCM input errors and inserted 16 ms blocks of silence.
 These runs leave sustained microphone capture through the stock virtual
 audio driver unqualified.
 
+With the emulator input buffer increased from 32 ms to 128 ms, all four
+receivers detected the signed Android microphone in every third of all three
+listening windows. Android also received all four distinct tones in each
+third. The room kept its Android process, exchanged new chat in both
+directions and decoded video from every sender. The signed APK, web bundle
+and desktop application were identical to the previous handoff.
+
+| Android default | Network switch | Two receiver windows after switch | App bytes to edge on Wi-Fi | App bytes to edge on mobile |
+| --- | ---: | ---: | ---: | ---: |
+| Mobile only | 0.584 s | 17.111 s | 0 | 3,551,532 |
+| Wi-Fi with mobile available | 4.250 s | 5.248 s | 3,070,887 | 15,023 |
+| Wi-Fi after withdrawing mobile | Already selected | Separate media and chat checkpoint | 3,612,591 | 0 |
+
+The virtual speaker recorded 34.71 of 35.23 s on mobile, 28.12 of 29.42 s
+on return to Wi-Fi and 33.97 of 34.54 s on Wi-Fi alone. The natural Wi-Fi
+recording contained all four tones in its final third. Its duration covered
+about 87% of that third under the fixture's WAV clock calculation. That
+leaves the timing of the last part unverified. The runner now requires 95%
+sample coverage in each third before accepting speaker timing.
+
 ### Physical GrapheneOS handoff
 
 Use a disposable room on a public Link edge. Join with a physical GrapheneOS
