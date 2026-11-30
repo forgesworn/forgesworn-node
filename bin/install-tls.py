@@ -20,6 +20,59 @@ COMPOSE = ("docker", "compose", "--env-file", ".env", "-f", "compose.yaml",
            "-f", "compose.rooms.yaml", "-f", "compose.link-home.yaml")
 
 
+class RenewalDeferred(RuntimeError):
+    """The operator can retry when relay activity permits a restart."""
+
+
+def running_readers(required, guarded, env, lock):
+    try:
+        listing = subprocess.check_output((*COMPOSE, "ps", "--all", "--format", "{{.Service}} {{.State}}"),
+                                          text=True, timeout=8 if guarded else None, cwd=ROOT, env=env,
+                                          pass_fds=(lock,))
+    except (OSError, subprocess.SubprocessError):
+        if guarded:
+            raise RenewalDeferred("Service status unavailable. Retry when Docker is ready.") from None
+        raise
+    running = set()
+    for line in listing.splitlines():
+        service, _, state = line.partition(" ")
+        if service in required:
+            if state == "running":
+                running.add(service)
+            elif guarded and state not in {"exited", "created"}:
+                raise RenewalDeferred(f"{service} state is {state or 'unknown'}. Retry when it is running or stopped.")
+    return running
+
+
+def require_idle_relay(env, lock):
+    # Read the running bundle's aggregate counters through its own loopback.
+    probe = """
+import { readFile } from 'node:fs/promises'
+const { spryPort } = JSON.parse(await readFile('/data/managed/node.json', 'utf8'))
+const response = await fetch(`http://127.0.0.1:${spryPort}/v1/status`, {
+  redirect: 'error', signal: AbortSignal.timeout(2500),
+})
+if (!response.ok) throw new Error('Spry status unavailable')
+const { ready, allocations } = await response.json()
+console.log(JSON.stringify({ ready, allocations }))
+"""
+    try:
+        result = subprocess.run((*COMPOSE, "exec", "-T", "spry", "/opt/kithmoot-node/runtime/bin/node",
+                                 "--input-type=module", "-"), input=probe, text=True, capture_output=True,
+                                check=True, timeout=8, cwd=ROOT, env=env, pass_fds=(lock,))
+        status = json.loads(result.stdout)
+        if (not isinstance(status, dict) or status.get("ready") is not True or
+                type(status.get("allocations")) is not int or status["allocations"] < 0):
+            raise ValueError("Unusable relay activity")
+    except (OSError, ValueError, subprocess.SubprocessError):
+        raise RenewalDeferred("Relay activity unavailable. Retry when Spry is ready.") from None
+    allocations = status["allocations"]
+    if allocations:
+        noun = "allocation" if allocations == 1 else "allocations"
+        raise RenewalDeferred(f"Spry reports {allocations} active TURN {noun}. Retry between calls.")
+    print("Spry reports zero active TURN allocations.")
+
+
 def check_spry_key(chain):
     # Spry's rustls ring provider accepts a smaller set of keys than OpenSSL.
     certificate = subprocess.run(("openssl", "x509", "-noout", "-text"), input=chain,
@@ -165,10 +218,11 @@ def install(args, lock):
 
     services = set(pending["services"]) if pending is not None else set()
     env = {**os.environ, "ROOM_BUNDLE_SHA256": manifest or ""}
-    if configured and any(updates.values()):
-        running = subprocess.check_output((*COMPOSE, "ps", "--status", "running", "--services"),
-                                          text=True, cwd=ROOT, env=env, pass_fds=(lock,)).splitlines()
-        services.update(service for service in running if updates.get(service))
+    changed = {service for service, files in updates.items() if files}
+    if configured and (changed or (args.if_idle and services)):
+        services.update(running_readers(changed | services, args.if_idle, env, lock))
+    if args.if_idle and services:
+        require_idle_relay(env, lock)
     tls.mkdir(mode=0o700, parents=True, exist_ok=True)
     sync_directory(tls.parent)
     sync_directory(ROOT)
@@ -199,6 +253,8 @@ def install(args, lock):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--public-host")
+    parser.add_argument("--if-idle", action="store_true",
+                        help="defer a restart when TURN allocations are active or their count is unavailable (exit 75)")
     parser.add_argument("chain", type=Path)
     parser.add_argument("key", type=Path)
     args = parser.parse_args()
@@ -207,6 +263,9 @@ def main():
         os.umask(0o077)
         with node_operation(ROOT, allow_incomplete_tls=True) as lock:
             install(args, lock)
+    except RenewalDeferred as error:
+        print(f"Link Home TLS deferred: {error}", file=sys.stderr)
+        sys.exit(75)
     except (OSError, RuntimeError, ValueError, subprocess.CalledProcessError) as error:
         sys.exit(f"Link Home TLS: {error}")
 
