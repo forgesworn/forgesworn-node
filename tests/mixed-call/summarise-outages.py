@@ -55,6 +55,8 @@ def summary(path):
             if isinstance(event, dict):
                 events.append(event)
     stages = {event["stage"]: event for event in events if "stage" in event}
+    desktop = stages.get("shipped-desktop") or stages.get("candidate-desktop", {})
+    web = stages.get("shipped-web") or stages.get("candidate-web", {})
     media = stages.get("first-cut/receiver-media", {})
     playback = media.get("androidOutput", {})
     output = playback.get("virtualSpeaker", playback)
@@ -84,9 +86,11 @@ def summary(path):
             if peer:
                 connected.setdefault(peer, event["ms"])
     speaker = {k: output[k] for k in ("source", "periodMs", "startRoundTripMs", "stopRoundTripMs",
-                                        "durationMs", "audioEndMinusStopMs") if k in output}
-    if speaker:
-        uncertainty = speaker["periodMs"] + (speaker.get("startRoundTripMs", 0) + speaker.get("stopRoundTripMs", 0)) / 2
+                                        "durationMs", "readEndTimingMarginMs", "audioEndMinusStopMs") if k in output}
+    if speaker.get("periodMs") is not None and "audioEndMinusStopMs" in speaker:
+        uncertainty = speaker.get("readEndTimingMarginMs")
+        if uncertainty is None:
+            uncertainty = speaker["periodMs"] + (speaker.get("startRoundTripMs", 0) + speaker.get("stopRoundTripMs", 0)) / 2
         speaker["endpointToleranceMs"] = uncertainty
         delta = speaker["audioEndMinusStopMs"]
         speaker["endpointWithinTolerance"] = delta is not None and abs(delta) <= uncertainty
@@ -115,7 +119,7 @@ def summary(path):
             routes[stage.split("/")[0]] = route
         input_report = {"androidInput": {
             "selection": selection,
-            "source": {k: speech_source[k] for k in ("source", "speakerSource", "rateHz", "channels", "pcmSha256")
+            "source": {k: speech_source[k] for k in ("source", "speakerSource", "virtualSpeakerSource", "rateHz", "channels", "pcmSha256")
                        if k in speech_source},
             "routes": routes,
         }}
@@ -150,11 +154,13 @@ def summary(path):
     return {
         **input_report,
         "log": path.name,
-        "desktopWeb": stages.get("shipped-desktop", {}).get("version"),
+        "desktopWeb": desktop.get("version"),
+        "clientSelection": desktop.get("stage", "").removesuffix("-desktop") or None,
+        "driverRevision": stages.get("fixture-room", {}).get("driverRevision"),
         "android": stages.get("android-package", {}).get("version"),
         "sha256": {
-            "desktopZip": stages.get("shipped-desktop", {}).get("archiveSha256"),
-            "webTree": stages.get("shipped-web", {}).get("sha256"),
+            "desktopZip": desktop.get("archiveSha256"),
+            "webTree": web.get("sha256"),
             "androidApk": stages.get("android-package", {}).get("sha256"),
             "nodeAdapter": stages.get("adapter-package", {}).get("sha256"),
             "linkRelay": stages.get("link-relay-executable", {}).get("sha256"),

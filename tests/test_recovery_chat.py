@@ -75,3 +75,22 @@ class RecoveryChatTests(unittest.TestCase):
             with path.open("a") as log:
                 log.write("\n" + json.dumps({"stage": "first-cut/chat-probes", **detail}))
             self.assertEqual(summary(path)["recoveryChat"], {"first-cut": detail})
+
+    def test_candidate_summary_identifies_the_exact_inputs_and_preserves_a_failed_endpoint(self):
+        summary = runpy.run_path(str(MIXED / "summarise-outages.py"))["summary"]
+        events = [
+            {"stage": "fixture-room", "driverRevision": "candidate-commit"},
+            {"stage": "candidate-desktop", "version": "0.1.199", "archiveSha256": "desktop-digest"},
+            {"stage": "candidate-web", "sha256": "web-digest"},
+            {"stage": "first-cut/receiver-media", "androidOutput": {"virtualSpeaker": {
+                "source": "emulator-grpc-stream-audio", "paths": {}, "transport": {"passed": False}}}},
+        ]
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp) / "trial.log"
+            path.write_text("\n".join(map(json.dumps, events)))
+            result = summary(path)
+        self.assertEqual((result["clientSelection"], result["desktopWeb"], result["driverRevision"]),
+                         ("candidate", "0.1.199", "candidate-commit"))
+        self.assertEqual((result["sha256"]["desktopZip"], result["sha256"]["webTree"]),
+                         ("desktop-digest", "web-digest"))
+        self.assertFalse(result["nativeSpeakerTransport"]["passed"])
