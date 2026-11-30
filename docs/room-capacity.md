@@ -307,6 +307,14 @@ about 87% of that third under the fixture's WAV clock calculation. That
 leaves the timing of the last part unverified. The runner now requires 95%
 sample coverage in each third before accepting speaker timing.
 
+A fresh repetition with the larger buffer and the stricter timing check
+kept all camera paths and both directions of chat working. It detected all
+four tones in every third on Android. The speaker clock passed on mobile
+and fell short of the per-third requirement on the two Wi-Fi checkpoints.
+None of the four remote receivers detected Android's microphone in any
+third of this run. The larger buffer demonstrated sustained speech in the
+previous room and did not make capture reliable across fresh rooms.
+
 ### Physical GrapheneOS handoff
 
 Use a disposable room on a public Link edge. Join with a physical GrapheneOS
