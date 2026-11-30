@@ -56,9 +56,13 @@ test('speaker coverage rejects truncated audio and timestamp holes in the listen
     assert.equal(cut.passed, false);
     assert.equal(cut.decodedSampleMs, 1718);
     assert.equal(cut.windowCoveragePercent, 0);
+    assert.deepEqual(cut.missingIntervalsUs, [[0, 23800000]]);
     const missing = speakerCoverage([[0, 12000], [14500, 30000]], 0, 30000, 28000, 30100);
     assert.deepEqual(missing.coveredByThirdMs, [10000, 7500, 10000]);
     assert.equal(missing.passed, false);
+    assert.deepEqual(missing.missingIntervalsUs, [[12000000, 14500000]]);
+    const overlap = speakerCoverage([[0, 10], [8, 16], [17, 20], [32, 45]], 5, 30, 25, 50);
+    assert.deepEqual(overlap.missingIntervalsUs, [[11000, 12000], [15000, 25000]]);
     assert.equal(speakerCoverage([[25, 29990]], 120, 29800, 29900, 30200).passed, true);
 });
 

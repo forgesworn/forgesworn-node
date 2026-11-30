@@ -60,13 +60,23 @@ export function speakerCoverage(intervals, windowStart, windowEnd, minCaptureWal
         return merged.reduce((covered, [s, e]) => covered + Math.max(0, Math.min(to, e) - Math.max(from, s)), 0);
     });
     const coveredMs = coveredByThirdMs.reduce((sum, x) => sum + x, 0);
+    const missingIntervalsUs = [];
+    const offsetUs = point => Math.round((point - windowStart) * 1000);
+    let cursor = windowStart;
+    for (const [start, end] of merged) {
+        if (end <= cursor) continue;
+        if (start >= windowEnd) break;
+        if (offsetUs(start) > offsetUs(cursor)) missingIntervalsUs.push([offsetUs(cursor), offsetUs(start)]);
+        cursor = Math.max(cursor, end);
+    }
+    if (offsetUs(windowEnd) > offsetUs(cursor)) missingIntervalsUs.push([offsetUs(cursor), offsetUs(windowEnd)]);
     // Allow timestamp jitter and one FFT window at the capture command
     // boundary. Require real frame coverage throughout the actual trial.
     const passed = minCaptureWallMs > 0 && windowMs > 0 &&
         decodedMs + periodMs >= minCaptureWallMs * 0.95 && decodedMs <= maxCaptureWallMs * 1.05 + periodMs &&
         coveredByThirdMs.every(ms => ms >= 0.95 * windowMs / 3);
     return { passed, minCaptureWallMs, maxCaptureWallMs, requestedWindowMs: Math.round(windowMs),
-        decodedSampleMs: Math.round(decodedMs), firstFrameMs: intervals[0]?.[0] ?? null,
+        missingIntervalsUs, decodedSampleMs: Math.round(decodedMs), firstFrameMs: intervals[0]?.[0] ?? null,
         lastFrameEndMs: intervals.at(-1)?.[1] ?? null, coveredByThirdMs: coveredByThirdMs.map(Math.round),
         windowCoveragePercent: windowMs > 0 ? Math.round(10000 * coveredMs / windowMs) / 100 : 0 };
 }
