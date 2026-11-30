@@ -52,6 +52,7 @@ for index in "${!versions[@]}"; do
     --shipped-web "$RELEASE_INPUTS/$version/j" > "$log" 2>&1
   echo "$version run $((index + 1)) exited $?"
 done
+python3 -B tests/mixed-call/summarise-outages.py "$RESULTS"/*.log > "$RESULTS/receiver-observations.json"
 ```
 
 The three browsers and signed desktop tap each remote track into an output-free Web Audio analyser. A sample counts as signal when the unmuted decoded track reaches −50 dBFS RMS. The sampler targets 120 ms between observations. A separate WebRTC stats reader checks for an increase in decoded camera frames. The report gives actual sampling intervals and clock round trips by receiver. Browser observations refer to the decoded remote track, ahead of any physical speaker.
