@@ -25,6 +25,22 @@ def last_positive_bounds(audio, window, outage):
     return [math.floor(lower), math.ceil(upper)]
 
 
+def direction_counts(rows, thirds, transport):
+    audible = {name for name, row in rows.items() if row[0] is not None and row[1] is not None}
+    android_sends = {name for name in rows if name.endswith("<-android")}
+    android_receives = {name for name in rows if name.startswith("android<-")}
+    healthy_android = android_sends - {"desktop<-android"}
+    return {
+        "decodedFrameAdvance": sum(row[3] is not None for row in rows.values()),
+        "audioBeforeCutAndAfterReturn": len(audible),
+        "audioWithPassingSpeakerTransportWhereRelevant": len(audible if transport["passed"] else audible - android_receives),
+        "androidUplinkWithPreAndPostAudio": len(audible & android_sends),
+        "androidUplinkWithSignalInFinalThird": sum(bool(thirds[k] and thirds[k][-1]) for k in android_sends),
+        "unaffectedAndroidUplinkWithSignalEveryThird": sum(bool(thirds[k] and all(thirds[k])) for k in healthy_android),
+        "nativeSpeakerWithPreAndPostTone": len(audible & android_receives),
+    }
+
+
 def summary(path):
     events = []
     text = path.read_text()
@@ -81,7 +97,28 @@ def summary(path):
                 bounds = last_positive_bounds(data["audio"], window, outage)
                 if bounds is not None:
                     last_android_signal[name] = bounds
+    transport = output.get("transport")
+    thirds = {name: path["audio"].get("positivePerThird") for name, path in sorted(paths.items())}
+    selection = stages.get("fixture-room", {}).get("androidInput") or media.get("androidInput")
+    input_report = {}
+    if selection:
+        speech_source = stages.get("android-input-speech", {})
+        routes = {}
+        for stage, event in stages.items():
+            if not stage.endswith("/android-input"):
+                continue
+            route = {k: event[k] for k in ("source", "applicationId", "capturePreset", "passed", "reason") if k in event}
+            route["recordings"] = [{k: row[k] for k in ("deviceType", "rateHz", "silenced") if k in row}
+                                   for row in event.get("recordings", [])]
+            routes[stage.split("/")[0]] = route
+        input_report = {"androidInput": {
+            "selection": selection,
+            "source": {k: speech_source[k] for k in ("source", "speakerSource", "rateHz", "channels", "pcmSha256")
+                       if k in speech_source},
+            "routes": routes,
+        }}
     return {
+        **input_report,
         "log": path.name,
         "desktopWeb": stages.get("shipped-desktop", {}).get("version"),
         "android": stages.get("android-package", {}).get("version"),
@@ -107,12 +144,13 @@ def summary(path):
         "desktopFirstConnectedMs": connected,
         "rendererSampling": media.get("sampling"),
         "nativeSpeaker": speaker,
-        "nativeSpeakerTransport": output.get("transport"),
+        "nativeSpeakerTransport": transport,
+        "measuredDirections": direction_counts(rows, thirds, transport) if transport is not None else None,
         "lastAndroidPositiveBoundsAfterReturnMs": last_android_signal,
         "androidTransportEvents": [{"ms": e["ms"], "state": e["value"], "link": e["nativeLink"]}
                                    for e in stages.get("first-cut/android-repair", {}).get("events", [])
                                    if e.get("event") == "transport"],
-        "audioPositivesByThird": {name: path["audio"].get("positivePerThird") for name, path in sorted(paths.items())},
+        "audioPositivesByThird": thirds,
         "androidHalPeriodMultiplier": int(multiplier[1]) if multiplier else None,
         "nativeToneWindows": {name: {"analysed": data["analysedWindows"], "detected": data["detectedWindows"]}
                               for name, data in output.get("paths", {}).items()},
