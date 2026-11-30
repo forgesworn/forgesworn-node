@@ -118,6 +118,19 @@ def summary(path):
                        if k in speech_source},
             "routes": routes,
         }}
+    stages_timed = {stage.removesuffix("/reconnect-stages"): {k: v for k, v in event.items()
+                    if k not in ("stage", "elapsedMs")} for stage, event in stages.items()
+                    if stage.endswith("/reconnect-stages")}
+    if stages_timed:
+        input_report["reconnectStages"] = stages_timed
+    for stage, event in stages.items():
+        if not stage.startswith("handoff-"):
+            continue
+        checkpoint, _, observation = stage.partition("/")
+        if observation not in {"timing", "android-speaker", "android-microphone", "app-egress", "android-chat", "android-receive"}:
+            continue
+        input_report.setdefault("handoffCheckpoints", {}).setdefault(checkpoint, {})[observation] = {
+            k: v for k, v in event.items() if k not in ("stage", "elapsedMs")}
     if output.get("virtualSpeaker"):
         endpoint = output["virtualSpeaker"]
         input_report["virtualSpeaker"] = {k: endpoint[k] for k in ("source", "transport", "paths")}
