@@ -71,21 +71,31 @@ class ClientReleaseTests(unittest.TestCase):
             self.assertEqual(git.call_args.args[0][-1], self.release.driver_commit + "^{commit}")
 
     def test_room_reports_selected_speaker_before_the_trial_starts(self):
-        for selected, grpc, scenario, expected in (
-            ("framework", True, "ordinary", "emulator-grpc-stream-audio"),
-            ("framework", False, "handoff", "emulator-screenrecord"),
-            ("wav", False, "ordinary", "virtual-speaker-wav"),
-            ("wav", False, "rotation", None),
+        for selected, grpc, skip, scenario, expected, diagnostic in (
+            ("framework", True, False, "ordinary", "emulator-grpc-stream-audio", "enabled"),
+            ("framework", True, True, "handoff", "emulator-grpc-stream-audio", "skipped"),
+            ("framework", False, False, "handoff", "emulator-screenrecord", None),
+            ("wav", False, False, "ordinary", "virtual-speaker-wav", None),
+            ("wav", False, False, "rotation", None, None),
         ):
-            with self.subTest(selected=selected, grpc=grpc, scenario=scenario):
+            with self.subTest(selected=selected, grpc=grpc, skip=skip, scenario=scenario):
                 output = StringIO()
                 args = SimpleNamespace(kithmoot=MIXED, relay=MIXED / "emulator.sh", local_emulator=True, two_rooms=False,
-                                       android_input=selected, grpc_speaker=grpc)
+                                       android_input=selected, grpc_speaker=grpc, skip_console_diagnostic=skip)
                 with (redirect_stdout(output),
                       patch.object(fixture, "file_digest", side_effect=RuntimeError("stop after manifest")),
                       self.assertRaisesRegex(RuntimeError, "stop after manifest")):
                     fixture.run_room(args, None, None, scenario, "test-revision", None)
-                self.assertEqual(json.loads(output.getvalue())["virtualSpeakerSource"], expected)
+                manifest = json.loads(output.getvalue())
+                self.assertEqual(manifest["virtualSpeakerSource"], expected)
+                self.assertEqual(manifest.get("consoleSpeakerDiagnostic"), diagnostic)
+
+    def test_console_diagnostic_can_only_be_omitted_with_grpc_speaker(self):
+        result = subprocess.run([sys.executable, "-B", str(MIXED / "fixture.py"), "--local-emulator", "--handoff-only",
+                                 "--android-input", "framework", "--skip-console-diagnostic", "--kithmoot", ".",
+                                 "--relay", "."], capture_output=True, text=True)
+        self.assertEqual(result.returncode, 2)
+        self.assertIn("--skip-console-diagnostic requires --grpc-speaker", result.stderr)
 
     def test_summary_keeps_readiness_bounds_and_speaker_provenance_without_a_recording(self):
         summarise = runpy.run_path(str(MIXED / "summarise-outages.py"))["summary"]
@@ -96,8 +106,9 @@ class ClientReleaseTests(unittest.TestCase):
                          "earliestPossibleReadyAtMs": 8000, "readyProbeStartedAtMs": 8050,
                          "observedReadyAtMs": 8060, "readinessBoundMs": 60}
             log.write_text("\n".join(map(json.dumps, [
-                {"stage": "fixture-room", "androidInput": "framework", "virtualSpeakerSource": speaker},
-                {"stage": "android-input-speech", "virtualSpeakerSource": speaker},
+                {"stage": "fixture-room", "androidInput": "framework", "virtualSpeakerSource": speaker,
+                 "consoleSpeakerDiagnostic": "skipped"},
+                {"stage": "android-input-speech", "virtualSpeakerSource": speaker, "consoleSpeakerDiagnostic": "skipped"},
                 {"stage": "first-cut/listener-readiness", "elapsedMs": 8060, **readiness},
                 {"stage": "first-cut/restored", "interruptionMs": 8060, "interruptionBoundsMs": [8000, 8060]},
             ])))
@@ -105,7 +116,9 @@ class ClientReleaseTests(unittest.TestCase):
             self.assertEqual(result["desktopListenerReadiness"], readiness)
             self.assertEqual(result["interruptionBoundsMs"], [8000, 8060])
             self.assertEqual(result["virtualSpeakerSource"], speaker)
+            self.assertEqual(result["consoleSpeakerDiagnostic"], "skipped")
             self.assertEqual(result["androidInput"]["source"]["virtualSpeakerSource"], speaker)
+            self.assertEqual(result["androidInput"]["source"]["consoleSpeakerDiagnostic"], "skipped")
             self.assertIsNone(result["nativeSpeakerTransport"])
 
 

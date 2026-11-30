@@ -121,12 +121,15 @@ def summary(path):
             routes[stage.split("/")[0]] = route
         input_report = {"androidInput": {
             "selection": selection,
-            "source": {k: speech_source[k] for k in ("source", "speakerSource", "virtualSpeakerSource", "rateHz", "channels", "pcmSha256")
+            "source": {k: speech_source[k] for k in ("source", "speakerSource", "virtualSpeakerSource", "consoleSpeakerDiagnostic",
+                                                     "rateHz", "channels", "pcmSha256")
                        if k in speech_source},
             "routes": routes,
         }}
     if manifest.get("virtualSpeakerSource") is not None:
         input_report["virtualSpeakerSource"] = manifest["virtualSpeakerSource"]
+    if "consoleSpeakerDiagnostic" in manifest:
+        input_report["consoleSpeakerDiagnostic"] = manifest["consoleSpeakerDiagnostic"]
     if "first-cut/listener-readiness" in stages:
         input_report["desktopListenerReadiness"] = {k: v for k, v in stages["first-cut/listener-readiness"].items()
                                                     if k not in ("stage", "elapsedMs")}

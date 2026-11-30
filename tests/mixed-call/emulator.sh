@@ -116,9 +116,12 @@ with wave.open(str(lab / "voice.wav"), "rb") as voice:
     pcm = voice.readframes(voice.getnframes())
 if mode == "framework-audio":
     (lab / "voice.pcm").write_bytes(pcm)
-    speaker = "emulator-grpc-stream-audio" if os.environ.get("CALL_GRPC_SPEAKER") == "1" else "emulator-screenrecord"
+    grpc = os.environ.get("CALL_GRPC_SPEAKER") == "1"
+    speaker = "emulator-grpc-stream-audio" if grpc else "emulator-screenrecord"
+    diagnostic = "skipped" if os.environ.get("CALL_SKIP_CONSOLE_DIAGNOSTIC") == "1" else "enabled"
     print(json.dumps({"stage": "android-input-speech", "source": "framework-audiopolicy-remote-submix",
                       "speakerSource": "android-framework-playback-loopback", "virtualSpeakerSource": speaker,
+                      **({"consoleSpeakerDiagnostic": diagnostic} if grpc else {}),
                       "expectedPcmPeriodMultiplier": 8 if (lab / "audio-system").exists() else 2, "rateHz": rate, "channels": 1,
                       "pcmSha256": hashlib.sha256(pcm).hexdigest()}))
 else:
