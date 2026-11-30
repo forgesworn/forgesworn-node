@@ -118,21 +118,6 @@ elif operation == "call":
     if not acquired:
         raise RuntimeError("Camera control unavailable")
     print(json.dumps({"android": "joined with camera"}))
-elif operation == "handoff-prepare":
-    from android_handoff import prepare_counters
-    prepare_counters(adb)
-elif operation == "handoff-egress":
-    from android_handoff import egress_bytes
-    print(json.dumps(egress_bytes(adb)), flush=True)
-elif operation == "handoff":
-    from android_handoff import handoff
-    print(json.dumps(handoff(adb, argv[2])), flush=True)
-elif operation == "handoff-check":
-    from android_handoff import verify_handoff
-    verify_handoff(adb, argv[2], argv[3], int(argv[4]))
-elif operation == "handoff-withdraw-mobile":
-    from android_handoff import withdraw_mobile
-    withdraw_mobile(adb, argv[2], int(argv[3]))
 elif operation == "receive":
     # The fixture assigns each guest a unique synthetic display name. Scroll
     # the native sheet and correlate counters by name across both readings.
@@ -225,5 +210,20 @@ elif operation == "recovery-chat":
     back = next((node for node in nodes if label(node) in {"Return", "Return to call"}), None)
     if back is not None:
         tap(back)
+elif operation == "handoff-prepare":
+    from android_handoff import prepare_counters
+    prepare_counters(adb)
+elif operation == "handoff-egress":
+    from android_handoff import egress_bytes
+    print(json.dumps(egress_bytes(adb)), flush=True)
+elif operation == "handoff":
+    from android_handoff import handoff
+    print(json.dumps(handoff(adb, argv[2])), flush=True)
+elif operation == "handoff-check":
+    from android_handoff import verify_handoff
+    verify_handoff(adb, argv[2], argv[3], int(argv[4]))
+elif operation == "handoff-withdraw-mobile":
+    from android_handoff import withdraw_mobile
+    withdraw_mobile(adb, argv[2], int(argv[3]))
 else:
     raise ValueError(operation)
