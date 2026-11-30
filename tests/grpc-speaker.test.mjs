@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { analysePackets, ownedDiscoveryPath } from './mixed-call/grpc-speaker.mjs';
+import { analysePackets, ownedDiscoveryPath, packetBoundary } from './mixed-call/grpc-speaker.mjs';
 
 function packet(start, samples = 240) {
     const pcm = Buffer.alloc(samples * 2);
@@ -38,4 +38,30 @@ test('discovery must identify only the running owned AVD process', () => {
     for (const path of ['/tmp/avd/running/pid_41.ini', '/tmp/pid_42.ini', 'avd/running/pid_42.ini']) {
         assert.equal(ownedDiscoveryPath(path, '42'), false);
     }
+});
+
+test('bounded capture waits for observed packets and terminates with silent output', async () => {
+    const edge = packetBoundary();
+    const start = edge.wait(100, 500);
+    edge.observe(110);
+    assert.equal(await start, true);
+    assert.equal(await edge.wait(110, 0), true);
+    const end = edge.wait(125, 500);
+    edge.observe(120);
+    edge.observe(144);
+    assert.equal(await end, true);
+    assert.equal(await edge.wait(150, 1), false);
+    const closing = edge.wait(160, 500);
+    edge.close();
+    assert.equal(await closing, false);
+});
+
+test('counts only real samples inside the original window when the last packet arrives later', () => {
+    const packets = [packet(0), packet(30), packet(90), packet(120)];
+    const result = analysePackets(packets, 0, 150, 10, 10, 130, true);
+    assert.equal(result.transport.requestedWindowMs, 120);
+    assert.deepEqual(result.transport.coveredByThirdMs, [40, 10, 40]);
+    assert.deepEqual(result.transport.missingIntervalsUs, [[50000, 80000]]);
+    assert.equal(result.transport.maxCaptureWallMs, 150);
+    assert.equal(result.transport.passed, false);
 });

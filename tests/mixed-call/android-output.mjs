@@ -302,7 +302,7 @@ export async function recordAndroidOutput(env, calibration = false) {
     if (env.CALL_ANDROID_INPUT !== 'framework') return recordVirtualSpeaker(env);
     const startRaw = env.CALL_GRPC_SPEAKER === '1' ? async () => {
         const { recordGrpcSpeaker } = await import('./grpc-speaker.mjs');
-        return recordGrpcSpeaker(env);
+        return recordGrpcSpeaker(env, calibration);
     } : undefined;
     const startConsole = env.CALL_SKIP_CONSOLE_DIAGNOSTIC === '1' ? undefined : () => recordVirtualSpeaker(env);
     return recordFrameworkOutput(() => recordPlayback(env, calibration), startConsole, startRaw);

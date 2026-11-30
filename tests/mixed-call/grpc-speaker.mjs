@@ -67,7 +67,24 @@ export function ownedDiscoveryPath(path, pid) {
         basename(dirname(path)) === 'running' && basename(dirname(dirname(path))) === 'avd';
 }
 
-export async function recordGrpcSpeaker(env) {
+// One waiter at a time: before the action, then at the fixed observation end.
+export function packetBoundary() {
+    let latest = -Infinity, closed = false, notify;
+    return {
+        observe(at) { latest = at; notify?.(); },
+        close() { closed = true; notify?.(); },
+        wait(at, limitMs) {
+            if (closed || latest >= at) return Promise.resolve(latest >= at);
+            return new Promise(resolve => {
+                const finish = () => { clearTimeout(timer); notify = undefined; resolve(latest >= at); };
+                const timer = setTimeout(finish, limitMs);
+                notify = () => { if (closed || latest >= at) finish(); };
+            });
+        },
+    };
+}
+
+export async function recordGrpcSpeaker(env, calibration = false) {
     const name = env.CALL_AVD;
     if (env.CALL_LOCAL_EMULATOR !== '1' || !/^fsn-mixed-[a-f0-9]{12}$/.test(name) ||
         !/^emulator-\d+$/.test(env.CALL_SERIAL)) throw Error('Expected the owned local AVD');
@@ -111,14 +128,15 @@ export async function recordGrpcSpeaker(env) {
         address, 'android.emulation.control.EmulatorController/streamAudio'],
         { env: {...env, FSN_AVD_AUDIO_TOKEN: token}, stdio: ['ignore', 'pipe', 'pipe'] });
     const packets = [];
+    const boundary = packetBoundary();
     let clean = true, stopping = false, text = '', failure = null;
     child.stderr.on('data', data => {
         const code = /\b(Unauthenticated|PermissionDenied|Unavailable|Unimplemented|InvalidArgument|DeadlineExceeded)\b/i.exec(data.toString());
         if (code) failure = code[1];
     });
     const done = new Promise(resolve => {
-        child.once('error', () => { clean = false; failure = 'process-start'; resolve(); });
-        child.once('close', () => { if (!stopping) clean = false; resolve(); });
+        child.once('error', () => { clean = false; failure = 'process-start'; boundary.close(); resolve(); });
+        child.once('close', () => { if (!stopping) clean = false; boundary.close(); resolve(); });
     });
     const lines = createInterface({input: child.stdout});
     lines.on('line', line => {
@@ -135,15 +153,21 @@ export async function recordGrpcSpeaker(env) {
                 row.format.format !== 'AUD_FMT_S16' || !Number.isSafeInteger(Number(row.timestamp)) ||
                 at < requested - 100 || at > Date.now() + 100 || !pcm.length || pcm.length > 480 || pcm.length % 2) throw Error();
             packets.push({at, pcm});
+            boundary.observe(at);
         } catch { clean = false; failure = 'invalid-packet'; child.kill(); }
     });
+    // Calibration itself starts AudioTrack: an idle output need not send PCM.
+    const firstPacketReady = calibration ? null : await boundary.wait(requested - 100, 500);
     return async (cut, restored, end) => {
+        // A packet timestamp follows its 20–30 ms read. Let an in-flight
+        // packet cross the fixed window end; actual gaps remain uncovered.
+        if (end > cut) await boundary.wait(end, 60);
         const stopped = Date.now();
         stopping = true;
         child.kill();
         const timeout = setTimeout(() => child.kill('SIGKILL'), 2000);
         try { await done; } finally { clearTimeout(timeout); lines.close(); }
         const result = analysePackets(packets, requested, stopped, cut, restored, end, clean);
-        return { ...result, failure: failure ?? (clean && packets.length ? null : 'stream-unavailable') };
+        return { ...result, firstPacketReady, stoppedAfterWindowMs: stopped - end, failure: failure ?? (clean && packets.length ? null : 'stream-unavailable') };
     };
 }
