@@ -33,7 +33,8 @@ def summary(path):
                          if receiver == "android" else None)
         rows[name] = [audio.get("beforeCutMs"), audio.get("firstAfterReturnMs"),
                       audio.get("longestObservationGapMs"), video.get("firstAfterReturnMs"), checkpoint_ms,
-                      video.get("longestObservationGapMs"), audio.get("peakWindowDbfs")]
+                      video.get("longestObservationGapMs"), audio.get("peakWindowDbfs"),
+                      audio.get("longestQuietSampleSpanMs"), audio.get("quietSamples"), audio.get("missingSamples")]
     first = stages.get("first-cut/first-media", {})
     timeline = first.get("events", [])
     desktop_session = next((row for row in first.get("sessionResponsesMs", []) if row["index"] == 1), {})
@@ -44,6 +45,12 @@ def summary(path):
             peer = {"0": "keeper", "2": "guest-2", "3": "guest-3", "android": "android"}.get(str(event.get("peer")))
             if peer:
                 connected.setdefault(peer, event["ms"])
+    speaker = {k: output[k] for k in ("source", "periodMs", "startRoundTripMs", "stopRoundTripMs",
+                                        "durationMs", "audioEndMinusStopMs") if k in output}
+    if speaker:
+        uncertainty = speaker["periodMs"] + (speaker["startRoundTripMs"] + speaker["stopRoundTripMs"]) / 2
+        speaker["endpointToleranceMs"] = uncertainty
+        speaker["endpointWithinTolerance"] = abs(speaker["audioEndMinusStopMs"]) <= uncertainty
     return {
         "log": path.name,
         "desktopWeb": stages.get("shipped-desktop", {}).get("version"),
@@ -69,8 +76,9 @@ def summary(path):
         "desktopCredentialsMs": desktop_session.get("credentials"),
         "desktopFirstConnectedMs": connected,
         "rendererSampling": media.get("sampling"),
-        "nativeSpeaker": {k: output[k] for k in ("source", "periodMs", "startRoundTripMs", "stopRoundTripMs",
-                                                  "durationMs", "audioEndMinusStopMs") if k in output},
+        "nativeSpeaker": speaker,
+        "nativeToneWindows": {name: {"analysed": data["analysedWindows"], "detected": data["detectedWindows"]}
+                              for name, data in output.get("paths", {}).items()},
         "nativeFrameReadingGapsMs": {k: v.get("longestReadingGapMs") for k, v in media.get("androidVideo", {}).items()},
         "paths": rows,
     }
@@ -79,12 +87,25 @@ def summary(path):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("log", nargs="+", type=Path)
+    parser.add_argument("--excluded-log", action="append", default=[], type=Path,
+                        help="Retain a short record of a pilot or unsuccessful setup outside the counted series")
     args = parser.parse_args()
     result = {
         "pathColumns": ["lastPositiveAudioBeforeCutMs", "firstPositiveAudioAfterReturnMs",
                         "longestPositiveAudioObservationGapMs", "firstDecodedVideoAfterReturnMs",
                         "firstLaterNativeFrameCheckpointAfterReturnMs", "longestVideoObservationGapMs",
-                        "peakRendererWindowDbfs"],
+                        "peakRendererWindowDbfs", "longestRendererQuietSampleSpanMs", "rendererQuietSamples",
+                        "rendererMissingSamples"],
         "runs": [summary(path) for path in args.log],
     }
+    if args.excluded_log:
+        result["excludedAttempts"] = []
+        for path in args.excluded_log:
+            run = summary(path)
+            result["excludedAttempts"].append({
+                "log": path.name, "desktopWeb": run["desktopWeb"], "webTree": run["sha256"]["webTree"],
+                "interruptionMs": run["interruptionMs"], "completeRoomMs": run["completeRoomMs"],
+                "roomCheck": run["roomCheck"], "failure": run["failure"],
+                "directionsWithPreAndPostAudio": sum(v[0] is not None and v[1] is not None for v in run["paths"].values()),
+            })
     print(json.dumps(result, indent=2))
