@@ -188,8 +188,34 @@ elif operation == "ask":
     address = "https://kithmoot.forgesworn.dev/j/#" + fragment
     adb("shell", "am", "start", "-W", "-a", "android.intent.action.VIEW", "-d", quote(address),
         "-n", "dev.forgesworn.kithmoot/.MainActivity")
-    tap(exact("Ask to join"))
-    print(json.dumps({"android": "requested admission"}))
+    # Compose may put the text on a child of the actual button.
+    def button(nodes, caption):
+        return next((n for n in nodes if n.get("clickable") == "true" and n.get("enabled") == "true"
+                     and any(label(child) == caption for child in n.iter("node"))), None)
+
+    deadline = monotonic() + 25
+    attempts = {"Ask to join": 0, "Request to join": 0}
+    known = {"Ask to join", "Request to join", "Cancel request", "Waiting to be let in",
+             "Sending your request", "Review and retry", "Not now", "Send message", "Back to chats",
+             "Your request reached a relay. Waiting for the host to approve this device.",
+             "Your request reached a relay. Waiting for a member who can admit guests."}
+    previous = None
+    while monotonic() < deadline:
+        nodes = fields()
+        visible = known.intersection(label(n) for n in nodes)
+        if previous != visible:
+            print(json.dumps({"androidAdmissionControls": sorted(visible)}), flush=True)
+            previous = visible
+        if any(attempts.values()) and (visible - {"Ask to join", "Request to join", "Review and retry"}):
+            print(json.dumps({"android": "admission interface advanced", "attempts": attempts}), flush=True)
+            break
+        caption = next((c for c in attempts if c in visible and attempts[c] < 2 and button(nodes, c) is not None), None)
+        if caption:
+            tap(button(nodes, caption))
+            attempts[caption] += 1
+            sleep(0.6)
+    else:
+        raise RuntimeError("Native admission interface did not confirm an enabled join action")
 elif operation == "chat":
     target=wait_for(lambda n: label(n) in {"Keeper test message", "Not now"},seconds=35)
     if label(target) == "Not now":

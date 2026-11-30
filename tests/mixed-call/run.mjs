@@ -46,7 +46,7 @@ async function android(operation, ...args) {
         return stdout.trim();
     } catch (error) {
         for (const line of String(error.stdout ?? '').trim().split('\n')) {
-            if (line.startsWith('{"androidDecodedFrameAdvances":') || line.startsWith('{"androidRecoveryChat') || line.startsWith('{"androidCallControls":')) console.log(line);
+            if (line.startsWith('{"androidDecodedFrameAdvances":') || line.startsWith('{"androidRecoveryChat') || line.startsWith('{"androidCallControls":') || line.startsWith('{"androidAdmissionControls":')) console.log(line);
         }
         console.log(String(error.stderr ?? '').split('\n').filter(line => line.startsWith('RuntimeError:')).join('\n'));
         throw new Error('Android fixture step failed: ' + operation, { cause: error });
@@ -860,7 +860,12 @@ async function runMixed() {
         writeFileSync(lab + '/android-invite.txt', invite, { mode: 0o600, flag: 'w' });
         log('waiting-android', {});
         const asking = android('ask');
-        await Promise.all([asking, admit(keeper)]);
+        try {
+            await Promise.all([asking, admit(keeper)]);
+        } catch (error) {
+            log('android-admission-failed', { keeperKnocks: await keeper.locator('.approvalCard.knock').count() });
+            throw error;
+        }
     }
 
     await chat(keeper, 'Keeper test message');
