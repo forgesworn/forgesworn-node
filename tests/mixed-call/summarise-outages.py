@@ -1,4 +1,4 @@
-"""Write comparable, identity-free media observations from ordinary five-caller logs."""
+"""Write comparable, identity-free media and chat observations from ordinary five-caller logs."""
 import argparse
 import json
 import math
@@ -145,6 +145,8 @@ def summary(path):
         "chatSenderChecks": {k: stages["first-cut/chat"][k] for k in ("desktopChat", "keeperChat")
                              if k in stages.get("first-cut/chat", {})},
         "androidChatMessages": next((r["received"] for r in events if r.get("androidRecoveryChat") == "first-cut"), None),
+        "recoveryChat": {stage.removesuffix("/chat-probes"): {k: event[k] for k in ("probes", "androidActions")}
+                         for stage, event in stages.items() if stage.endswith("/chat-probes")},
         "unaffectedRoomSocketCloses": sum(event.get("event") == "room-socket-close" and event.get("index") in (0, 2, 3)
                                           for event in timeline) if first else None,
         "desktopSignedAccessMs": desktop_session.get("access"),

@@ -4,6 +4,7 @@ import { receiverReport, startReceiverSampling, waveformCompleteness } from './r
 import { openAndroidAudioObserver } from './android-audio-observer.mjs';
 import { openAndroidRepair } from './android-repair.mjs';
 import { installRecoveryEvents, recoveryClocks, RecoveryTiming } from './recovery-timing.mjs';
+import { chatPassed, chatProbe, nativeChatReport, rendererReceipts, submitRendererChat } from './recovery-chat.mjs';
 import { desktopPeerStates } from '../desktop-peer-states.mjs';
 import assert from 'node:assert/strict';
 import { execFile, execFileSync } from 'node:child_process';
@@ -43,10 +44,10 @@ async function android(operation, ...args) {
         return stdout.trim();
     } catch (error) {
         for (const line of String(error.stdout ?? '').trim().split('\n')) {
-            if (line.startsWith('{"androidDecodedFrameAdvances":') || line.startsWith('{"androidRecoveryChat":') || line.startsWith('{"androidCallControls":')) console.log(line);
+            if (line.startsWith('{"androidDecodedFrameAdvances":') || line.startsWith('{"androidRecoveryChat') || line.startsWith('{"androidCallControls":')) console.log(line);
         }
         console.log(String(error.stderr ?? '').split('\n').filter(line => line.startsWith('RuntimeError:')).join('\n'));
-        throw new Error('Android fixture step failed: ' + operation);
+        throw new Error('Android fixture step failed: ' + operation, { cause: error });
     }
 }
 
@@ -641,10 +642,6 @@ async function logInputRoute(stage) {
 
 async function checkRecoveryClients(stage, restoredAt) {
     await logInputRoute(stage);
-    const desktopChat = await chat(pages[1], 'Desktop restored ' + stage).then(() => true, () => false);
-    const keeperChat = await chat(pages[0], 'Keeper confirmed ' + stage).then(() => true, () => false);
-    log(stage + '/chat', { result: desktopChat && keeperChat ? 'pass' : 'shortfall', desktopChat, keeperChat });
-    if (!desktopChat || !keeperChat) process.exitCode = 2;
     try {
         await android('receive', String(restoredAt));
         log(stage + '/android-receive', { result: 'pass' });
@@ -652,17 +649,38 @@ async function checkRecoveryClients(stage, restoredAt) {
         log(stage + '/android-receive', { result: 'shortfall' });
         process.exitCode = 2;
     }
-    try {
-        await android('recovery-chat', stage);
-        if (stage === 'certificate-rotation' || stage.startsWith('handoff-')) {
-            await Promise.all(pages.map(page =>
-                expect(page.locator('#chatLog')).toContainText('Android confirmed ' + stage, { timeout: 24000 })));
-            log(stage + '/android-chat', { result: 'pass', recipients: pages.length });
-        }
-    } catch {
-        log(stage + '/android-chat', { result: 'shortfall' });
-        process.exitCode = 2;
-    }
+    const desktop = chatProbe('desktop');
+    const keeper = chatProbe('keeper');
+    const phone = chatProbe('android');
+    const native = android('recovery-chat', stage, String(restoredAt), desktop.messageId, keeper.messageId, phone.messageId)
+        .catch(error => String(error.cause?.stdout ?? ''));
+    const browserProbes = [await submitRendererChat(pages, desktop, restoredAt), await submitRendererChat(pages, keeper, restoredAt)];
+    const nativeReport = nativeChatReport(await native, stage, [desktop, keeper]);
+    const androidActions = nativeReport.actions.filter(action => action.messageId === undefined);
+    const actions = nativeReport.actions.filter(action => action.messageId === phone.messageId)
+        .map(({ messageId, ...action }) => action);
+    const outbound = { ...phone, actions, recipients: await rendererReceipts(pages, phone, restoredAt,
+        actions.some(action => action.action === 'submit' && action.result !== 'not-attempted')) };
+    const inbound = await Promise.all(browserProbes.map(async ({ receipts, ...probe }) => {
+        const observed = await receipts;
+        return { ...probe, recipients: [...observed, {
+            recipient: 'android', observation: 'remote-chat-hierarchy',
+            result: 'unavailable', firstObservedAfterReferenceMs: null,
+            ...nativeReport.receipts.get(probe.messageId),
+        }] };
+    }));
+    const webPassed = probe => chatPassed({ ...probe, recipients: probe.recipients.slice(0, pages.length) });
+    const [desktopChat, keeperChat] = inbound.map(webPassed);
+    log(stage + '/chat', { result: desktopChat && keeperChat ? 'pass' : 'shortfall', desktopChat, keeperChat });
+    const androidReceived = inbound.every(probe => probe.recipients.at(-1).result === 'observed');
+    const androidReplied = actions.some(action => action.action === 'submit') && chatPassed(outbound);
+    const replyRequired = stage === 'certificate-rotation' || stage.startsWith('handoff-');
+    const returnChecked = androidActions.some(({ action, result }) =>
+        action === 'return-to-call' && (result === 'pass' || result === 'no-control'));
+    const androidChat = androidReceived && returnChecked && (!replyRequired || androidReplied);
+    log(stage + '/android-chat', { result: androidChat ? 'pass' : 'shortfall', recipients: pages.length, androidReceived, androidReplied });
+    log(stage + '/chat-probes', { probes: [...inbound, outbound], androidActions });
+    if (!desktopChat || !keeperChat || !androidChat) process.exitCode = 2;
 }
 
 async function handoffAndroid() {
