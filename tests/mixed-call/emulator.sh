@@ -107,13 +107,15 @@ PYTHON
             sleep 2
         done
         test "$booted" = 1 || fail "Emulator $name did not finish booting"
-        "$adb" -s "$serial" root
         rooted=0
         for check in $(seq 1 30); do
-            if [ "$(avd_name)" = "$name" ] &&
-               [ "$("$adb" -s "$serial" shell id -u 2>/dev/null | tr -d '\r')" = 0 ]; then
-                rooted=1
-                break
+            if [ "$(avd_name)" = "$name" ]; then
+                if [ "$("$adb" -s "$serial" shell id -u 2>/dev/null | tr -d '\r')" = 0 ]; then
+                    rooted=1
+                    break
+                fi
+                # adbd can close this connection while restarting as root.
+                "$adb" -s "$serial" root >/dev/null 2>&1 || true
             fi
             sleep 1
         done

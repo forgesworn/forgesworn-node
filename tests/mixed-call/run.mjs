@@ -656,13 +656,23 @@ async function handoffAndroid() {
     }
     async function checkHandoffClients(stage, target, since, requireExclusive) {
         const before = await counters();
+        const clocks = await recoveryClocks(pages);
         const finishOutput = await recordAndroidOutput(process.env);
         const start = Date.now();
+        await Promise.all(pages.map(page => page.evaluate(startReceiverSampling)));
         await checkRecoveryClients(stage, since);
-        const output = await finishOutput(start, start, Date.now());
+        const end = Date.now();
+        const [output, recordings] = await Promise.all([
+            finishOutput(start, start, end),
+            Promise.all(pages.map(page => page.evaluate(() => window.qaStopReceiverSampling()))),
+        ]);
         const detected = Object.values(output.paths).every(path => path.detectedWindows >= 2);
         log(stage + '/android-speaker', { detected, ...output });
-        if (!detected) process.exitCode = 2;
+        const { paths, sampling } = receiverReport(recordings, clocks, start, start, end);
+        const positive = Object.fromEntries(sampling.map(({ receiver }) =>
+            [receiver, paths[receiver + '<-android'].audio.positiveSamples]));
+        log(stage + '/android-microphone', { positive, sampling });
+        if (!detected || sampling.length !== wanted || Object.values(positive).some(count => count < 2)) process.exitCode = 2;
         await checkEgress(stage, target, before, requireExclusive);
     }
     await android('handoff-prepare');

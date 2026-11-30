@@ -134,6 +134,7 @@ export function receiverReport(recordings, clocks, cutAt, restoredAt, endAt) {
                     quietSince = null;
                 }
             }
+            path.audio.positiveSamples = during.filter(row => row.audio !== undefined).length;
             path.audio.quietSamples = during.filter(row => row.checked && row.audio === undefined).length;
             path.audio.missingSamples = during.filter(row => !row.checked).length;
             path.audio.longestQuietSampleSpanMs = longestQuietSampleSpanMs;

@@ -229,7 +229,7 @@ The runner checks Android's active default network and app process, two full
 media windows, advancing incoming video on the four native connections and
 a new chat exchange in each direction after each switch. It checks for each
 of the four remote callers' synthetic tones in the Android virtual speaker
-mix during the checkpoint. The fixture counts
+mix and for its virtual microphone signal in each remote receiver. The fixture counts
 the app's outbound bytes per interface. A Wi-Fi default can coexist with
 traffic on standby mobile data. After observing the ordinary return to
 Wi-Fi, the fixture turns off mobile data and checks the full room and chat

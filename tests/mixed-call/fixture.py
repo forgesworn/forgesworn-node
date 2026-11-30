@@ -238,7 +238,7 @@ def run_room(args, adapter, desktop, choice, revision, release):
             with (HERE / "emulator.sh").open("rb") as script:
                 timeout = {"boot": 260, "configure": 120, "clean": 60}[action]
                 arguments = ["sh", "-s", "--", action, remote, token, port]
-                if action == "boot" and choice == "ordinary":
+                if action == "boot" and choice in {"ordinary", "handoff"}:
                     arguments.append("synthetic-audio")
                 if action == "configure":
                     arguments.append(args.apk_sha256)
