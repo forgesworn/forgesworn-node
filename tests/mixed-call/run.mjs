@@ -1,6 +1,6 @@
 import { pathToFileURL, fileURLToPath } from 'node:url';
 import { nativeFrameReport, recordAndroidOutput } from './android-output.mjs';
-import { receiverReport, startReceiverSampling } from './receiver-sampling.mjs';
+import { receiverReport, startReceiverSampling, waveformCompleteness } from './receiver-sampling.mjs';
 import { openAndroidAudioObserver } from './android-audio-observer.mjs';
 import { openAndroidRepair } from './android-repair.mjs';
 import { installRecoveryEvents, recoveryClocks, RecoveryTiming } from './recovery-timing.mjs';
@@ -583,10 +583,12 @@ async function recoverDesktop(stage, targetExpiry = 0, hardExpiry = false) {
             finishAndroidOutput(cutAt, restartAt, endAt), stopVideo,
         ]);
         const androidVideo = nativeFrameReport(nativeSamples, cutAt, restartAt, Date.now());
-        log(stage + '/receiver-media', { ...receiverReport(recordings, clocks, cutAt, restartAt, endAt),
-            androidOutput, androidVideo });
+        const observed = receiverReport(recordings, clocks, cutAt, restartAt, endAt);
+        const waveforms = waveformCompleteness(observed.paths, androidOutput.paths);
+        log(stage + '/receiver-media', { ...observed, androidInput: process.env.CALL_ANDROID_INPUT,
+            androidOutput, androidVideo, waveforms });
         if (androidAudioObserver) log(stage + '/android-audio-input', await androidAudioObserver.report(cutAt, restartAt, endAt));
-        if (!androidOutput.transport.passed) process.exitCode = 2;
+        if (!androidOutput.transport.passed || !waveforms.passed) process.exitCode = 2;
     }
     await reportRecovery(stage, timing, clocks, cutAt, restartRequestedAt);
     await inspectPeers(recovered ? 'recovered' : 'timeout');

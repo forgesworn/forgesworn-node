@@ -153,3 +153,23 @@ export function receiverReport(recordings, clocks, cutAt, restoredAt, endAt) {
     }
     return { paths, sampling };
 }
+
+export function waveformCompleteness(rendererPaths, speakerPaths) {
+    const participants = ['keeper', 'desktop', 'guest-2', 'guest-3', 'android'];
+    const missingBeforeCut = [], missingAfterReturn = [], missingInFinalThird = [];
+    let measured = 0;
+    for (const receiver of participants) {
+        for (const sender of participants) {
+            if (sender === receiver) continue;
+            const path = receiver + '<-' + sender;
+            const audio = receiver === 'android' ? speakerPaths[path] : rendererPaths[path]?.audio;
+            const beforeCut = Number.isFinite(audio?.beforeCutMs);
+            const afterReturn = Number.isFinite(audio?.firstAfterReturnMs);
+            if (!beforeCut) missingBeforeCut.push(path);
+            if (!afterReturn) missingAfterReturn.push(path);
+            if (!audio?.positivePerThird?.[2]) missingInFinalThird.push(path);
+            if (beforeCut && afterReturn) measured++;
+        }
+    }
+    return { passed: measured === 20, expected: 20, measured, missingBeforeCut, missingAfterReturn, missingInFinalThird };
+}

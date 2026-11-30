@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { nativeFrameReport, speakerCoverage, toneWindows } from './mixed-call/android-output.mjs';
 import { observationsByThird } from './mixed-call/recovery-timing.mjs';
-import { receiverReport } from './mixed-call/receiver-sampling.mjs';
+import { receiverReport, waveformCompleteness } from './mixed-call/receiver-sampling.mjs';
 
 test('measures the interrupted track across replacement and keeps known silence or missing baselines visible', () => {
     const make = (at, rows) => ({ at: at - 10, rows: rows.map(([instance, signal, frames]) =>
@@ -60,4 +60,30 @@ test('speaker coverage rejects truncated audio and timestamp holes in the listen
     assert.deepEqual(missing.coveredByThirdMs, [10000, 7500, 10000]);
     assert.equal(missing.passed, false);
     assert.equal(speakerCoverage([[25, 29990]], 120, 29800, 29900, 30200).passed, true);
+});
+
+test('the ordinary waveform gate requires pre-cut and post-return sound on all twenty named paths', () => {
+    const participants = ['keeper', 'desktop', 'guest-2', 'guest-3', 'android'];
+    const renderers = {}, speaker = {};
+    for (const receiver of participants) {
+        for (const sender of participants.filter(name => name !== receiver)) {
+            const path = receiver + '<-' + sender;
+            const audio = { beforeCutMs: -5, firstAfterReturnMs: 0, positivePerThird: [0, 1, 1] };
+            if (receiver === 'android') speaker[path] = audio;
+            else renderers[path] = { audio };
+        }
+    }
+    // The desktop can have zero observations in the first third while offline.
+    assert.equal(waveformCompleteness(renderers, speaker).passed, true);
+    for (const receiver of participants.slice(0, 4)) renderers[receiver + '<-android'].audio.firstAfterReturnMs = null;
+    const silent = waveformCompleteness(renderers, speaker);
+    assert.equal(silent.passed, false);
+    assert.equal(silent.measured, 16);
+    assert.deepEqual(silent.missingAfterReturn, participants.slice(0, 4).map(name => name + '<-android'));
+    delete speaker['android<-keeper'];
+    renderers['desktop<-guest-2'].audio.positivePerThird[2] = 0;
+    const partial = waveformCompleteness(renderers, speaker);
+    assert.equal(partial.measured, 15);
+    assert.deepEqual(partial.missingBeforeCut, ['android<-keeper']);
+    assert(partial.missingInFinalThird.includes('desktop<-guest-2'));
 });

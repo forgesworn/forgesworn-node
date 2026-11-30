@@ -117,6 +117,8 @@ def summary(path):
                        if k in speech_source},
             "routes": routes,
         }}
+    if "waveforms" in media:
+        input_report["waveformCompleteness"] = media["waveforms"]
     observer = stages.get("first-cut/android-audio-input")
     if observer:
         input_report["androidAudioInputObserver"] = {k: v for k, v in observer.items() if k not in {"stage", "elapsedMs"}}
