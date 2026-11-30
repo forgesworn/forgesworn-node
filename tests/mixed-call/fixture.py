@@ -123,6 +123,8 @@ def main():
     parser.add_argument("--shipped-web", type=Path, help="Complete j/ directory from the selected web deployment")
     parser.add_argument("--android-input", choices=("wav", "framework"), default="wav",
                         help="Ordinary/handoff speech source. Framework routes a UID-filtered API 35 test mix to the signed client's AudioRecord.")
+    parser.add_argument("--widen-framework-speaker-ring", action="store_true",
+                        help="Use the digest-checked eight-period multiplier on the framework-input emulator speaker")
     android = parser.add_mutually_exclusive_group()
     android.add_argument("--android-release", choices=sorted(p.stem for p in ANDROID_RELEASES.glob("*.json")),
                          help=f"Published Android release (default: {DEFAULT_RELEASE})")
@@ -131,6 +133,8 @@ def main():
     args = parser.parse_args()
     if args.android_input == "framework" and not (args.ordinary_only or args.handoff_only):
         parser.error("--android-input framework requires an explicit --ordinary-only or --handoff-only trial")
+    if args.widen_framework_speaker_ring and args.android_input != "framework":
+        parser.error("--widen-framework-speaker-ring requires --android-input framework")
     if args.observe_android_audio and not args.ordinary_only:
         parser.error("--observe-android-audio requires --ordinary-only")
     if args.two_rooms and (args.android_candidate or args.android_release):
@@ -255,6 +259,8 @@ def run_room(args, adapter, desktop, choice, revision, release):
                 arguments = ["sh", "-s", "--", action, remote, token, port]
                 if action == "boot" and choice in {"ordinary", "handoff"}:
                     arguments.append("framework-audio" if args.android_input == "framework" else "synthetic-audio")
+                    if args.widen_framework_speaker_ring:
+                        arguments.append("wide-ring")
                 if action == "configure":
                     arguments.append(args.apk_sha256)
                 run("ssh", *ssh_options, args.m4, shlex.join(arguments),
