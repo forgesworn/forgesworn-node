@@ -126,6 +126,10 @@ def summary(path):
                        if k in speech_source},
             "routes": routes,
         }}
+    if manifest.get("emulatorGpuRequested") is not None:
+        input_report["emulatorGpuRequested"] = manifest["emulatorGpuRequested"]
+    if "android-gpu" in stages:
+        input_report["emulatorGpu"] = {k: v for k, v in stages["android-gpu"].items() if k != "stage"}
     if manifest.get("virtualSpeakerSource") is not None:
         input_report["virtualSpeakerSource"] = manifest["virtualSpeakerSource"]
     if "consoleSpeakerDiagnostic" in manifest:

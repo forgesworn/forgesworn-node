@@ -80,15 +80,36 @@ class ClientReleaseTests(unittest.TestCase):
         ):
             with self.subTest(selected=selected, grpc=grpc, skip=skip, scenario=scenario):
                 output = StringIO()
-                args = SimpleNamespace(kithmoot=MIXED, relay=MIXED / "emulator.sh", local_emulator=True, two_rooms=False,
+                args = SimpleNamespace(kithmoot=MIXED, relay=MIXED / "emulator.sh", local_emulator=True, two_rooms=False, host_gpu=grpc,
                                        android_input=selected, grpc_speaker=grpc, skip_console_diagnostic=skip)
                 with (redirect_stdout(output),
                       patch.object(fixture, "file_digest", side_effect=RuntimeError("stop after manifest")),
                       self.assertRaisesRegex(RuntimeError, "stop after manifest")):
                     fixture.run_room(args, None, None, scenario, "test-revision", None)
                 manifest = json.loads(output.getvalue())
+                self.assertEqual(manifest["emulatorGpuRequested"], "host" if grpc else "swiftshader_indirect")
                 self.assertEqual(manifest["virtualSpeakerSource"], expected)
                 self.assertEqual(manifest.get("consoleSpeakerDiagnostic"), diagnostic)
+
+    def test_host_gpu_needs_local_avd_and_its_observed_hardware_renderer(self):
+        result = subprocess.run([sys.executable, "-B", str(MIXED / "fixture.py"), "--host-gpu", "--m4", "unused",
+                                 "--kithmoot", ".", "--relay", "."], capture_output=True, text=True)
+        self.assertEqual(result.returncode, 2)
+        self.assertIn("--host-gpu requires --local-emulator", result.stderr)
+        valid = "GLES: Google (Apple), Android Emulator OpenGL ES Translator (Apple M4 Pro), OpenGL ES 3.0 (4.1 Metal)"
+        self.assertEqual(fixture.gpu_receipt(valid)["gpu"], "Apple M4 Pro")
+        self.assertTrue(fixture.gpu_receipt(valid)["metalReported"])
+        self.assertTrue(fixture.gpu_receipt("GLES: Google (Apple), ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version), OpenGL ES 3.0")["passed"])
+        for renderer in ("SwiftShader Device", "llvmpipe", "Software Renderer Apple M4", "lavapipe", "Adreno"):
+            row = valid.replace("Translator (Apple M4 Pro)", "Translator (" + renderer + ")")
+            self.assertFalse(fixture.gpu_receipt(row)["passed"])
+        for invalid in ("", "GLES: Apple M4, Unknown GPU, OpenGL ES 3.0 (Apple M4)",
+                        valid + "\nGLES: Android, Another GPU, OpenGL ES 3.0"):
+            self.assertFalse(fixture.gpu_receipt(invalid)["passed"])
+        with patch.object(subprocess, "run", return_value=SimpleNamespace(stdout="different-avd\n")) as adb:
+            with self.assertRaisesRegex(RuntimeError, "owned AVD"):
+                fixture.verify_host_gpu("/sdk/adb", "emulator-5594", "fsn-mixed-0123456789ab")
+            self.assertEqual(adb.call_count, 1)
 
     def test_console_diagnostic_can_only_be_omitted_with_grpc_speaker(self):
         result = subprocess.run([sys.executable, "-B", str(MIXED / "fixture.py"), "--local-emulator", "--handoff-only",

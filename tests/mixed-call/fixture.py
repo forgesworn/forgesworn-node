@@ -5,6 +5,7 @@ import hashlib
 import json
 import os
 import plistlib
+import re
 from pathlib import Path
 import shlex
 import signal
@@ -18,6 +19,46 @@ from client_release import ClientRelease, published_releases
 
 HERE = Path(__file__).resolve().parent
 ADAPTER = "6a985a75cec1736372a78281d962a5b421434df695a723f04fd2b75ef64c83a0"
+
+
+def gpu_receipt(summary):
+    rows = {line.strip()[5:].strip() for line in summary.splitlines() if line.lstrip().startswith("GLES:")}
+    receipt = {"stage": "android-gpu", "requested": "host", "probe": "SurfaceFlinger GLES",
+               "passed": False, "rendererRows": len(rows)}
+    if len(rows) != 1:
+        return {**receipt, "result": "missing-or-ambiguous"}
+    row = rows.pop()
+    # SurfaceFlinger prints GL_VENDOR, GL_RENDERER, GL_VERSION. Do not
+    # accept an Apple name in the vendor or driver version as a GPU device.
+    _, separator, remainder = row.partition(",")
+    renderer = re.split(r",\s*OpenGL ES\b", remainder, flags=re.IGNORECASE)[0]
+    software = re.search(r"swiftshader|llvmpipe|lavapipe|softpipe|software|swrast|swangle|\bcpu\b", row, re.IGNORECASE)
+    if software:
+        return {**receipt, "result": "software", "backend": software[0].lower()}
+    model = re.search(r"\bApple M[1-9][0-9]*(?: (?:Pro|Max|Ultra))?\b", renderer, re.IGNORECASE)
+    if not separator or not model:
+        return {**receipt, "result": "unverified-renderer"}
+    return {**receipt, "passed": True, "result": "apple-hardware", "gpu": model[0],
+            "metalReported": bool(re.search(r"\bmetal\b", row, re.IGNORECASE))}
+
+
+def verify_host_gpu(adb, serial, name):
+    if not re.fullmatch(r"emulator-[0-9]+", serial) or not re.fullmatch(r"fsn-mixed-[a-f0-9]{12}", name):
+        raise RuntimeError("Expected the owned local emulator for the host GPU probe")
+    base = [str(adb), "-s", serial]
+    owner = subprocess.run([*base, "emu", "avd", "name"], capture_output=True, text=True, timeout=8, check=True)
+    if owner.stdout.splitlines()[:1] != [name]:
+        raise RuntimeError("Host GPU probe did not find the owned AVD on the requested serial")
+    # Read the renderer line only. Other SurfaceFlinger output can name layers.
+    try:
+        probe = subprocess.run([*base, "shell", "dumpsys SurfaceFlinger | grep -E '^[[:space:]]*GLES:'"],
+                               capture_output=True, text=True, timeout=12)
+        receipt = gpu_receipt(probe.stdout if probe.returncode == 0 else "")
+    except subprocess.TimeoutExpired:
+        receipt = {**gpu_receipt(""), "result": "probe-timeout"}
+    print(json.dumps(receipt), flush=True)
+    if not receipt["passed"]:
+        raise RuntimeError("The owned guest did not report a verified Apple hardware GLES renderer")
 
 
 def file_digest(path):
@@ -118,6 +159,8 @@ def main():
     emulator.add_argument("--m4", help="SSH host alias for the emulator Mac")
     emulator.add_argument("--local-emulator", action="store_true",
                           help="Run the disposable Android AVD on the coordinator Mac")
+    parser.add_argument("--host-gpu", action="store_true",
+                        help="Use and verify the local Apple hardware GPU in the disposable Android AVD")
     parser.add_argument("--android-port", type=int, default=5592)
     parser.add_argument("--kithmoot", required=True, type=Path, help="KithMoot checkout containing the tagged test-driver dependencies")
     parser.add_argument("--relay", required=True, type=Path, help="e589d449 Link relay ELF for Linux ARM64")
@@ -138,6 +181,8 @@ def main():
     android.add_argument("--android-candidate", type=Path, help="Trusted local Android candidate record, requires --apk")
     parser.add_argument("--apk", type=Path, help="Local signed Android APK (default: download the selected published release)")
     args = parser.parse_args()
+    if args.host_gpu and not args.local_emulator:
+        parser.error("--host-gpu requires --local-emulator")
     if args.skip_console_diagnostic and not args.grpc_speaker:
         parser.error("--skip-console-diagnostic requires --grpc-speaker")
     if args.grpc_speaker:
@@ -242,6 +287,7 @@ def run_room(args, adapter, desktop, choice, revision, release):
     print(json.dumps({"stage": "fixture-room", "scenario": choice, "driverRevision": revision,
                       "sourceBuild": not bool(desktop),
                       "emulatorHost": None if args.two_rooms else "local" if args.local_emulator else "ssh",
+                      "emulatorGpuRequested": None if args.two_rooms else "host" if args.host_gpu else "swiftshader_indirect",
                       "virtualSpeakerSource": speaker_source,
                       **({"consoleSpeakerDiagnostic": "skipped" if args.skip_console_diagnostic else "enabled"}
                          if args.grpc_speaker else {}),
@@ -260,6 +306,7 @@ def run_room(args, adapter, desktop, choice, revision, release):
                    CALL_LAB_ID=token, CALL_AVD=token, CALL_SERIAL=serial, CALL_M4_HOST=args.m4 or "",
                    CALL_GRPC_SPEAKER="1" if args.grpc_speaker else "0",
                    CALL_SKIP_CONSOLE_DIAGNOSTIC="1" if args.skip_console_diagnostic else "0",
+                   CALL_HOST_GPU="1" if args.host_gpu else "0",
                    CALL_LOCAL_EMULATOR="1" if args.local_emulator else "0",
                    CALL_TWO_ROOMS="1" if args.two_rooms else "0")
         env["CALL_ANDROID_INPUT"] = args.android_input
@@ -344,6 +391,9 @@ def run_room(args, adapter, desktop, choice, revision, release):
                 return
             emulator_attempted = True
             emulator("boot")
+            if args.host_gpu:
+                sdk = Path(env.get("ANDROID_HOME") or Path.home() / "Library/Android/sdk")
+                verify_host_gpu(sdk / "platform-tools/adb", serial, token)
             files = [(args.apk, "app.apk"), (HERE / "configure-emulator.sh", "configure-emulator.sh"),
                      (lab / "cert/ca.crt", "cert/ca.crt")]
             if args.policy_jar:

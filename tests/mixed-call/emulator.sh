@@ -154,7 +154,12 @@ PYTHON
             grpc_port=$(python3 -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1",0)); print(s.getsockname()[1])')
             set -- "$@" -grpc "$grpc_port" -grpc-use-token
         fi
-        nohup "$@" -no-window -no-snapshot -memory 3072 -cores 4 -gpu swiftshader_indirect \
+        gpu=swiftshader_indirect
+        if [ "${CALL_HOST_GPU:-0}" = 1 ]; then
+            test "${CALL_LOCAL_EMULATOR:-0}" = 1 || fail "Host GPU trials require the local emulator"
+            gpu=host
+        fi
+        nohup "$@" -no-window -no-snapshot -memory 3072 -cores 4 -gpu "$gpu" \
           -writable-system -qemu -append arm64.nosme >"$lab/emulator.log" 2>&1 </dev/null &
         emu_pid=$!
         printf '%s\n' "$emu_pid" > "$lab/emulator.pid"
