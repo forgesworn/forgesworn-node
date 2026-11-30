@@ -218,13 +218,58 @@ Sustained media quality and recovery on a carrier network need field testing.
   revocation before they share this route. Vennel's protected profile has
   separate membership, metadata and mixed-client qualification. [Wildbloom group grants](https://github.com/forgesworn/wildbloom-node/blob/main/docs/GROUP-GRANTS.md) · [Vennel status](https://github.com/forgesworn/vennel/blob/main/STATUS.md)
 
-For the first field run, put four friends and a browser guest in the same room
-with desktop, Android and web represented. Use a physical GrapheneOS
-handset and a public Link edge. Keep chat running, pass the screen share
-between two callers and speak in both directions through the phone's
-microphone and speaker. Switch the phone
-from Wi-Fi to mobile data and back during the call. At each handoff record
-how long the four peers take to regain incoming audio and video without
-rejoining. Continue past a TURN credential renewal. Repeat with a second room
-calling on the same node, then use separate hosts to check that busy or unavailable nodes leave the other rooms
-usable. Measure paths and peak usage before setting a supported headcount.
+### Rehearse the handoff on the M4 emulator
+
+Use the [shipped-client fixture setup](shipped-call-trial.md#run-the-trial)
+and add `--handoff-only`. This creates one five-client room and switches its
+disposable Android 35 emulator from Wi-Fi to virtual mobile data and back.
+The runner checks Android's active default network and app process, two full
+media windows, advancing incoming video on the four native connections and
+a new chat exchange in each direction after each switch. The log records the
+time Android selected the new network separately from the time the whole
+room carried media again. Both virtual networks reach the same private Link
+edge through the M4 host. Carrier routing and handset acoustics require the
+physical check below.
+
+### Physical GrapheneOS handoff
+
+Use a disposable room on a public Link edge. Join with a physical GrapheneOS
+phone, a desktop and three browser callers, including a guest. Record the
+client versions, GrapheneOS build and Node release. Leave the other four
+callers on their original networks for both handoffs.
+
+1. On Wi-Fi, have each caller speak and move on camera. Verify that the phone
+   hears and sees each person and that all four hear and see the phone. Send
+   chat both ways. Pass the screen share between two callers.
+2. Open **More → Connection details** on the phone and desktop. For each
+   other device, note the selected media route and transport, bytes received
+   and decoded frames twice, at least two seconds apart. Use the local node
+   dashboard to note Spry allocations and Link streams at the same time. A
+   change in these totals alone cannot identify a particular caller's route.
+3. With mobile data enabled, turn off Wi-Fi on the phone. Start a stopwatch at
+   the switch and note when Android shows mobile data. Have callers say short
+   numbered phrases and keep their cameras moving. Time the first intelligible
+   phrase and first moving picture in each direction for each phone–peer pair.
+   Ask the other callers whether their conversations with each other broke up.
+   Send a new chat message each way and repeat the connection readings.
+4. Enable Wi-Fi and repeat. Keep the same room and call open through a TURN
+   credential renewal. Note any manual rejoin, one-way sound, video flash or
+   stalled picture at its elapsed time. If a path never recovers, record the
+   time observation ended. If a path stays usable, record continuous media.
+
+Use one row per direction for each handoff. Give participants local labels
+such as `phone`, `desktop` and `guest-1`. Record unavailable readings as
+`unknown`. The route shown as **Last selected** belongs to the preceding
+connection. Compare current observations from both ends with the node
+counters before attributing a freeze to the relay.
+
+| Switch | Sender → receiver | First speech | First motion | Selected routes before → after at both ends | Chat / rejoin / flash |
+| --- | --- | --- | --- | --- | --- |
+| Wi-Fi → mobile | phone → desktop | | | | |
+| Wi-Fi → mobile | desktop → phone | | | | |
+
+The field result needs two-way intelligible speech, moving video and delivered
+chat after both switches, with all five callers still in the original call.
+Keep any interruption duration alongside the result. Repeat with a second
+room on the same node, then on separate hosts, before increasing the supported
+headcount. [How the clients report selected routes](https://github.com/forgesworn/kithmoot/blob/main/docs/call-connection-details.md)

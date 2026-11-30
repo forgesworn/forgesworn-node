@@ -111,6 +111,7 @@ def main():
     scenarios.add_argument("--ordinary-only", action="store_true", help="Run one short desktop interruption in a fresh five-client room")
     scenarios.add_argument("--expiry-only", action="store_true", help="In a fresh room, take only desktop offline before renewal until all four selected TURN credentials expire")
     scenarios.add_argument("--rotation-only", action="store_true", help="Rotate the active room's TLS certificate")
+    scenarios.add_argument("--handoff-only", action="store_true", help="Switch the M4 Android emulator from Wi-Fi to mobile and back during one five-client call")
     parser.add_argument("--m4", help="SSH host alias for the emulator Mac")
     parser.add_argument("--android-port", type=int, default=5592)
     parser.add_argument("--kithmoot", required=True, type=Path, help="KithMoot checkout containing the tagged test-driver dependencies")
@@ -180,7 +181,8 @@ def main():
             verify_web(web, release, kind)
             args.shipped_web = web
         choices = [name for name, selected in (("ordinary", args.ordinary_only), ("expiry", args.expiry_only),
-                                               ("rotation", args.rotation_only), ("two-rooms", args.two_rooms)) if selected]
+                                               ("rotation", args.rotation_only), ("handoff", args.handoff_only),
+                                               ("two-rooms", args.two_rooms)) if selected]
         if not choices:
             choices = ["ordinary", "expiry", "rotation"] if release else ["combined"]
         failures = []
@@ -215,6 +217,7 @@ def run_room(args, adapter, desktop, choice, revision, release):
         env["CALL_ORDINARY_ONLY"] = "1" if choice == "ordinary" else "0"
         env["CALL_EXPIRY_ONLY"] = "1" if choice == "expiry" else "0"
         env["CALL_ROTATION_ONLY"] = "1" if choice == "rotation" else "0"
+        env["CALL_HANDOFF_ONLY"] = "1" if choice == "handoff" else "0"
         if desktop:
             env["CALL_SIGNED_DESKTOP"] = str(desktop)
             env["CALL_CLIENT_VERSION"] = release.version

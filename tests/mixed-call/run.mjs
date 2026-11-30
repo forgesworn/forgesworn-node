@@ -36,6 +36,7 @@ async function android(operation, ...args) {
     try {
         const { stdout } = await run('python3', [fileURLToPath(new URL('./android.py', import.meta.url)), operation, ...args], { timeout: 115000 });
         for (const val of stdout.trim().split('\n')) if (val) console.log(val);
+        return stdout.trim();
     } catch (error) {
         for (const line of String(error.stdout ?? '').trim().split('\n')) {
             if (line.startsWith('{"androidDecodedFrameAdvances":') || line.startsWith('{"androidRecoveryChat":') || line.startsWith('{"androidCallControls":')) console.log(line);
@@ -600,14 +601,35 @@ async function checkRecoveryClients(stage, restoredAt) {
     }
     try {
         await android('recovery-chat', stage);
-        if (stage === 'certificate-rotation') {
+        if (['certificate-rotation', 'handoff-mobile', 'handoff-wifi'].includes(stage)) {
             await Promise.all(pages.map(page =>
-                expect(page.locator('#chatLog')).toContainText('Android confirmed certificate-rotation', { timeout: 24000 })));
+                expect(page.locator('#chatLog')).toContainText('Android confirmed ' + stage, { timeout: 24000 })));
             log(stage + '/android-chat', { result: 'pass', recipients: pages.length });
         }
     } catch {
         log(stage + '/android-chat', { result: 'shortfall' });
         process.exitCode = 2;
+    }
+}
+
+async function handoffAndroid() {
+    await android('receive');
+    let firstProcess;
+    for (const target of ['MOBILE', 'WIFI']) {
+        const stage = 'handoff-' + target.toLowerCase();
+        const clocks = await recoveryClocks(pages);
+        const change = JSON.parse(await android('handoff', target));
+        firstProcess ??= change.processId;
+        assert.equal(change.processId, firstProcess, 'Android must stay in the same app process across both handoffs');
+        const timing = new RecoveryTiming(change.observedAt);
+        const recovered = await measure(stage, wanted, -1, 120, true, timing);
+        log(stage + '/timing', { recovered, defaultNetworkChangeMs: change.observedAt - change.requestedAt,
+            recoveryMs: recovered ? timing.confirmedAt - change.observedAt : null, ...counts() });
+        await reportRecovery(stage, timing, clocks, change.requestedAt, change.observedAt);
+        await checkRecoveryClients(stage, change.observedAt);
+        await android('handoff-check', target, change.networkId, String(firstProcess));
+        await reportNativeRepair(stage, change.requestedAt, change.observedAt);
+        if (!recovered) process.exitCode = 2;
     }
 }
 
@@ -692,6 +714,11 @@ async function runMixed() {
         const originals = new Map();
         for (const r of credentialRequests) {
             if (r.status === 200 && !originals.has(r.index)) originals.set(r.index, r.expiresAt);
+        }
+        if (process.env.CALL_HANDOFF_ONLY === '1') {
+            await handoffAndroid();
+            log('done', { result: process.exitCode ? 'shortfall' : 'pass' });
+            return;
         }
         if (process.env.CALL_ROTATION_ONLY === '1') {
             await rotateCertificate();
