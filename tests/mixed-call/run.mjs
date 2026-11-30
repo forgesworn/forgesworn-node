@@ -268,7 +268,10 @@ async function admit(keeper) {
 
 async function join(page, invite, desktop, keeper = pages[0]) {
     const destination = desktop ? desktopHome + new URL(invite).hash : invite;
+    const fragmentOnly = desktop && page.url().split('#')[0] === destination.split('#')[0];
     await page.goto(destination);
+    // The signed desktop deep-link handler reloads a fragment-only invitation.
+    if (fragmentOnly) await page.reload({ waitUntil: 'domcontentloaded' });
     await page.locator('#actionConfirm').click();
     await admit(keeper);
     await expect(page.locator('#chatInput')).toBeVisible({ timeout: 30000 });
