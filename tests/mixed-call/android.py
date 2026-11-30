@@ -333,10 +333,7 @@ elif operation == "recovery-chat":
     recovery_chat(*argv[2:])
 elif operation == "handoff-radios":
     from android_handoff import prepare_radios
-    prepare_radios(adb)
-elif operation == "handoff-prepare":
-    from android_handoff import prepare_counters
-    prepare_counters(adb)
+    print(json.dumps({"androidHandoffInterfaces": prepare_radios(adb)}), flush=True)
 elif operation == "handoff-egress":
     from android_handoff import egress_bytes
     print(json.dumps(egress_bytes(adb)), flush=True)
