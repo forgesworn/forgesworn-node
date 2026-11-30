@@ -3,7 +3,7 @@
 import { execFile } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { promisify } from 'node:util';
-import { rm } from 'node:fs/promises';
+import { rm, writeFile } from 'node:fs/promises';
 
 const exec = promisify(execFile);
 const periodMs = 100;
@@ -44,17 +44,40 @@ export async function recordAndroidOutput(env) {
         const { stdout } = await exec(lab + '/remote-adb', ['-s', serial, 'emu', ...args], { timeout: 10000 });
         if (!stdout.trim().endsWith('OK')) throw Error('Emulator recorder command failed');
     };
+    const wave = '/tmp/' + name + '/output.wav';
+    const remotePython = async (command, args, options = {}) => exec('ssh', ['-o', 'BatchMode=yes', '-S', lab + '/ssh', host,
+        'python3 -c ' + "'" + command + "' " + [wave, ...args].join(' ')], { timeout: 20000, ...options });
+    const waveSize = async () => Number((await remotePython(
+        'import os,sys;p=sys.argv[1];print(os.stat(p).st_size if os.path.isfile(p) else -1)', [])).stdout.trim());
     const startRequested = Date.now();
-    await consoleCommand('screenrecord', 'start', '--size', '120x80', '--fps', '1', '--time-limit', '180', remote);
+    // QEMU redirects output away from screen recording when its WAV driver is
+    // active. Read only the interval of the already running virtual speaker.
+    const offset = await waveSize();
+    if (offset < 0) await consoleCommand('screenrecord', 'start', '--size', '120x80', '--fps', '1', '--time-limit', '180', remote);
     const started = Date.now();
     return async function finish(cutAt, restoredAt, endAt) {
         const stopRequested = Date.now();
-        await consoleCommand('screenrecord', 'stop');
+        let end;
+        if (offset >= 0) {
+            end = await waveSize();
+            if (offset < 44 || end <= offset || end - offset > 35_000_000) throw Error('Unexpected virtual speaker WAV interval');
+        } else {
+            await consoleCommand('screenrecord', 'stop');
+        }
         const stopped = Date.now();
         const file = lab + '/receiver-output.webm';
         try {
-            await exec('scp', ['-q', '-B', '-o', 'ControlPath=' + lab + '/ssh', host + ':' + remote, file], { timeout: 25000 });
-            const { stdout } = await exec('ffmpeg', ['-nostdin', '-v', 'error', '-i', file, '-map', '0:a:0',
+            const format = [];
+            if (offset >= 0) {
+                const { stdout } = await remotePython('import sys;f=open(sys.argv[1],"rb");f.seek(int(sys.argv[2]));sys.stdout.buffer.write(f.read(int(sys.argv[3])))',
+                    [offset, end - offset], { encoding: 'buffer', maxBuffer: 35_000_000 });
+                if (stdout.length !== end - offset) throw Error('Incomplete emulator WAV interval');
+                await writeFile(file, stdout, { mode: 0o600 });
+                format.push('-f', 's16le', '-ar', '44100', '-ac', '2');
+            } else {
+                await exec('scp', ['-q', '-B', '-o', 'ControlPath=' + lab + '/ssh', host + ':' + remote, file], { timeout: 25000 });
+            }
+            const { stdout } = await exec('ffmpeg', ['-nostdin', '-v', 'error', ...format, '-i', file, '-map', '0:a:0',
                 '-af', 'aresample=8000:async=1:first_pts=0', '-ac', '1', '-f', 's16le', 'pipe:1'],
                 { timeout: 25000, encoding: 'buffer', maxBuffer: 5_000_000 });
             const durationMs = stdout.length / (2 * sampleRate) * 1000;
@@ -78,7 +101,7 @@ export async function recordAndroidOutput(env) {
                         j ? Math.max(max, t - bracket[j - 1]) : max, 0)),
                 };
             });
-            return { paths, periodMs, durationMs, startRoundTripMs: started - startRequested,
+            return { paths, source: offset >= 0 ? 'virtual-speaker-wav' : 'emulator-screenrecord', periodMs, durationMs, startRoundTripMs: started - startRequested,
                 stopRoundTripMs: stopped - stopRequested, audioEndMinusStopMs: Math.round(expectedEnd - (stopRequested + stopped) / 2) };
         } finally {
             await rm(file, { force: true });

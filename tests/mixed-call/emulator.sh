@@ -65,21 +65,19 @@ case "$action" in
             # The WAV backend opens only these files. The emulator folds the
             # short synthetic voice back to its beginning when it reaches EOF.
             export QEMU_WAV_IN_PATH="$lab/input.wav" QEMU_WAV_PATH="$lab/output.wav"
-            python3 - "$QEMU_WAV_IN_PATH" <<'PYTHON'
-import array, math, sys, wave
-samples = array.array("h")
-rate = 44100
-phase = 0
-for i in range(2 * rate):
-    t = i / rate
-    phase += 2 * math.pi * (180 + 30 * math.sin(2 * math.pi * 0.5 * t)) / rate
-    amp = 0.6 + 0.4 * math.sin(2 * math.pi * 3 * t)
-    voice = amp * sum(math.sin(h * phase) / h for h in (1, 2, 3, 5))
-    value = int(7500 * voice)
-    samples.extend((value, value))
-with wave.open(sys.argv[1], "wb") as out:
-    out.setparams((2, 2, rate, 0, "NONE", ""))
-    out.writeframes(samples.tobytes())
+            /usr/bin/say -v Samantha -r 185 --file-format=WAVE --data-format=LEI16@44100 \
+              -o "$lab/voice.wav" 'This is the Android call. Four remote callers receive my voice. We keep speaking while the network reconnects.'
+            python3 - "$lab/voice.wav" "$QEMU_WAV_IN_PATH" <<'PYTHON'
+import array, hashlib, sys, wave
+from pathlib import Path
+with wave.open(sys.argv[1], "rb") as source:
+    assert (source.getnchannels(), source.getsampwidth(), source.getframerate()) == (1, 2, 44100)
+    mono = array.array("h", source.readframes(source.getnframes()))
+stereo = array.array("h", (value for sample in mono for value in (sample, sample)))
+with wave.open(sys.argv[2], "wb") as out:
+    out.setparams((2, 2, 44100, 0, "NONE", ""))
+    out.writeframes(stereo.tobytes())
+print("Virtual Android speech input SHA-256:", hashlib.sha256(Path(sys.argv[2]).read_bytes()).hexdigest())
 PYTHON
             export QEMU_AUDIO_DRV=wav QEMU_AUDIO_IN_DRV=wav QEMU_AUDIO_OUT_DRV=wav
             # Even if a future emulator changes how it selects its backend,

@@ -25,26 +25,29 @@ export async function startReceiverSampling() {
     function sample() {
         const rows = (window.qaPeers ?? []).map((pc, instance) => {
             if (pc.connectionState === 'closed') return null;
-            const audio = pc.getReceivers().find(receiver => receiver.track?.kind === 'audio')?.track;
-            if (!audio) return null;
-            let tap = taps.get(instance);
-            if (tap?.track !== audio) {
-                tap?.source.disconnect();
-                const analyser = context.createAnalyser();
-                analyser.fftSize = 2048;
-                const source = context.createMediaStreamSource(new MediaStream([audio]));
-                source.connect(analyser);
-                tap = { source, analyser, track: audio, wave: new Float32Array(analyser.fftSize) };
-                taps.set(instance, tap);
+            const tracks = pc.getReceivers().map(r => r.track).filter(t => t?.kind === 'audio' && t.readyState === 'live');
+            if (!tracks.length) return null;
+            let level = 0;
+            for (const audio of tracks) {
+                let tap = taps.get(audio);
+                if (!tap) {
+                    const analyser = context.createAnalyser();
+                    analyser.fftSize = 2048;
+                    const source = context.createMediaStreamSource(new MediaStream([audio]));
+                    source.connect(analyser);
+                    tap = { source, analyser, wave: new Float32Array(analyser.fftSize) };
+                    taps.set(audio, tap);
+                }
+                if (audio.muted || context.state !== 'running') continue;
+                tap.analyser.getFloatTimeDomainData(tap.wave);
+                let squareSum = 0;
+                for (const value of tap.wave) squareSum += value * value;
+                level = Math.max(level, squareSum / tap.wave.length);
             }
-            tap.analyser.getFloatTimeDomainData(tap.wave);
-            let squareSum = 0;
-            for (const value of tap.wave) squareSum += value * value;
-            const signal = context.state === 'running' && !audio.muted && audio.readyState === 'live' &&
-                squareSum / tap.wave.length >= 1e-5; // RMS at least -50 dBFS.
+            const signal = level >= 1e-5; // RMS at least -50 dBFS.
             const audioAt = Date.now();
             const video = decoded.get(instance);
-            return [instance, signal, audioAt, video?.frames ?? 0, video?.at ?? audioAt];
+            return [instance, signal, audioAt, video?.frames ?? 0, video?.at ?? audioAt, level];
         });
         samples.push({ at: Date.now(), rows: rows.filter(Boolean) });
     }
@@ -94,7 +97,7 @@ export function receiverReport(recordings, clocks, cutAt, restoredAt, endAt) {
         }
         for (const { at, rows } of observed) {
             const active = new Map();
-            for (const [instance, signal, audioAt, decoded, videoAt] of rows) {
+            for (const [instance, signal, audioAt, decoded, videoAt, level] of rows) {
                 const remote = mapped.get(instance)?.remote;
                 if (!remote) continue;
                 const sender = owners.get(remote) ?? 'android';
@@ -102,6 +105,7 @@ export function receiverReport(recordings, clocks, cutAt, restoredAt, endAt) {
                 frames.set(instance, decoded);
                 const media = active.get(sender) ?? {};
                 media.checked = true;
+                media.level = Math.max(level ?? 0, media.level ?? 0);
                 if (signal) media.audio = Math.min(media.audio ?? Infinity, audioAt + offset);
                 if (decoded > (previous ?? decoded)) media.video = Math.min(media.video ?? Infinity, videoAt + offset);
                 active.set(sender, media);
@@ -123,6 +127,8 @@ export function receiverReport(recordings, clocks, cutAt, restoredAt, endAt) {
                     gapAcrossReturnMs: first === undefined || previous === undefined ? null : first - previous,
                     longestObservationGapMs: longestGapMs };
             }
+            const maximumPower = Math.max(0, ...list.map(row => row.level ?? 0));
+            path.audio.peakWindowDbfs = maximumPower > 0 ? Math.round(100 * Math.log10(maximumPower)) / 10 : null;
             const during = list.filter(row => row.at >= cutAt);
             let quietSince = null;
             let longestQuietSampleSpanMs = 0;
