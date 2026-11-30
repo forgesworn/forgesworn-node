@@ -260,3 +260,5 @@ To reproduce the nine cases on each revision, use a KithMoot checkout containing
 ```sh
 python3 -B tests/mixed-call/replay-access-retry.py "$KITHMOOT_CHECKOUT" "$KITHMOOT_CHECKOUT/node_modules"
 ```
+
+The first 0.1.199 handoff with simultaneous guest, gRPC and console capture recovered two full windows at all three changes. All 42 chat observations passed. On the move to mobile the raw speaker recorded 93.21% of the final third during recovery, leaving 16 of 20 qualifying timings. On return to Wi-Fi the initial 20 timings qualified but the sustained raw recording covered 94.63% of its final third. The final Wi-Fi-only checkpoint passed. The report retains the source, threshold, observation bounds and actual gaps of each attempt. [Lossless missing-interval arrays in microseconds](../tests/mixed-call/results/2026-11-30-m4-speaker-gaps.json.gz)
