@@ -37,9 +37,26 @@ The three browsers and Electron report the first observed increase in incoming a
 
 The ordinary five-caller scenario also samples audio and camera at the receiving clients throughout a short interruption. Run each repetition in a new room using `--ordinary-only`. Keep the Android version constant and reverse which desktop/web version goes first on alternate pairs. The coordinator needs `ffmpeg` to decode the emulator's virtual speaker output.
 
+For five pairs, run the releases in the order A/B, B/A, A/B, B/A, A/B. This Bash example uses the public client release pins and fixes Android at 0.6.192. Place each verified macOS archive and archived web tree under its version in `RELEASE_INPUTS`. Set `RESULTS` to a new directory for this series. Each file contains one complete attempt including setup or call failures.
+
+```bash
+mkdir "$RESULTS" || exit 1
+versions=(0.1.196 0.1.197 0.1.197 0.1.196 0.1.196 0.1.197 0.1.197 0.1.196 0.1.196 0.1.197)
+for index in "${!versions[@]}"; do
+  version=${versions[$index]}
+  log="$RESULTS/$(printf '%02d' "$((index + 1))")-$version.log"
+  TMPDIR=/tmp python3 -B tests/mixed-call/fixture.py --ordinary-only \
+    --m4 "$EMULATOR_SSH_HOST" --kithmoot "$KITHMOOT_CHECKOUT" --relay "$LINK_RELAY_ELF" \
+    --android-release 0.6.192 --client-release "$version" \
+    --desktop-zip "$RELEASE_INPUTS/$version/KithMoot-$version-mac-arm64.zip" \
+    --shipped-web "$RELEASE_INPUTS/$version/j" > "$log" 2>&1
+  echo "$version run $((index + 1)) exited $?"
+done
+```
+
 The three browsers and signed desktop tap each remote track into an output-free Web Audio analyser. A sample counts as signal when the unmuted decoded track reaches −50 dBFS RMS. The sampler targets 120 ms between observations. A separate WebRTC stats reader checks for an increase in decoded camera frames. The report gives actual sampling intervals and clock round trips by receiver. Browser observations refer to the decoded remote track, ahead of any physical speaker.
 
-The four browser/Electron callers each transmit a different tone. Android uses an emulator microphone backed by a synthetic voice WAV. Both QEMU audio devices use files in the disposable emulator directory. A temporary emulator recording captures its virtual speaker mix during the cut. The runner seeks each source tone in 100 ms windows with a Hann window, a −50 dBFS RMS floor and rejection of adjacent frequencies. It reports clock alignment at the start and end. The recording, input WAV, output WAV and removed AVD contain no retained media. The Android connection sheet additionally reports decoded frames by caller on selected TURN/TLS paths. Its two-second refresh and scrolling make the first observed native frame advance a coarser upper bound.
+The four browser/Electron callers each transmit a different tone. Android uses an emulator microphone backed by a synthetic voice WAV. Both QEMU audio devices use files in the disposable emulator directory. A temporary emulator recording captures its virtual speaker mix during the cut. The runner seeks each source tone in 100 ms windows with a Hann window, a −50 dBFS RMS floor and rejection of adjacent frequencies. It reports clock alignment at the start and end. Fixture cleanup deletes the recording and both WAV files with the disposable emulator. The Android connection sheet additionally reports decoded frames by caller on selected TURN/TLS paths. Its two-second refresh and scrolling make the first observed native frame advance a coarser upper bound.
 
 The `first-cut/receiver-media` event reports every direction. Audio times start at the return of the desktop listener. Each receiver includes its last positive sample before the cut, first positive sample after return, and longest interval between positive observations through recovery. A positive-detection gap includes sampling delay. A missing pre-cut signal leaves its gap unavailable. Quiet samples and missing tracks are counted separately on the renderers. The normal two-window RTP and camera recovery, Android frame counters, chat and signalling checks still run.
 

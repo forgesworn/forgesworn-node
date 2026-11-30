@@ -570,12 +570,17 @@ async function recoverDesktop(stage, targetExpiry = 0, hardExpiry = false) {
         connections: sessions(), recovered });
     if (sampleReceivers) {
         const endAt = Date.now();
-        writeFileSync(lab + '/stop-native-video', '');
+        // Android's visible counters refresh every two seconds. Keep its
+        // reader through the next refreshes independently of the room gate.
+        const stopVideo = delay(10000).then(() => {
+            writeFileSync(lab + '/stop-native-video', '');
+            return nativeVideo;
+        });
         const [recordings, androidOutput, nativeSamples] = await Promise.all([
             Promise.all(pages.map(page => page.evaluate(() => window.qaStopReceiverSampling()))),
-            finishAndroidOutput(cutAt, restartAt, endAt), nativeVideo,
+            finishAndroidOutput(cutAt, restartAt, endAt), stopVideo,
         ]);
-        const androidVideo = nativeFrameReport(nativeSamples, cutAt, restartAt, endAt);
+        const androidVideo = nativeFrameReport(nativeSamples, cutAt, restartAt, Date.now());
         log(stage + '/receiver-media', { ...receiverReport(recordings, clocks, cutAt, restartAt, endAt),
             androidOutput, androidVideo });
     }
