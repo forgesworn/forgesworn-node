@@ -1,5 +1,5 @@
 import { pathToFileURL, fileURLToPath } from 'node:url';
-import { nativeFrameReport, preflightAndroidOutput, recordAndroidOutput } from './android-output.mjs';
+import { calibrateAndroidOutput, nativeFrameReport, preflightAndroidOutput, recordAndroidOutput } from './android-output.mjs';
 import { receiverReport, startReceiverSampling, waveformCompleteness } from './receiver-sampling.mjs';
 import { openAndroidAudioObserver } from './android-audio-observer.mjs';
 import { openAndroidRepair } from './android-repair.mjs';
@@ -763,6 +763,13 @@ async function connectBrowser(endpoint) {
 }
 
 async function runMixed() {
+    const qualifySpeaker = process.env.CALL_ANDROID_INPUT === 'framework' &&
+        (process.env.CALL_ORDINARY_ONLY === '1' || process.env.CALL_HANDOFF_ONLY === '1');
+    if (qualifySpeaker) {
+        const receipt = await calibrateAndroidOutput(process.env);
+        log('android-speaker-calibration', receipt);
+        if (!receipt.passed) throw Error('Android speaker calibration failed');
+    }
     if (process.env.CALL_HANDOFF_ONLY === '1') await android('handoff-radios');
     await connectBrowser();
     const keeper = await newPage(0);
@@ -807,8 +814,7 @@ async function runMixed() {
             throw new Error('Healthy five-client baseline unavailable');
         }
         await logInputRoute('healthy-five');
-        if (process.env.CALL_ANDROID_INPUT === 'framework' &&
-            (process.env.CALL_ORDINARY_ONLY === '1' || process.env.CALL_HANDOFF_ONLY === '1')) {
+        if (qualifySpeaker) {
             const receipt = await preflightAndroidOutput(process.env);
             log('healthy-five/android-speaker-preflight', receipt);
             if (!receipt.passed) throw Error('Five-caller Android speaker preflight failed');
