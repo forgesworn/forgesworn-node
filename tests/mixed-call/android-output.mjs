@@ -1,7 +1,9 @@
 // Reduce the disposable emulator's virtual speaker mix to positive tone
 // observations. Synthetic caller i transmits a triangle wave at 350+40*i Hz.
 import { observationsByThird } from './recovery-timing.mjs';
-import { execFile } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
+import { createInterface } from 'node:readline';
+import { setTimeout as delay } from 'node:timers/promises';
 import { randomUUID } from 'node:crypto';
 import { promisify } from 'node:util';
 import { rm, writeFile } from 'node:fs/promises';
@@ -89,7 +91,7 @@ export function speakerSource(input, waveBytes) {
     throw Error(`Unexpected Android speaker capture for ${input} input (output.wav bytes: ${waveBytes})`);
 }
 
-export async function recordAndroidOutput(env) {
+async function recordVirtualSpeaker(env) {
     const { CALL_LAB: lab, CALL_AVD: name, CALL_SERIAL: serial, CALL_M4_HOST: host } = env;
     if (!/^fsn-mixed-[0-9a-f]{12}$/.test(name)) throw Error('Invalid disposable emulator name');
     const remote = '/tmp/' + name + '/receiver-output-' + randomUUID() + '.webm';
@@ -102,11 +104,12 @@ export async function recordAndroidOutput(env) {
         'python3 -c ' + "'" + command + "' " + [wave, ...args].join(' ')], { timeout: 20000, ...options });
     const waveSize = async () => Number((await remotePython(
         'import os,sys;p=sys.argv[1];print(os.stat(p).st_size if os.path.isfile(p) else -1)', [])).stdout.trim());
-    const startRequested = Date.now();
     // QEMU redirects output away from screen recording when its WAV driver is
     // active. Read only the interval of the already running virtual speaker.
+    const waveRequested = Date.now();
     const offset = await waveSize();
     const source = speakerSource(env.CALL_ANDROID_INPUT, offset);
+    const startRequested = offset < 0 ? Date.now() : waveRequested;
     if (offset < 0) await consoleCommand('screenrecord', 'start', '--size', '120x80', '--fps', '1', '--time-limit', '180', remote);
     const started = Date.now();
     return async function finish(cutAt, restoredAt, endAt) {
@@ -140,31 +143,184 @@ export async function recordAndroidOutput(env) {
             const expectedEnd = origin + durationMs;
             const transport = speakerCoverage(intervals, cutAt - origin, endAt - origin,
                 stopRequested - started, stopped - startRequested);
-            const paths = {};
-            toneWindows(stdout).forEach((times, i) => {
-                const hits = times.map(t => t + origin).filter(t => t <= endAt);
-                const baseline = hits.filter(t => t < cutAt).at(-1);
-                const previous = hits.filter(t => t < restoredAt).at(-1);
-                const first = hits.find(t => t >= restoredAt);
-                const bracket = [baseline, ...hits.filter(t => t >= cutAt), endAt].filter(Number.isFinite);
-                paths['android<-' + callers[i]] = {
-                    positivePerThird: observationsByThird(hits, cutAt, endAt),
-                    analysedWindows: Math.max(0, Math.floor((Math.min(endAt, expectedEnd) - origin) / periodMs)
-                        - Math.max(0, Math.ceil((cutAt - origin) / periodMs)) + 1),
-                    detectedWindows: hits.filter(t => t >= cutAt).length,
-                    beforeCutMs: baseline === undefined ? null : Math.round(baseline - cutAt),
-                    firstAfterReturnMs: first === undefined ? null : Math.round(first - restoredAt),
-                    gapAcrossReturnMs: first === undefined || previous === undefined ? null : Math.round(first - previous),
-                    longestObservationGapMs: baseline === undefined ? null : Math.round(bracket.reduce((max, t, j) =>
-                        j ? Math.max(max, t - bracket[j - 1]) : max, 0)),
-                };
-            });
+            const count = Math.max(0, Math.floor((Math.min(endAt, expectedEnd) - origin) / periodMs)
+                - Math.max(0, Math.ceil((cutAt - origin) / periodMs)) + 1);
+            const paths = reportTones(toneWindows(stdout).map(times => times.map(t => t + origin)), count, cutAt, restoredAt, endAt);
             return { paths, source, transport, periodMs, durationMs, startRoundTripMs: started - startRequested,
                 stopRoundTripMs: stopped - stopRequested, audioEndMinusStopMs: Math.round(expectedEnd - (stopRequested + stopped) / 2) };
         } finally {
             await rm(file, { force: true });
         }
     };
+}
+
+function reportTones(detections, analysedWindows, cutAt, restoredAt, endAt) {
+    const paths = {};
+    detections.forEach((times, i) => {
+        const hits = times.filter(t => t <= endAt).sort((a, b) => a - b);
+        const baseline = hits.filter(t => t < cutAt).at(-1);
+        const previous = hits.filter(t => t < restoredAt).at(-1);
+        const first = hits.find(t => t >= restoredAt);
+        const bracket = [baseline, ...hits.filter(t => t >= cutAt), endAt].filter(Number.isFinite);
+        paths['android<-' + callers[i]] = {
+            positivePerThird: observationsByThird(hits, cutAt, endAt),
+            analysedWindows,
+            detectedWindows: hits.filter(t => t >= cutAt).length,
+            beforeCutMs: baseline === undefined ? null : Math.round(baseline - cutAt),
+            firstAfterReturnMs: first === undefined ? null : Math.round(first - restoredAt),
+            gapAcrossReturnMs: first === undefined || previous === undefined ? null : Math.round(first - previous),
+            longestObservationGapMs: baseline === undefined ? null : Math.round(bracket.reduce((max, t, j) =>
+                j ? Math.max(max, t - bracket[j - 1]) : max, 0)),
+        };
+    });
+    return paths;
+}
+
+function androidBridge(env) {
+    if (!/^fsn-mixed-[0-9a-f]{12}$/.test(env.CALL_AVD) || !/^emulator-\d+$/.test(env.CALL_SERIAL))
+        throw Error('Expected a disposable Android audio fixture');
+    const file = env.CALL_LAB + '/remote-adb';
+    const args = ['-s', env.CALL_SERIAL];
+    const command = async (...cmd) => (await exec(file, [...args, ...cmd], { timeout: 20000 })).stdout.trim();
+    const helper = ['shell', 'su', '2000', 'env', 'CLASSPATH=/data/local/tmp/fsn-qa/voice-input.jar', 'app_process', '/', 'VoiceInput'];
+    return { file, args, command, helper };
+}
+
+async function guestClock(command) {
+    const before = Date.now();
+    const guest = Number(await command('shell', 'date', '+%s%3N'));
+    const after = Date.now();
+    if (!Number.isSafeInteger(guest) || guest < 1e12) throw Error('Missing guest playback clock');
+    return { offset: (before + after) / 2 - guest, roundTripMs: after - before };
+}
+
+async function recordPlayback(env, calibration) {
+    const { file, args, command, helper } = androidBridge(env);
+    if ((await command('emu', 'avd', 'name')).split(/\r?\n/)[0] !== env.CALL_AVD) throw Error('Wrong playback capture AVD');
+    const firstClock = await guestClock(command);
+    const stopFile = '/data/local/tmp/fsn-qa/stop-playback-' + randomUUID();
+    const process = spawn(file, [...args, ...helper, calibration ? 'calibrate' : 'playback',
+        calibration ? 'com.android.shell' : 'dev.forgesworn.kithmoot', stopFile], { stdio: ['ignore', 'pipe', 'pipe'] });
+    const ready = Promise.withResolvers();
+    const frames = [];
+    const detections = callers.map(() => []);
+    let readyGuest, targetUid, done = false, malformed = false, errors = '';
+    process.stderr.on('data', data => { errors = (errors + data).slice(-1500); });
+    const lines = createInterface({ input: process.stdout });
+    lines.on('line', line => {
+        const receipt = /^READY (\d{13}) (\d+)$/.exec(line);
+        if (receipt && readyGuest === undefined) {
+            readyGuest = Number(receipt[1]);
+            targetUid = Number(receipt[2]);
+            ready.resolve();
+        } else if (line.startsWith('PCM ')) {
+            const block = /^PCM (\d{13}) ([A-Za-z0-9+/=]+)$/.exec(line);
+            const pcm = block && Buffer.from(block[2], 'base64');
+            if (!pcm || pcm.length !== 6400 || frames.length >= 460) { malformed = true; return; }
+            const end = Number(block[1]);
+            const start = end - pcm.length / (2 * sampleRate) * 1000;
+            frames.push([start, end]);
+            toneWindows(pcm).forEach((times, i) => { for (const at of times) detections[i].push(start + at); });
+        } else if (line === 'DONE') done = true;
+        else if (line.trim()) errors = (errors + line.slice(0, 300)).slice(-1500);
+    });
+    // Resolve exit to a status, including failure before READY, so no background rejection escapes.
+    const exit = new Promise(resolve => {
+        process.once('error', error => { errors = error.message; ready.reject(error); resolve(false); });
+        process.once('close', code => {
+            if (readyGuest === undefined) ready.reject(Error('Playback capture did not register: ' + errors));
+            resolve(code === 0 && done);
+        });
+    });
+    const timer = setTimeout(() => ready.reject(Error('Playback registration timed out')), 10000);
+    try { await ready.promise; }
+    catch (error) {
+        await command('shell', 'touch', stopFile).catch(() => {});
+        process.kill();
+        throw error;
+    } finally { clearTimeout(timer); }
+    return async (cut, restored, end) => {
+        const stopRequested = Date.now();
+        await command('shell', 'touch', stopFile);
+        const timeout = setTimeout(() => process.kill(), 6000);
+        let finished;
+        try { finished = await exit; } finally { clearTimeout(timeout); }
+        const stopped = Date.now();
+        const lastClock = await guestClock(command);
+        const offset = firstClock.offset;
+        const origin = readyGuest + offset;
+        // A 400 ms read delivered late leaves a hole. Back-to-back reads overlap
+        // in wall time and contribute their union only. Never stretch the PCM.
+        const intervals = frames.map(([s, e]) => [s - readyGuest, e - readyGuest]);
+        const transport = speakerCoverage(intervals, cut - origin, end - origin, stopRequested - origin, stopped - origin);
+        const clockOffsetChangeMs = Math.round(lastClock.offset - offset);
+        const clockConsistent = Math.abs(clockOffsetChangeMs) <= (firstClock.roundTripMs + lastClock.roundTripMs) / 2 + 10;
+        transport.passed &&= finished && !malformed && clockConsistent;
+        const mapped = detections.map(times => times.map(t => t + offset));
+        const analysedWindows = frames.reduce((total, [s]) => total + [100, 200, 300, 400]
+            .filter(ms => s + ms + offset >= cut && s + ms + offset <= end).length, 0);
+        return { paths: reportTones(mapped, analysedWindows, cut, restored, end), source: 'android-framework-playback-loopback',
+            transport, periodMs, durationMs: transport.decodedSampleMs, startRoundTripMs: firstClock.roundTripMs,
+            stopRoundTripMs: stopped - stopRequested, targetUid, finished, recorderError: !finished || malformed,
+            clockOffsetChangeMs, clockConsistent, clockRoundTripMs: [firstClock.roundTripMs, lastClock.roundTripMs],
+            audioEndMinusStopMs: frames.length ? Math.round(frames.at(-1)[1] + offset - (stopRequested + stopped) / 2) : null };
+    };
+}
+
+export async function recordAndroidOutput(env, calibration = false) {
+    if (env.CALL_ANDROID_INPUT !== 'framework') return recordVirtualSpeaker(env);
+    const finishMix = await recordPlayback(env, calibration);
+    let finishEndpoint;
+    try { finishEndpoint = await recordVirtualSpeaker(env); }
+    catch (error) {
+        const now = Date.now();
+        await finishMix(now, now, now);
+        throw error;
+    }
+    return async (cut, restored, end) => {
+        const [playback, virtualSpeaker] = await Promise.all([finishMix(cut, restored, end), finishEndpoint(cut, restored, end)]);
+        return { ...playback, virtualSpeaker };
+    };
+}
+
+export function calibrationReceipt(output) {
+    const expectedThird = [0, 1, 2, 2];
+    const measurements = callers.map((caller, i) => {
+        const counts = output.paths['android<-' + caller].positivePerThird;
+        return { hz: 350 + 40 * i, counts, expectedThird: expectedThird[i],
+            passed: counts.every((count, j) => j === expectedThird[i] ? count >= 3 : count === 0) };
+    });
+    return { source: output.source, transport: output.transport, measurements,
+        passed: output.transport.passed && measurements.every(tone => tone.passed) };
+}
+
+export async function calibrateAndroidOutput(env) {
+    const finish = await recordAndroidOutput(env, true);
+    const { command, helper } = androidBridge(env);
+    const clock = await guestClock(command);
+    let start;
+    try {
+        const stamp = await command(...helper, 'tone', 'com.android.shell');
+        if (!/^\d{13}$/.test(stamp)) throw Error('Missing calibration AudioTrack start');
+        start = Number(stamp) + clock.offset;
+    } finally {
+        if (!Number.isFinite(start)) { const now = Date.now(); await finish(now, now, now); }
+    }
+    const output = await finish(start, start, start + 9000);
+    return { ...calibrationReceipt(output), virtualSpeaker: calibrationReceipt(output.virtualSpeaker) };
+}
+
+export async function preflightAndroidOutput(env) {
+    const finish = await recordAndroidOutput(env);
+    const start = Date.now();
+    await delay(12000);
+    const output = await finish(start, start, Date.now());
+    const assess = result => {
+        const positivePerThird = Object.fromEntries(Object.entries(result.paths).map(([path, value]) => [path, value.positivePerThird]));
+        return { source: result.source, transport: result.transport, positivePerThird,
+            passed: result.transport.passed && Object.values(positivePerThird).every(counts => counts.every(n => n > 0)) };
+    };
+    return { ...assess(output), virtualSpeaker: assess(output.virtualSpeaker) };
 }
 
 export function nativeFrameReport(samples, cutAt, restoredAt, endAt) {
