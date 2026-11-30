@@ -279,8 +279,10 @@ This is metadata minimisation, not a claim of no metadata or no applicable law.
 
 Backup stops the writers, archives `state/` and the selected profile's data
 volumes, then encrypts and authenticates the result with an operator passphrase.
-Keep the encrypted archive, its `.meta` file and a separately stored passphrase
-for off-host recovery. Restore uses the profile selected by the installation's
+At a terminal the passphrase is hidden and `backup` asks for it twice. It reaches
+OpenSSL through a pipe, so neither the passphrase nor the keys derived from it
+appear on a command line. Keep the encrypted archive, its `.meta` file and a
+separately stored passphrase for off-host recovery. Restore uses the profile selected by the installation's
 `.env`. It authenticates and stages the archive before it prompts to stop the
 node (`FORGESWORN_RESTORE_YES=1` confirms unattended restores).
 

@@ -188,8 +188,8 @@ class Restore:
         self.save("preparing")
         try:
             archive = self.work / "bundle.tar"
-            self.run("sh", "-ec", '. "$1"; backup_password; backup_verify "$2" "$3"',
-                     "sh", self.root / "bin/backup.sh", source, archive)
+            self.run("sh", "-ec", 'ROOT=$1; . "$ROOT/bin/backup.sh"; backup_password; backup_verify "$2" "$3"',
+                     "sh", self.root, source, archive)
             validate_archive(archive, self.managed)
             self.stage_archive(archive)
             archive.unlink()

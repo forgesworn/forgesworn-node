@@ -1,9 +1,21 @@
 #!/bin/sh
 set -eu
 
+# Sets PASSWORD. With `confirm`, a passphrase typed at a terminal is asked for
+# twice, so a typing mistake cannot produce an archive nobody can open.
 backup_password() {
     if [ -n "${FORGESWORN_BACKUP_PASSWORD:-}" ]; then
         PASSWORD=$FORGESWORN_BACKUP_PASSWORD
+    elif [ -t 0 ]; then
+        backup_secret 'Backup passphrase: '
+        PASSWORD=$SECRET
+        if [ "${1:-}" = confirm ] && [ -n "$PASSWORD" ]; then
+            backup_secret 'Repeat the backup passphrase: '
+            if [ "$SECRET" != "$PASSWORD" ]; then
+                echo 'The passphrases did not match.' >&2
+                exit 1
+            fi
+        fi
     else
         printf 'Backup passphrase: ' >&2
         IFS= read -r PASSWORD
@@ -14,52 +26,31 @@ backup_password() {
     fi
 }
 
-backup_salt() {
-    openssl rand -hex 8
+# Read one line from the terminal into SECRET without displaying it.
+backup_secret() {
+    terminal=$(stty -g)
+    trap 'stty "$terminal"; exit 1' HUP INT TERM
+    stty -echo
+    printf '%s' "$1" >&2
+    IFS= read -r SECRET || SECRET=
+    stty "$terminal"
+    trap - HUP INT TERM
+    printf '\n' >&2
 }
 
-backup_derive() {
-    derive_salt=$1
-    material=$(printf '%s\n' "$PASSWORD" | openssl enc -aes-256-ctr -pbkdf2 -iter 600000 -salt -S "$derive_salt" -P -pass stdin)
-    DERIVED_KEY=$(printf '%s\n' "$material" | sed -n 's/^key=//p')
-    DERIVED_IV=$(printf '%s\n' "$material" | sed -n 's/^iv =//p')
-    test -n "$DERIVED_KEY" && test -n "$DERIVED_IV"
-}
-
+# printf is a shell builtin, so the passphrase reaches the helper without
+# appearing in any process's arguments.
 backup_encrypt() {
-    input=$1
-    output=$2
-    salt=$(backup_salt)
-    backup_derive "$salt"
-    openssl enc -aes-256-ctr -K "$DERIVED_KEY" -iv "$DERIVED_IV" -in "$input" -out "$output"
-    mac_salt=$(backup_salt)
-    backup_derive "$mac_salt"
-    mac=$(openssl dgst -sha256 -hmac "$DERIVED_KEY" -hex "$output")
-    mac=${mac##* }
-    printf 'version=1\nsalt=%s\nmac_salt=%s\nhmac=%s\n' "$salt" "$mac_salt" "$mac" > "$output.meta"
+    printf '%s\n' "$PASSWORD" | python3 "$ROOT/bin/backup-crypto.py" encrypt "$1" "$2"
 }
 
 backup_verify() {
-    input=$1
-    test -f "$input" && test -f "$input.meta"
-    salt=$(sed -n 's/^salt=//p' "$input.meta")
-    mac_salt=$(sed -n 's/^mac_salt=//p' "$input.meta")
-    expected=$(sed -n 's/^hmac=//p' "$input.meta")
-    test -n "$salt" && test -n "$mac_salt" && test -n "$expected"
-    backup_derive "$mac_salt"
-    actual=$(openssl dgst -sha256 -hmac "$DERIVED_KEY" -hex "$input")
-    actual=${actual##* }
-    if [ "$actual" != "$expected" ]; then
-        echo 'Backup authentication failed. No state was changed.' >&2
-        exit 1
-    fi
-    backup_derive "$salt"
-    openssl enc -d -aes-256-ctr -K "$DERIVED_KEY" -iv "$DERIVED_IV" -in "$input" -out "$2"
+    printf '%s\n' "$PASSWORD" | python3 "$ROOT/bin/backup-crypto.py" decrypt "$1" "$2"
 }
 
 backup_create_locked() {
     umask 077
-    backup_password
+    backup_password confirm
     spry_volume=$1
     wildbloom_volume=$2
     wok_volume=${3:-}

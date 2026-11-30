@@ -94,7 +94,7 @@ class RestoreTest(unittest.TestCase):
                 arc.addfile(node, io.BytesIO(b"{}"))
             if failed:
                 arc.addfile(tarfile.TarInfo("spry/fail"))
-        self.command("sh", "-ec", '. ./bin/backup.sh; backup_password; backup_encrypt candidate.tar candidate.enc')
+        self.command("sh", "-ec", 'ROOT=.; . ./bin/backup.sh; backup_password; backup_encrypt candidate.tar candidate.enc')
         return self.root / "candidate.enc"
 
     def assert_data(self, original):
