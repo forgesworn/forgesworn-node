@@ -142,6 +142,8 @@ def summary(path):
         "failure": stages.get("fixture-failed", {}).get("reason"),
         "positiveAndroidFrameCheckpoint": stages.get("first-cut/android-receive", {}).get("result"),
         "browserDesktopChat": stages.get("first-cut/chat", {}).get("result"),
+        "chatSenderChecks": {k: stages["first-cut/chat"][k] for k in ("desktopChat", "keeperChat")
+                             if k in stages.get("first-cut/chat", {})},
         "androidChatMessages": next((r["received"] for r in events if r.get("androidRecoveryChat") == "first-cut"), None),
         "unaffectedRoomSocketCloses": sum(event.get("event") == "room-socket-close" and event.get("index") in (0, 2, 3)
                                           for event in timeline) if first else None,
