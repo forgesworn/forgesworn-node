@@ -13,9 +13,10 @@ ROOT = Path(__file__).resolve().parents[1]
 HOST = "room.example.test"
 MANIFEST = "a" * 64
 DESTINATIONS = ("fullchain.pem", "privkey.pem", "turn-fullchain.pem", "turn-privkey.pem")
-PS = "ps --status running --services"
+PS = "ps --all --format {{.Service}} {{.State}}"
 SPRY = "restart --no-deps spry"
 GATEWAY = "restart --no-deps gateway"
+ACTIVITY = "exec -T spry /opt/kithmoot-node/runtime/bin/node --input-type=module -"
 
 
 class LinkTlsTest(unittest.TestCase):
@@ -92,12 +93,13 @@ shift 9
 echo "$*" >> docker.calls
 case "$*" in
     '{PS}') cat running ;;
+    '{ACTIVITY}') cat >/dev/null; cat activity ;;
     'restart --no-deps '*) test "$*" != "$(cat fail-restart 2>/dev/null)" ;;
     *) exit 4 ;;
 esac
 ''')
         docker.chmod(0o700)
-        (self.root / "running").write_text("spry\ngateway\nwildbloom\n")
+        (self.root / "running").write_text("spry running\ngateway running\nwildbloom running\n")
 
     def run_cli(self, *args, env=None):
         return subprocess.run([self.root / "bin/forgesworn-node", *args], cwd=self.certificates,
@@ -200,11 +202,82 @@ esac
         result = self.install()
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(self.calls(), [PS, GATEWAY])
-        (self.root / "running").write_text("gateway\n")
+        (self.root / "running").write_text("gateway running\n")
         result = self.install("renewed")
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertPair("renewed")
         self.assertEqual(self.calls(), [PS, GATEWAY, PS, GATEWAY])
+
+    def test_guard_checks_relay_activity_before_publication(self):
+        self.first_install()
+        self.configure()
+        initial = self.installed()
+        self.assertEqual(self.install("first", "--if-idle").returncode, 0)
+        self.assertEqual(self.calls(), [])
+        for status, message in [('{"ready":true,"allocations":2}', "2 active TURN allocations"),
+                                ('{"ready":false,"allocations":0}', "unavailable"),
+                                ('{"ready":true,"allocations":false}', "unavailable"),
+                                ('invalid reply', "unavailable")]:
+            with self.subTest(status=status):
+                (self.root / "activity").write_text(status)
+                result = self.install("renewed", "--if-idle")
+                self.assertEqual(result.returncode, 75, result.stderr)
+                self.assertIn(message, result.stderr)
+                self.assertEqual(self.installed(), initial)
+                self.assertFalse(self.journal.exists())
+        self.assertNotIn(SPRY, self.calls())
+        self.assertNotIn(GATEWAY, self.calls())
+        (self.root / "activity").write_text('{"ready":true,"allocations":0}')
+        result = self.install("renewed", "--if-idle")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertPair("renewed")
+        self.assertEqual(self.calls()[-4:], [PS, ACTIVITY, SPRY, GATEWAY])
+
+    def test_guard_preserves_pending_gateway_restart_while_busy(self):
+        self.first_install()
+        self.configure()
+        failed = self.root / "fail-restart"
+        failed.write_text(GATEWAY)
+        self.assertNotEqual(self.install("renewed").returncode, 0)
+        failed.unlink()
+        pending = self.journal.read_bytes()
+        result = self.install("renewed", "--if-idle")
+        self.assertEqual(result.returncode, 75, result.stderr)
+        self.assertIn("unavailable", result.stderr)
+        self.assertEqual(self.journal.read_bytes(), pending)
+        (self.root / "activity").write_text('{"ready":true,"allocations":1}')
+        self.assertEqual(self.install("renewed", "--if-idle").returncode, 75)
+        self.assertEqual(self.calls()[-4:], [PS, ACTIVITY, PS, ACTIVITY])
+        (self.root / "activity").write_text('{"ready":true,"allocations":0}')
+        self.assertEqual(self.install("renewed", "--if-idle").returncode, 0)
+        self.assertEqual(self.calls()[-2:], [ACTIVITY, GATEWAY])
+        self.assertFalse(self.journal.exists())
+
+    def test_guard_defers_if_container_inventory_fails_or_a_reader_is_paused(self):
+        self.first_install()
+        self.configure()
+        before = self.installed()
+        running = self.root / "running"
+        running.unlink()
+        result = self.install("renewed", "--if-idle")
+        self.assertEqual(result.returncode, 75, result.stderr)
+        self.assertIn("Service status unavailable", result.stderr)
+        running.write_text("spry paused\ngateway paused\n")
+        result = self.install("renewed", "--if-idle")
+        self.assertEqual(result.returncode, 75, result.stderr)
+        self.assertIn("paused", result.stderr)
+        self.assertEqual(self.calls(), [PS, PS])
+        self.assertEqual(self.installed(), before)
+        self.assertFalse(self.journal.exists())
+
+    def test_guard_installs_with_both_readers_stopped(self):
+        self.first_install()
+        self.configure()
+        (self.root / "running").write_text("spry exited\ngateway exited\n")
+        result = self.install("renewed", "--if-idle")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertPair("renewed")
+        self.assertEqual(self.calls(), [PS])
 
     def test_retry_after_restart_failure_only_restarts_pending_reader(self):
         self.first_install()
