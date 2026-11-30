@@ -41,10 +41,12 @@ After publication, independently verify the published APK before adding its reco
 
 ### Running the current signed clients
 
-For desktop and web 0.1.198 with Android 0.6.194, add the following options to the fixture command. Run once with `--ordinary-only` and once with `--handoff-only`.
+To repeat the hardware-accelerated M4 comparison, select the signed desktop, web and Android releases explicitly. Run once with `--ordinary-only` and once with `--handoff-only`. The baseline uses the same command with `--client-release 0.1.198`. Both releases require their own archived web files once the public site advances.
 
 ```sh
---client-release 0.1.198 --android-release 0.6.194 --android-input framework
+--client-release 0.1.199 --android-release 0.6.194 --android-input framework \
+  --local-emulator --host-gpu --grpc-speaker --widen-framework-speaker-ring \
+  --skip-console-diagnostic
 ```
 
 Before callers join, the fixture plays a timed four-tone sequence on the disposable emulator. Once five callers are exchanging media, it checks all four remote tones again for twelve seconds. The `android-speaker-calibration` and `healthy-five/android-speaker-preflight` records report sample coverage and tone detections on Android's communication playback mix and on the emulator's virtual speaker. Each recorder must cover at least 95% of each third to qualify its own timing. The room's endpoint verdict also requires the tones at the virtual speaker. A local framework trial with `grpcurl` can pass `--grpc-speaker` to select the emulator’s authenticated `streamAudio` output. Its parallel console recorder provides an independent diagnostic. `--widen-framework-speaker-ring` selects the larger PCM ring for a separate emulator comparison.
@@ -249,14 +251,31 @@ A signed 0.1.199 macOS desktop, three browsers running the matching web build an
 
 | 0.1.199 interruption | Two complete media windows | Qualified sound paths | Affected sound paths | Chat observations | Downstream PCM coverage during recovery |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| Brief desktop listener outage | 19.621 s | 20/20 | 8/8 | 14/14 | 97.39% |
+| Brief desktop listener outage, SwiftShader | 19.621 s | 20/20 | 8/8 | 14/14 | 97.39% |
+| Brief desktop listener outage, Apple GPU | 21.270 s | 16/20 | 7/8 | 14/14 | 97.46% |
 | Android Wi-Fi to mobile | 13.014 s | 20/20 | 8/8 | 14/14 | 99.74% |
 | Android mobile to Wi-Fi | 4.366 s | 20/20 | 8/8 | 14/14 | 99.73% |
 | Withdraw standby mobile on Wi-Fi | 4.347 s | 20/20 | 8/8 | 14/14 | 99.74% |
 
-During the desktop outage, signed access returned 2.008 s after the fixture observed the TLS listener, and TURN credentials returned at 2.056 s. Android reached the desktop at 13.651 s and the desktop reached Android at 14.266 s, with respective timing margins of 33 ms and 568 ms. The listener-readiness bracket was 173 ms. Idle and five-caller speaker calibration passed with the SwiftShader guest and raw PCM selected. The independent console recorded 92.56% during recovery.
+During the SwiftShader desktop outage, signed access returned 2.008 s after the fixture observed the TLS listener, and TURN credentials returned at 2.056 s. Android reached the desktop at 13.651 s and the desktop reached Android at 14.266 s, with respective timing margins of 33 ms and 568 ms. The listener-readiness bracket was 173 ms. Idle and five-caller speaker calibration passed with the SwiftShader guest and raw PCM selected. The independent console recorded 92.56% during recovery.
 
 For the handoff, SurfaceFlinger reported the Apple M4 Max GPU and Metal. The fixture held the emulated CPU at four cores and memory at 3072 MiB. The raw endpoint passed the idle tone schedule and reached 99.75% coverage under five-caller load. Its three sustained recordings reached 99.74–99.75% while the fixture opened Android connection details, verified received video frames, read both messages, sent the reply and returned to the call. The Android and renderer waveforms passed in each third. The fixture verified the default network, app egress and continuous Android process across all three checkpoints. These are virtual networks and virtual audio endpoints.
+
+### Comparing the signed releases
+
+Each release used a fresh room with the same five clients and signed Android APK. The table gives seconds from observed listener return or a confirmed Android network change until two consecutive complete media windows. The first outage pair recorded guest playback, the gRPC speaker and the console. The second pair reversed the release order and used the Apple GPU with guest playback and gRPC. The handoff pair used the same Apple GPU configuration. [Signed 0.1.199 release](https://github.com/forgesworn/kithmoot/releases/tag/v0.1.199)
+
+| Recovery checkpoint | 0.1.198 | 0.1.199 |
+| --- | ---: | ---: |
+| Desktop outage, SwiftShader | 13.177 s | 19.621 s |
+| Desktop outage, Apple GPU | 10.793 s | 21.270 s |
+| Wi-Fi to mobile | 8.722 s | 13.014 s |
+| Mobile to Wi-Fi | 4.415 s | 4.366 s |
+| Withdraw standby mobile | 4.387 s | 4.347 s |
+
+Both desktop outages took longer on 0.1.199. In the Apple GPU pair, signed access returned 0.084 s after listener readiness on 0.1.198 and 4.717 s on 0.1.199. Credentials returned at 4.111 s and 4.752 s respectively. This variation in when the client established reachability also affects when it can repair a peer. These pairs provide no evidence of a general end-to-end speed improvement.
+
+In the second 0.1.199 outage, all 20 paths had sound before and after the cut, Android received all four cameras and all 14 chat observations passed. The downstream speaker captured 97.46% overall and 94.65% in the last third. This qualified first-sound timing for 16/20 paths and 7/8 affected paths. The four Android speaker directions have no qualified timing in that run. Its idle calibration and five-caller preflight both passed. The 0.1.198 Apple GPU room qualified all 20 directions.
 
 ### Measurement shortfalls
 
