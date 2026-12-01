@@ -1,7 +1,7 @@
 #!/bin/sh
 set -eu
 lab=${CALL_LAB:?}
-candidate=$(CDPATH= cd -- "$(dirname "$0")/../.." && pwd)
+candidate=$(CDPATH='' cd -- "$(dirname "$0")/../.." && pwd)
 kith=${KITHMOOT_CHECKOUT:?}
 artifacts="$lab/artifacts"
 lab_image="fsn-test/mixed-call:$CALL_LAB_ID"
@@ -98,7 +98,7 @@ docker run -d --name fsn-call-relay --label "$label" \
   -v "$artifacts/link-relay:/usr/bin/link-relay:ro" debian:trixie-slim \
   link-relay --ws-bind 0.0.0.0:443 --host "$relay_ip"
 
-for check in $(seq 1 40); do
+for _ in $(seq 1 40); do
   relay_pin=$(docker logs fsn-call-relay 2>&1 | awk '/^tls_sha256 / {print $2}')
   if [ -n "$relay_pin" ]; then break; fi
   sleep 0.25
@@ -117,7 +117,7 @@ docker run -d --name fsn-call-home-link --label "$label" --net "container:$home_
   debian:trixie-slim room-link home --pair /home.json
 
 front_port=$(docker port fsn-call-front 443/tcp | cut -d: -f2)
-for check in $(seq 1 40); do
+for _ in $(seq 1 40); do
   if curl -fsS --max-time 2 --cacert "$lab/cert/ca.crt" \
     --connect-to "room.call.test:443:127.0.0.1:$front_port" https://room.call.test/node/v1/info \
     > "$lab/info.json"; then break; fi
@@ -144,7 +144,7 @@ docker run -d --name fsn-call-browser --label "$label" \
     exec node /pw/browser.mjs'
 
 # Wait for Playwright to finish loading the disposable CA and browser.
-for check in $(seq 1 60); do
+for _ in $(seq 1 60); do
     if docker logs fsn-call-browser 2>/dev/null | grep -q '^ws://'; then break; fi
     sleep 1
 done

@@ -31,7 +31,7 @@ owned_process() {
 }
 
 wait_for_exit() {
-    for check in $(seq 1 "$2"); do
+    for _ in $(seq 1 "$2"); do
         owned_process "$1" || return 0
         sleep 1
     done
@@ -164,7 +164,7 @@ PYTHON
         emu_pid=$!
         printf '%s\n' "$emu_pid" > "$lab/emulator.pid"
         booted=0
-        for check in $(seq 1 90); do
+        for _ in $(seq 1 90); do
             if ! kill -0 "$emu_pid" 2>/dev/null; then
                 if [ "${CALL_GRPC_SPEAKER:-0}" != 1 ]; then tail -n 30 "$lab/emulator.log" >&2; fi
                 fail "Emulator $name exited during boot"
@@ -178,7 +178,7 @@ PYTHON
         done
         test "$booted" = 1 || fail "Emulator $name did not finish booting"
         rooted=0
-        for check in $(seq 1 30); do
+        for _ in $(seq 1 30); do
             if [ "$(avd_name)" = "$name" ]; then
                 if [ "$("$adb" -s "$serial" shell id -u 2>/dev/null | tr -d '\r')" = 0 ]; then
                     rooted=1
@@ -238,7 +238,7 @@ PYTHON
             nohup "$adb" -s "$serial" shell su 2000 env "CLASSPATH=$base/voice-input.jar" app_process / VoiceInput \
                 start dev.forgesworn.kithmoot "$base/voice.pcm" "$base/stop-input" > "$lab/input-policy.log" 2>&1 </dev/null &
             input_pid=$!
-            for check in $(seq 1 30); do
+            for _ in $(seq 1 30); do
                 grep -q android-input-registered "$lab/input-policy.log" && break
                 kill -0 "$input_pid" 2>/dev/null || break
                 sleep 0.25
@@ -254,7 +254,7 @@ PYTHON
         if test -e "$lab/owns-avd"; then
             if test -f "$lab/input-policy.log" && [ "$(avd_name)" = "$name" ]; then
                 "$adb" -s "$serial" shell touch /data/local/tmp/fsn-qa/stop-input || true
-                for check in $(seq 1 12); do
+                for _ in $(seq 1 12); do
                     grep -q android-input-unregistered "$lab/input-policy.log" && break
                     sleep 0.25
                 done
@@ -271,7 +271,7 @@ PYTHON
                     wait_for_exit "$emu_pid" 10 || true
                 else
                     # Allow an emulator launched before PID tracking was added to finish.
-                    for check in $(seq 1 15); do
+                    for _ in $(seq 1 15); do
                         test "$(avd_name)" = "$name" || break
                         sleep 1
                     done

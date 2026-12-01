@@ -1,3 +1,4 @@
+# shellcheck shell=sh
 # Keep the installation lock through publication and restarting the readers.
 lock_node_operation() {
     exec 9<"$1"
