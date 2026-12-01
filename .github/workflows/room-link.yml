@@ -33,14 +33,18 @@ jobs:
           node --test tests/*.test.mjs
       - name: Install Rust and test dependencies
         run: |
-          rustup toolchain install 1.94.1 --profile minimal
+          rustup toolchain install 1.94.1 --profile minimal --component rustfmt,clippy
           rustup override set 1.94.1
           sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends debootstrap systemd-container
+          sudo apt-get install -y --no-install-recommends debootstrap systemd-container shellcheck
+      - name: Check shell scripts
+        run: shellcheck -S warning bin/forgesworn-node $(git ls-files '*.sh')
       - name: Build and test native adapter
         working-directory: room-link
         run: |
           test "$(uname -m)" = "$ARCH"
+          cargo fmt --check
+          cargo clippy --release --locked --all-targets -- -D warnings
           cargo test --release --locked
           cargo build --release --locked
       - name: Assemble recipient archive
