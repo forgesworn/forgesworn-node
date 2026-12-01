@@ -309,6 +309,28 @@ backup. Recovery can be retried after freeing space or restoring Docker access.
 
 Test recovery with your room and storage clients after restoring.
 
+## Acceptance checks
+
+`acceptance/` holds two end-to-end checks for a disposable default-profile
+node set up on the same host with `--self-signed`. They reach it through
+127.0.0.1, trust its certificate in `state/tls/` and expect the Compose
+project name `forgesworn-node`.
+
+- `api.mjs` creates and claims a pairing, renews a TURN credential across a
+  Spry restart, then removes the pairing and expects refusal.
+- `wildbloom.mjs` uploads and downloads a blob, checks closed routes and
+  refusals, and downloads the blob again after a Wildbloom restart.
+
+Both sign as a fixed test owner key (`01` repeated, or `OWNER_SECRET_KEY` for
+`api.mjs`), so the node's owner must be that key. They restart containers
+through the Docker socket. Never run them against a node people use.
+
+```sh
+npm ci --ignore-scripts --prefix acceptance
+node acceptance/api.mjs
+node acceptance/wildbloom.mjs
+```
+
 ## NixOS
 
 Import `nix/` and set the same inputs. For example:

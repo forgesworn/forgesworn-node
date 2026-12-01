@@ -1,0 +1,13 @@
+{
+  "name": "forgesworn-node-acceptance",
+  "private": true,
+  "description": "End-to-end checks for a disposable default-profile ForgeSworn node",
+  "type": "module",
+  "scripts": {
+    "api": "node api.mjs",
+    "wildbloom": "node wildbloom.mjs"
+  },
+  "dependencies": {
+    "nostr-tools": "2.23.9"
+  }
+}

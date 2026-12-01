@@ -2,12 +2,8 @@ import assert from 'node:assert/strict'
 import { readFileSync, writeFileSync } from 'node:fs'
 import https from 'node:https'
 import http from 'node:http'
-import { randomBytes } from 'node:crypto'
-import { execFileSync } from 'node:child_process'
-import { finalizeEvent, generateSecretKey, getPublicKey } from '../../kithmoot/node_modules/nostr-tools/lib/esm/pure.js'
-import { sha256 } from '../../kithmoot/node_modules/@noble/hashes/sha256.js'
-import { bytesToHex } from '../../kithmoot/node_modules/@noble/hashes/utils.js'
-import { hmac } from '../../kithmoot/node_modules/@noble/hashes/hmac.js'
+import { createHash, createHmac, randomBytes } from 'node:crypto'
+import { finalizeEvent, generateSecretKey } from 'nostr-tools/pure'
 
 const root = new URL('..', import.meta.url).pathname
 const host = process.env.PUBLIC_HOST ?? 'relay.example.org'
@@ -15,7 +11,6 @@ const admin = `https://${host}:8443`
 const publicEndpoint = `https://${host}`
 const ca = readFileSync(`${root}/state/tls/fullchain.pem`)
 const owner = process.env.OWNER_SECRET_KEY ?? '01'.repeat(32)
-const ownerPublic = getPublicKey(Uint8Array.from(Buffer.from(owner, 'hex')))
 const sleep = milliseconds => new Promise(resolve => setTimeout(resolve, milliseconds))
 
 async function request(endpoint, path, body, secretKey, proofEndpoint = endpoint) {
@@ -24,7 +19,7 @@ async function request(endpoint, path, body, secretKey, proofEndpoint = endpoint
   const text = JSON.stringify(body)
   const nonce = randomBytes(32).toString('base64url')
   const event = finalizeEvent({ kind: 27235, created_at: Math.floor(Date.now() / 1000), content: '',
-    tags: [['u', url.toString()], ['method', 'POST'], ['payload', bytesToHex(sha256(new TextEncoder().encode(text)))], ['nonce', nonce]] },
+    tags: [['u', url.toString()], ['method', 'POST'], ['payload', createHash('sha256').update(text).digest('hex')], ['nonce', nonce]] },
   Uint8Array.from(Buffer.from(secretKey, 'hex')))
   return new Promise((resolve, reject) => {
     const request = https.request(connectionUrl, {
@@ -51,20 +46,17 @@ async function request(endpoint, path, body, secretKey, proofEndpoint = endpoint
   })
 }
 
-const ownerKeys = execFileSync('node', ['--input-type=module', '-e', `import {getPublicKey} from '${root}../kithmoot/node_modules/nostr-tools/lib/esm/pure.js'; console.log(getPublicKey(Uint8Array.from(Buffer.from('${owner}', 'hex'))))`], { encoding: 'utf8' }).trim()
-assert.equal(ownerPublic, ownerKeys)
-
 const created = await request(admin, '/v1/pairings', {}, owner, publicEndpoint)
 assert.equal(created.status, 200, JSON.stringify(created.value))
 const pairingUrl = created.value.url
 assert.ok(pairingUrl.includes('#spry='))
 const invitation = JSON.parse(Buffer.from(pairingUrl.split('#spry=')[1], 'base64url').toString())
-const device = bytesToHex(generateSecretKey())
+const device = Buffer.from(generateSecretKey()).toString('hex')
 const claimed = await request(publicEndpoint, '/v1/pairings/claim', { code: invitation.code }, device)
 assert.equal(claimed.status, 200, JSON.stringify(claimed.value))
 assert.equal(claimed.value.endpoint, publicEndpoint)
 const pairing = claimed.value.id
-const scope = bytesToHex(hmac(sha256, Uint8Array.from(Buffer.from(device, 'hex')), new TextEncoder().encode(`spry-scope-v1:${'42'.repeat(32)}`)))
+const scope = createHmac('sha256', Buffer.from(device, 'hex')).update(`spry-scope-v1:${'42'.repeat(32)}`).digest('hex')
 const granted = await request(publicEndpoint, '/v1/grants', { pairing, scope }, device)
 assert.equal(granted.status, 200, JSON.stringify(granted.value))
 const grant = granted.value.token
