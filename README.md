@@ -325,6 +325,10 @@ services.forgesworn-node = {
 };
 ```
 
+The module runs the default profile only. Its bundle leaves out the managed
+room, Link home and existing Caddy host files, so set those profiles up from a
+checkout as described above.
+
 The module enables Docker, applies the public firewall ports and reuses the
 Compose bundle and backup commands. Its Nix store bundle uses an explicit file
 allowlist: local `.git`, `state/` and `backup/` content is never copied. It
