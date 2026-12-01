@@ -157,7 +157,8 @@ connections. They record no guest addresses, requests or connections.
    to see its capacity refusals. The home dashboard can read its socket when
    the dashboard user belongs to the `forgesworn-room-link-home` group.
    The home status also counts failed session attempts (`connectFailures`)
-   and gives the latest reason (`lastConnectFailure`).
+   and gives the latest reason (`lastConnectFailure`). The dashboard's Link
+   home rows show both. The reason stays after a later session succeeds.
 
    If the edge stays disconnected, read
    `journalctl -u forgesworn-room-link-home` (or `-edge` on the edge).
