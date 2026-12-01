@@ -46,7 +46,10 @@ class Gateway(socketserver.StreamRequestHandler):
     def handle(self):
         if self.rfile.readline(108).startswith(b'PROXY TCP4 127.0.0.1 '):
             self.wfile.write(self.rfile.readline(128))
-with socketserver.ThreadingTCPServer(('127.0.0.1', 9445), Gateway) as server:
+class Server(socketserver.ThreadingTCPServer):
+    # Earlier tests can leave 9445 connections in TIME_WAIT for about a minute.
+    allow_reuse_address = True
+with Server(('127.0.0.1', 9445), Gateway) as server:
     server.serve_forever()
 PY
 python3 "$work/gateway.py" &

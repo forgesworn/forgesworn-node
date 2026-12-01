@@ -24,6 +24,8 @@ from operation_lock import OperationConflict, node_operation
 
 ASSETS = Path(__file__).resolve().parents[1] / "admin"
 SERVICES = ("spry", "wildbloom", "gateway")
+# Link names a failed session attempt with a short lowercase word.
+FAIL_REASON = re.compile(r"[a-z][a-z -]{0,31}")
 STATIC = {
     "/": ("index.html", "text/html; charset=utf-8"),
     "/app.js": ("app.js", "text/javascript; charset=utf-8"),
@@ -102,7 +104,15 @@ def link_status(path):
             or any(type(data.get(key)) is not int or data[key] < 0 for key in fields)
             or not 0 <= data["activeStreams"] <= data["maxStreams"] or data["maxStreams"] == 0):
         return None
-    return {key: data[key] for key in ("peerConnected", *fields)}
+    status = {key: data[key] for key in ("peerConnected", *fields)}
+    # Adapters older than these two fields omit them.
+    if "connectFailures" in data:
+        failures, reason = data["connectFailures"], data.get("lastConnectFailure")
+        if (type(failures) is not int or failures < 0
+                or not (reason is None or isinstance(reason, str) and FAIL_REASON.fullmatch(reason))):
+            return None
+        status.update(connectFailures=failures, lastConnectFailure=reason)
+    return status
 
 
 def wildbloom_status(container):

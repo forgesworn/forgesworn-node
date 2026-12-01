@@ -50,6 +50,36 @@ class LocalLinkStatusTest(unittest.TestCase):
                         self.assertEqual(observed, {k: v for k, v in report.items() if k not in ("private", "role")})
             self.assertIsNone(admin.optional(admin.link_status, path))
 
+    def served(self, report):
+        with tempfile.TemporaryDirectory() as directory:
+            path = str(Path(directory, "status.sock"))
+            with socket.socket(socket.AF_UNIX) as listener:
+                listener.bind(path)
+                listener.listen()
+                def reply():
+                    with listener.accept()[0] as client:
+                        client.sendall(json.dumps(report).encode())
+                worker = threading.Thread(target=reply)
+                worker.start()
+                try:
+                    return admin.link_status(path)
+                finally:
+                    worker.join()
+
+    def test_connect_failures_are_projected_and_checked(self):
+        base = {"role": "home", "peerConnected": False, "activeStreams": 0, "maxStreams": 8,
+                "refusedCapacity": 0, "setupFailures": 0}
+        for failures, reason in ((0, None), (3, "timeout"), (1, "relay")):
+            with self.subTest(reason=reason):
+                observed = self.served({**base, "connectFailures": failures, "lastConnectFailure": reason})
+                self.assertEqual(observed, {**{k: v for k, v in base.items() if k != "role"},
+                                            "connectFailures": failures, "lastConnectFailure": reason})
+        for failures, reason in ((-1, None), ("2", None), (True, None), (1, 7), (1, "<b>x</b>"),
+                                 (1, "x" * 33)):
+            with self.subTest(failures=failures, reason=reason):
+                self.assertIsNone(self.served({**base, "connectFailures": failures,
+                                               "lastConnectFailure": reason}))
+
 
 class HttpProfile(http.server.BaseHTTPRequestHandler):
     def do_GET(self):

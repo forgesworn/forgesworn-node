@@ -66,6 +66,10 @@ function responseDetails(response) {
 export function linkRows(link) {
   return [
     ['Paired edge', link ? (link.peerConnected ? 'Connected' : 'Disconnected') : missing],
+    // Adapters older than these fields do not report them.
+    ['Failed attempts to reach the edge since start', link?.connectFailures],
+    ['Reason for the latest failed attempt', link?.connectFailures === undefined ? undefined
+      : link.lastConnectFailure ?? 'None'],
     ['Home streams in use / cap', link ? `${link.activeStreams} / ${link.maxStreams}` : missing],
     ['Refused at home cap since start', link?.refusedCapacity],
     ['Gateway connections failed since start', link?.setupFailures],
