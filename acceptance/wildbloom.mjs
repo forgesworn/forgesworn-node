@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs'
 import https from 'node:https'
 import http from 'node:http'
 import { createHash, randomBytes } from 'node:crypto'
-import { finalizeEvent } from '../../kithmoot/node_modules/nostr-tools/lib/esm/pure.js'
+import { finalizeEvent } from 'nostr-tools/pure'
 
 const root = new URL('..', import.meta.url).pathname
 const host = 'relay.example.org'
