@@ -232,7 +232,8 @@ Matching files leave active allocations running on all three profiles. If a
 restart fails, rerun the certificate command for your profile to finish it.
 [Link home certificate instructions](docs/link-home.md)
 
-The default Spry image is pinned to the 0.5.0 prerelease. To adopt this default on an
+The default Spry image is pinned to Spry's `main` at commit `70f9228`: the 0.5.0
+prerelease plus a fix that starts TURN on a private test address. To adopt this default on an
 existing installation, copy `SPRY_IMAGE` from `.env.example` into `.env` and run
 `./bin/forgesworn-node up` to recreate the service. Schedule the upgrade between
 calls.
@@ -312,11 +313,9 @@ Test recovery with your room and storage clients after restoring.
 ## Acceptance checks
 
 `acceptance/` holds two end-to-end checks for a disposable default-profile
-node set up on the same host with `--self-signed --public-ip 127.0.0.1`.
-With a private address in this mode, the pinned Spry image never starts
-TURN and refuses pairings. They reach it through 127.0.0.1, trust its
-certificate in `state/tls/` and expect the Compose project name
-`forgesworn-node`.
+node set up on the same host with `--self-signed`. They reach it through
+127.0.0.1, trust its certificate in `state/tls/` and expect the Compose
+project name `forgesworn-node`.
 
 - `api.mjs` creates and claims a pairing, renews a TURN credential across a
   Spry restart, then removes the pairing and expects refusal.
