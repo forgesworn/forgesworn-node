@@ -85,7 +85,7 @@ in
     };
     spryImage = lib.mkOption {
       type = lib.types.str;
-      default = "ghcr.io/forgesworn/spry-standalone@sha256:2fdf9faac59cb4fde7cc22952ff7568ba99bb7866bb53b8fe9fc74a91344a61c";
+      default = "ghcr.io/forgesworn/spry-standalone@sha256:0098757197b5ff404e415f4e7acaa0c4b09cf73c153d8384ca9d636bee75c5f0";
       description = "Spry image name.";
     };
     wokImage = lib.mkOption {
