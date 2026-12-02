@@ -232,8 +232,7 @@ Matching files leave active allocations running on all three profiles. If a
 restart fails, rerun the certificate command for your profile to finish it.
 [Link home certificate instructions](docs/link-home.md)
 
-The default Spry image is pinned to Spry's `main` at commit `70f9228`: the 0.5.0
-prerelease plus a fix that starts TURN on a private test address. To adopt this default on an
+The default Spry image is pinned to the 0.5.1 prerelease. To adopt this default on an
 existing installation, copy `SPRY_IMAGE` from `.env.example` into `.env` and run
 `./bin/forgesworn-node up` to recreate the service. Schedule the upgrade between
 calls.
