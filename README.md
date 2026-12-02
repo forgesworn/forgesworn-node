@@ -312,9 +312,11 @@ Test recovery with your room and storage clients after restoring.
 ## Acceptance checks
 
 `acceptance/` holds two end-to-end checks for a disposable default-profile
-node set up on the same host with `--self-signed`. They reach it through
-127.0.0.1, trust its certificate in `state/tls/` and expect the Compose
-project name `forgesworn-node`.
+node set up on the same host with `--self-signed --public-ip 127.0.0.1`.
+With a private address in this mode, the pinned Spry image never starts
+TURN and refuses pairings. They reach it through 127.0.0.1, trust its
+certificate in `state/tls/` and expect the Compose project name
+`forgesworn-node`.
 
 - `api.mjs` creates and claims a pairing, renews a TURN credential across a
   Spry restart, then removes the pairing and expects refusal.
