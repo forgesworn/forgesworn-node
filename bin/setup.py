@@ -329,7 +329,7 @@ def verify(values, tls_dir=None, ca_file=None):
     link_home = values.get("ROOM_LINK_HOME") == "true"
     managed = link_home or bool(values.get("ROOM_BUNDLE_SHA256"))
     turn_ca_file = ca_file
-    if ca_file is None and (not link_home or tls_dir is not None):
+    if ca_file is None and (tls_dir is not None or values.get("SPRY_LOCAL_TEST") == "true"):
         tls_dir = tls_dir or ROOT / "state" / "tls"
         ca_file = tls_dir / "fullchain.pem"
         turn_ca_file = tls_dir / "turn-fullchain.pem"
@@ -395,7 +395,7 @@ def main():
     parser.add_argument("--room-bundle-sha256", help="the expected SHA-256 of the bundle's release.json")
     parser.add_argument("--shared-proxy", action="store_true", help="use an existing Caddy HTTPS and SNI proxy")
     parser.add_argument("--link-home", action="store_true", help="use an operator-paired Link edge for managed rooms")
-    parser.add_argument("--ca-file", type=Path, help="trust this CA file when verifying a test gateway")
+    parser.add_argument("--ca-file", type=Path, help="use this CA bundle when verifying HTTPS and TURNS")
     parser.add_argument("--self-signed", action="store_true")
     parser.add_argument("--skip-dns-check", action="store_true")
     parser.add_argument("--skip-verify", action="store_true")
@@ -412,6 +412,10 @@ def main():
                     and current.get("ROOM_BUNDLE_SHA256")):
                 warn_link_home_relay_capacity(host, current["ROOM_BUNDLE_SHA256"])
             current["PUBLIC_HOST"] = host
+            if args.self_signed:
+                current["SPRY_LOCAL_TEST"] = "true"
+            elif host != local_host:
+                current.pop("SPRY_LOCAL_TEST", None)
             if args.link_home:
                 current["ROOM_LINK_HOME"] = "true"
             verify(current, ca_file=args.ca_file)

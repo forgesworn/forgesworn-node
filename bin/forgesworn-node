@@ -181,17 +181,29 @@ case "${1:-}" in
     certify|renew)
         need_state
         require_webroot_certificates
+        renewal=--keep-until-expiring
+        if [ "$#" -gt 1 ]; then
+            if [ "$1" != certify ] || [ "$#" -ne 2 ] || [ "$2" != --force-renewal ]; then
+                echo "Usage: $0 certify [--force-renewal] or $0 renew" >&2
+                exit 2
+            fi
+            renewal=--force-renewal
+        fi
         set -a
         . ./.env
         set +a
         if [ "${SHARED_PROXY:-false}" = "true" ]; then
+            if [ "$renewal" = --force-renewal ]; then
+                echo 'Change the certificate issuer in Caddy, then run sync-certs.' >&2
+                exit 1
+            fi
             sync_certs
         else
             . "$ROOT/certbot/reload.sh"
             lock_node_operation "$ROOT"
             if [ "$1" = certify ]; then
                 $COMPOSE run --rm certbot certonly --webroot -w /var/www/certbot \
-                    --cert-name "$PUBLIC_HOST" --keep-until-expiring \
+                    --cert-name "$PUBLIC_HOST" "$renewal" \
                     -d "$PUBLIC_HOST" -d "turn.$PUBLIC_HOST" -d "$ADMIN_HOST" \
                     --agree-tos --email "$ACME_EMAIL" --non-interactive
             else
