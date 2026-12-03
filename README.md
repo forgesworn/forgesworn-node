@@ -59,9 +59,11 @@ to edit allocation limits, origins or image settings. Do not use
 
 For unattended setup, the same command accepts `--public-host`, `--public-ip`,
 `--owner-key`, `--control-relays`, `--acme-email` and `--non-interactive`.
-Use `./bin/forgesworn-node verify` to repeat the endpoint checks. The TLS/443
-probe requests a STUN Binding response using the TURN hostname. Prove media
-relay with an authenticated call from a separate network.
+Use `./bin/forgesworn-node verify` to repeat the endpoint checks with the
+system's trusted CA store. For a private CA, pass `verify --ca-file /path/to/root-ca.pem`.
+Local self-signed fixtures can use `verify --self-signed`. The TLS/443 probe
+requests a STUN Binding response using the TURN hostname. Prove media relay
+with an authenticated call from a separate network.
 
 ## Managed KithMoot rooms
 
@@ -248,6 +250,22 @@ state directories are mode 0700. Secret and private-key files beneath them are
 mode 0644 so Docker's bind-mounted secrets remain readable by that uid; do not
 broaden the containing directory permissions. Host networking reduces
 network-namespace isolation; the host firewall remains an exposure boundary.
+
+### Use another certificate authority on the dedicated gateway
+
+Certbot defaults to Let's Encrypt. To use another issuer that supports ACME
+HTTP-01 and issues a certificate for all your configured names, set `server`
+to its ACME directory URL in `state/letsencrypt/cli.ini`. Add the issuer's
+external account binding settings there if required. Keep this file private.
+Choose an issuer trusted by the devices that use the node.
+[Certbot configuration guide](https://eff-certbot.readthedocs.io/en/stable/using.html#changing-the-acme-server)
+
+For an existing node, run `./bin/forgesworn-node certify --force-renewal` once
+between calls, then run `./bin/forgesworn-node verify`. This requests the new
+certificate before installing it, keeps the same hostnames and room identity,
+and restarts the gateway and Spry. The existing `renew` timer can continue to
+run with the new issuer configuration. For a fresh installation, configure
+`cli.ini` before running `setup` and let it obtain the first certificate.
 
 ## Privacy and scope
 

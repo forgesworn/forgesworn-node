@@ -461,12 +461,19 @@ store and rejected the public issuer. On the Ubuntu replacement,
 public API, readiness, Wok WebSocket, Wildbloom health and trusted TURN/TLS
 checks.
 
-Losing the hostname or service identity still needs a keeper-authorised
-route that saved clients can discover with the old route unreachable.
+Relay IP rebinding requires the original hostname. A saved managed room
+pins the signed room descriptor, including its origin and service key. The
+ordinary-room move flow announces its signed destination through the source
+room's live control channel. Recovery after loss of the original hostname
+or service identity needs a keeper-authorised destination that saved clients
+can verify and discover while the source is unreachable.
+
 The public drill used two locations under one hosting account and retained
-Cloudflare DNS and Let's Encrypt. Recovery from losing those services,
-physical GrapheneOS and installation through the Zapstore app remain to
-be qualified.
+Cloudflare DNS and Let's Encrypt. Qualifying DNS-provider loss requires
+serving the original hostnames from independent authoritative DNS and checking
+resolution and recovery with existing clients. Public issuer replacement,
+loss of the hosting account, physical GrapheneOS, and installation through
+the Zapstore app also remain unqualified.
 
 ## Prove the setup
 

@@ -103,9 +103,9 @@ esac
 ''')
         docker.chmod(0o700)
 
-    def run_certificate_command(self, command):
+    def run_certificate_command(self, *args):
         return subprocess.run(
-            ["sh", str(self.root / "bin" / "forgesworn-node"), command],
+            ["sh", str(self.root / "bin" / "forgesworn-node"), *args],
             env={**os.environ, "PATH": f"{self.root}:{os.environ['PATH']}"},
             text=True, capture_output=True,
         )
@@ -123,6 +123,29 @@ esac
         for name in self.files:
             self.assertEqual((self.tls / name).read_bytes(),
                              (self.lineage / name.removeprefix("turn-")).read_bytes())
+
+    def test_certify_can_replace_an_unexpired_certificate_after_changing_issuer(self):
+        result = self.run_certificate_command("certify", "--force-renewal")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        acquire, install, restart = result.stdout.splitlines()
+        self.assertIn("--cert-name node.example.org --force-renewal", acquire)
+        self.assertNotIn("--keep-until-expiring", acquire)
+        self.assertIn("RENEWED_LINEAGE=/etc/letsencrypt/live/node.example.org", install)
+        self.assertEqual(restart, "compose --env-file .env restart spry gateway")
+
+    def test_forced_replacement_requires_dedicated_certify(self):
+        for args in (("renew", "--force-renewal"), ("certify", "--server", "https://ca.example.org/dir")):
+            with self.subTest(args=args):
+                result = self.run_certificate_command(*args)
+                self.assertEqual(result.returncode, 2, result.stderr)
+                self.assertEqual(result.stdout, "")
+
+        with (self.root / ".env").open("a") as config:
+            config.write("SHARED_PROXY=true\n")
+        result = self.run_certificate_command("certify", "--force-renewal")
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertIn("Caddy", result.stderr)
+        self.assertEqual(result.stdout, "")
 
     def test_no_change_keeps_the_certificate_files_and_services_in_place(self):
         result = self.run_certificate_command("certify")
@@ -344,6 +367,49 @@ class ValidationTest(unittest.TestCase):
         with mock.patch.object(setup, "request", side_effect=response), \
              self.assertRaisesRegex(RuntimeError, "exposed the private Wildbloom path /healthz"):
             setup.verify(configuration)
+
+    def test_verify_selects_trust_for_https_and_turn(self):
+        host = "node.example.org"
+        tls = ROOT / "state" / "tls"
+        private_ca = Path("/operator/root-ca.pem")
+        cases = (
+            ({}, None, None, None),
+            ({"ROOM_LINK_HOME": "true"}, None, None, None),
+            ({"SPRY_LOCAL_TEST": "true"}, None, tls / "fullchain.pem", tls / "turn-fullchain.pem"),
+            ({"SPRY_LOCAL_TEST": "true"}, private_ca, private_ca, private_ca),
+        )
+        for profile, ca_file, https_ca, turn_ca in cases:
+            with self.subTest(profile=profile, ca_file=ca_file):
+                configuration = {
+                    **profile, "PUBLIC_HOST": host, "ROOM_BUNDLE_SHA256": "ab" * 32,
+                }
+                responses = {"/v1/pairings/claim": 404, "/node/v1/claim": 401, "/events": 101}
+                if profile.get("ROOM_LINK_HOME") == "true":
+                    responses["/node/v1/status"] = 403
+                else:
+                    responses["/healthz"] = 200
+
+                def response(_host, _port, path, _ca, *_args, **kwargs):
+                    return 200 if "expected_json" in kwargs else responses.get(path, 404)
+
+                with mock.patch.object(setup, "request", side_effect=response) as request, \
+                     mock.patch.object(setup, "verify_turn_tls") as turn, \
+                     mock.patch("sys.stdout", new_callable=io.StringIO):
+                    setup.verify(configuration, ca_file=ca_file)
+
+                self.assertTrue(request.call_args_list)
+                self.assertTrue(all(call.args[3] == https_ca for call in request.call_args_list))
+                turn.assert_called_once_with("turn." + host, turn_ca)
+
+    def test_remote_verify_does_not_use_the_local_fixture_certificates(self):
+        with tempfile.TemporaryDirectory() as directory:
+            env = Path(directory) / ".env"
+            env.write_text("PUBLIC_HOST=local.example.org\nSPRY_LOCAL_TEST=true\n")
+            argv = ["setup.py", "verify", "--public-host", "remote.example.org"]
+            with mock.patch.object(sys, "argv", argv), \
+                 mock.patch.object(setup, "ENV", env), mock.patch.object(setup, "verify") as verify:
+                setup.main()
+            self.assertEqual(verify.call_args.args[0], {"PUBLIC_HOST": "remote.example.org"})
 
     def test_turn_verification_checks_stun_over_the_tls_connection(self):
         host = "turn.relay.example.org"
