@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 import argparse
+from functools import partial
 import http.client
 import ipaddress
 import json
@@ -249,14 +250,12 @@ def check_link_home(address):
 def request(host, port, path, ca_file, method="GET", body=None, headers=None,
             connect_host=None, expected_json=None):
     context = ssl.create_default_context(cafile=os.fspath(ca_file) if ca_file is not None else None)
-    if connect_host:
-        connection = http.client.HTTPConnection(host, port, timeout=10)
-        raw = socket.create_connection((connect_host, port), timeout=10)
-        connection.sock = context.wrap_socket(raw, server_hostname=host)
-    else:
-        connection = http.client.HTTPSConnection(host, port, timeout=10, context=context)
+    connection = http.client.HTTPSConnection(host, port, timeout=10, context=context)
     headers = {"Content-Type": "application/json"} if body is not None else (headers or {})
     try:
+        if connect_host:
+            with socket.create_connection((connect_host, port), timeout=10) as raw:
+                connection.sock = context.wrap_socket(raw, server_hostname=host)
         connection.request(method, path, body=body, headers=headers)
         response = connection.getresponse()
         data = response.read(1024)
@@ -274,12 +273,12 @@ def request(host, port, path, ca_file, method="GET", body=None, headers=None,
         connection.close()
 
 
-def verify_turn_tls(host, ca_file):
+def verify_turn_tls(host, ca_file, connect_host=None):
     header = struct.Struct("!HHI12s")
     cookie = 0x2112A442
     transaction = os.urandom(12)
     context = ssl.create_default_context(cafile=os.fspath(ca_file) if ca_file is not None else None)
-    with socket.create_connection((host, 443), timeout=10) as raw:
+    with socket.create_connection((connect_host or host, 443), timeout=10) as raw:
         with context.wrap_socket(raw, server_hostname=host) as tls:
             tls.sendall(header.pack(0x0001, 0, cookie, transaction))
             with tls.makefile("rb") as reply:
@@ -324,7 +323,7 @@ def warn_link_home_relay_capacity(host, manifest):
               file=sys.stderr)
 
 
-def verify(values, tls_dir=None, ca_file=None):
+def verify(values, tls_dir=None, ca_file=None, connect_ip=None):
     host = values["PUBLIC_HOST"]
     link_home = values.get("ROOM_LINK_HOME") == "true"
     managed = link_home or bool(values.get("ROOM_BUNDLE_SHA256"))
@@ -333,60 +332,63 @@ def verify(values, tls_dir=None, ca_file=None):
         tls_dir = tls_dir or ROOT / "state" / "tls"
         ca_file = tls_dir / "fullchain.pem"
         turn_ca_file = tls_dir / "turn-fullchain.pem"
+    public_request = partial(request, host, 443, ca_file=ca_file, connect_host=connect_ip)
     for path in ("/", "/v1/status", "/v1/public/credentials", "/v1/owner/stats"):
-        if request(host, 443, path, ca_file) != 404:
+        if public_request(path) != 404:
             raise RuntimeError(f"public gateway did not hide {path}")
     if link_home:
         for path in ("/healthz", "/upload", "/mirror", "/list/" + "0" * 64):
-            if request(host, 443, path, ca_file) != 404:
+            if public_request(path) != 404:
                 raise RuntimeError(f"Link edge exposed the private Wildbloom path {path}")
-    elif request(host, 443, "/healthz", ca_file) != 200:
+    elif public_request("/healthz") != 200:
         raise RuntimeError("Wildbloom health is unavailable")
-    if request(host, 443, "/" + "0" * 64, ca_file) != 404:
+    if public_request("/" + "0" * 64) != 404:
         raise RuntimeError("an unknown blob was not refused")
     if managed:
-        request(host, 443, "/node/v1/info", ca_file, expected_json={
+        public_request("/node/v1/info", expected_json={
             "profile": "kithmoot-node/1", "origin": f"https://{host}",
             "relay": f"wss://{host}/events", "calls": "relay-only", "files": "off",
         })
         if link_home:
-            if request(host, 443, "/node/v1/status", ca_file) != 403:
+            if public_request("/node/v1/status") != 403:
                 raise RuntimeError("Link edge exposed unsigned room status")
         else:
-            request(host, 443, "/node/v1/status", ca_file, expected_json={"ready": True})
-        if request(host, 443, "/node/v1/claim", ca_file, "POST", "{}") != 401:
+            public_request("/node/v1/status", expected_json={"ready": True})
+        if public_request("/node/v1/claim", method="POST", body="{}") != 401:
             raise RuntimeError("unsigned room pairing was not refused")
-        if request(host, 443, "/v1/pairings/claim", ca_file, "POST", "{}") != 404:
+        if public_request("/v1/pairings/claim", method="POST", body="{}") != 404:
             raise RuntimeError("legacy pairing is publicly reachable in managed rooms")
-        if request(host, 443, "/events", ca_file, headers={
+        if public_request("/events", headers={
             "Upgrade": "websocket", "Connection": "Upgrade", "Sec-WebSocket-Version": "13",
             "Sec-WebSocket-Key": "dGhlIHNhbXBsZSBub25jZQ==",
         }) != 101:
             raise RuntimeError("managed Wok WebSocket is unavailable")
     else:
-        if request(host, 443, "/v1/pairings/claim", ca_file, "POST", "{}") != 401:
+        if public_request("/v1/pairings/claim", method="POST", body="{}") != 401:
             raise RuntimeError("unsigned pairing was not refused")
-        if request(host, 443, "/v1/pairings", ca_file, "POST", "{}") != 404:
+        if public_request("/v1/pairings", method="POST", body="{}") != 404:
             raise RuntimeError("owner pairing creation is publicly reachable")
-        if request(host, 443, "/events", ca_file, headers={"Accept": "application/nostr+json"}) != 200:
+        if public_request("/events", headers={"Accept": "application/nostr+json"}) != 200:
             raise RuntimeError("authenticated Wok relay information is unavailable")
         admin_bind = values.get("ADMIN_BIND", "127.0.0.1")
         if request(host, 8443, "/", ca_file, connect_host=admin_bind) != 200:
             raise RuntimeError("private owner UI did not answer")
-    verify_turn_tls("turn." + host, turn_ca_file)
+    verify_turn_tls("turn." + host, turn_ca_file, connect_host=connect_ip)
     if link_home:
         print("Verified the Link edge's restricted room API, Wok WebSocket and trusted TURNS on 443.")
     elif managed:
         print("Verified managed room readiness, restricted public API, Wok WebSocket, Wildbloom health and trusted TURNS on 443.")
     else:
         print("Verified public API restrictions, Wok relay information, Wildbloom health, private owner UI and trusted TURNS on 443.")
+    if connect_ip:
+        print(f"Checked public HTTPS and TURNS directly at {connect_ip}. Run verify again after updating DNS.")
 
 
 def main():
     parser = argparse.ArgumentParser(description="Guided standalone ForgeSworn node setup")
     parser.add_argument("command", nargs="?", choices=("setup", "verify"), default="setup")
     parser.add_argument("--public-host")
-    parser.add_argument("--public-ip")
+    parser.add_argument("--public-ip", help="IPv4 address to configure in setup or probe directly in verify")
     parser.add_argument("--owner-key")
     parser.add_argument("--control-relays")
     parser.add_argument("--acme-email")
@@ -408,6 +410,10 @@ def main():
             host = hostname(args.public_host) if args.public_host else local_host
             if not host:
                 parser.error("provide --public-host or a configured .env for verification")
+            try:
+                connect_ip = public_ip(args.public_ip, True) if args.public_ip is not None else None
+            except ValueError:
+                parser.error("--public-ip requires an IPv4 address")
             if (host == local_host and current.get("ROOM_LINK_HOME") == "true"
                     and current.get("ROOM_BUNDLE_SHA256")):
                 warn_link_home_relay_capacity(host, current["ROOM_BUNDLE_SHA256"])
@@ -418,7 +424,7 @@ def main():
                 current.pop("SPRY_LOCAL_TEST", None)
             if args.link_home:
                 current["ROOM_LINK_HOME"] = "true"
-            verify(current, ca_file=args.ca_file)
+            verify(current, ca_file=args.ca_file, connect_ip=connect_ip)
         except (OSError, RuntimeError, ValueError) as error:
             parser.exit(1, f"Verification failed: {error}\n")
         return

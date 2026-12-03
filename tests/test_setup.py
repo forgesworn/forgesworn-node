@@ -268,7 +268,7 @@ class ValidationTest(unittest.TestCase):
                 verify.assert_called_once_with({
                     "PUBLIC_HOST": host, "ROOM_LINK_HOME": "true", "ROOM_BUNDLE_SHA256": digest,
                     "SPRY_RELAY_PORTS": setting,
-                }, ca_file=None)
+                }, ca_file=None, connect_ip=None)
                 self.assertEqual(env.read_text(), original)
                 if warning:
                     self.assertIn(warning, stderr.getvalue())
@@ -361,7 +361,7 @@ class ValidationTest(unittest.TestCase):
     def test_link_home_verifier_refuses_a_public_wildbloom_health_route(self):
         configuration = {"ROOM_LINK_HOME": "true", "PUBLIC_HOST": "node.example.org"}
 
-        def response(_host, _port, path, _ca):
+        def response(_host, _port, path, **_kwargs):
             return 200 if path == "/healthz" else 404
 
         with mock.patch.object(setup, "request", side_effect=response), \
@@ -389,7 +389,7 @@ class ValidationTest(unittest.TestCase):
                 else:
                     responses["/healthz"] = 200
 
-                def response(_host, _port, path, _ca, *_args, **kwargs):
+                def response(_host, _port, path, **kwargs):
                     return 200 if "expected_json" in kwargs else responses.get(path, 404)
 
                 with mock.patch.object(setup, "request", side_effect=response) as request, \
@@ -398,8 +398,8 @@ class ValidationTest(unittest.TestCase):
                     setup.verify(configuration, ca_file=ca_file)
 
                 self.assertTrue(request.call_args_list)
-                self.assertTrue(all(call.args[3] == https_ca for call in request.call_args_list))
-                turn.assert_called_once_with("turn." + host, turn_ca)
+                self.assertTrue(all(call.kwargs["ca_file"] == https_ca for call in request.call_args_list))
+                turn.assert_called_once_with("turn." + host, turn_ca, connect_host=None)
 
     def test_remote_verify_does_not_use_the_local_fixture_certificates(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -410,6 +410,46 @@ class ValidationTest(unittest.TestCase):
                  mock.patch.object(setup, "ENV", env), mock.patch.object(setup, "verify") as verify:
                 setup.main()
             self.assertEqual(verify.call_args.args[0], {"PUBLIC_HOST": "remote.example.org"})
+
+    def test_verify_can_check_the_same_hostnames_at_a_replacement_address(self):
+        host, target = "node.example.org", "192.0.2.25"
+        ca_file = Path("/operator/ca.pem")
+        profile = f"PUBLIC_HOST={host}\nPUBLIC_IP=192.0.2.10\nROOM_BUNDLE_SHA256={'ab' * 32}\n"
+        statuses = {"/healthz": 200, "/node/v1/info": 200, "/node/v1/status": 200,
+                    "/node/v1/claim": 401, "/events": 101}
+
+        def response(_host, _port, path, *_args, **_kwargs):
+            return statuses.get(path, 404)
+
+        with tempfile.TemporaryDirectory() as directory:
+            env = Path(directory) / ".env"
+            env.write_text(profile)
+            argv = ["setup.py", "verify", "--public-ip", target, "--ca-file", str(ca_file)]
+            with mock.patch.object(sys, "argv", argv), mock.patch.object(setup, "ENV", env), \
+                 mock.patch.object(setup, "request", side_effect=response) as request, \
+                 mock.patch.object(setup, "verify_turn_tls") as turn, \
+                 mock.patch("sys.stdout", new_callable=io.StringIO) as stdout:
+                setup.main()
+
+            self.assertEqual(env.read_text(), profile)
+        self.assertTrue(request.call_args_list)
+        for call in request.call_args_list:
+            self.assertEqual(call.args[:2], (host, 443))
+            self.assertEqual(call.kwargs["connect_host"], target)
+            self.assertEqual(call.kwargs["ca_file"], ca_file)
+        turn.assert_called_once_with("turn." + host, ca_file, connect_host=target)
+        self.assertIn(target, stdout.getvalue())
+
+    def test_verify_rejects_non_ipv4_overrides_before_probing(self):
+        for address in ("replacement.example.org", "2001:db8::1", "192.0.2.300"):
+            with self.subTest(address=address):
+                argv = ["setup.py", "verify", "--public-host", "node.example.org", "--public-ip", address]
+                with mock.patch.object(sys, "argv", argv), mock.patch.object(setup, "read_env", return_value={}), \
+                     mock.patch.object(setup, "verify") as verify, \
+                     mock.patch("sys.stderr", new_callable=io.StringIO) as stderr, self.assertRaises(SystemExit):
+                    setup.main()
+                verify.assert_not_called()
+                self.assertIn("IPv4 address", stderr.getvalue())
 
     def test_turn_verification_checks_stun_over_the_tls_connection(self):
         host = "turn.relay.example.org"
