@@ -1,5 +1,6 @@
 """Offline restore transaction for the node's host state and profile volumes."""
 
+from ipaddress import IPv4Address
 import json
 import os
 from pathlib import Path
@@ -15,6 +16,7 @@ from operation_lock import OperationConflict, node_operation
 
 
 IMAGE = "debian:trixie-slim@sha256:a72b4433de1cf7d6bae0c4cee74d0547f58601a643b3375f070c51600d63b6b2"
+MANAGED_CONFIGURATION = "spry/managed/node.json"
 
 
 def sync_dir(directory):
@@ -54,11 +56,11 @@ class Restore:
         self.journal = self.work / "transaction.json"
         self.record = {}
 
-    def run(self, *args, capture=False):
+    def run(self, *args, capture=False, data=None):
         # A surviving Compose or helper client keeps the lock across a killed
         # controller. Recovery can then quiesce a detached Docker helper.
         return subprocess.run(args, cwd=self.root, check=True, text=True,
-                              stdout=subprocess.PIPE if capture else None,
+                              stdout=subprocess.PIPE if capture else None, input=data,
                               pass_fds=(self.lock,)).stdout
 
     def save(self, phase):
@@ -72,9 +74,11 @@ class Restore:
         self.record = updated
         sync_dir(self.work)
 
-    def helper(self, mounts, script, *args):
-        self.run("docker", "run", "--rm", "--network", "none", "--read-only",
-                 "--name", self.record["id"], *mounts, IMAGE, "sh", "-ec", script, "sh", *args)
+    def helper(self, mounts, script, *args, capture=False, data=None):
+        stdin = ["-i"] if data is not None else []
+        return self.run("docker", "run", "--rm", "--network", "none", "--read-only", *stdin,
+                        "--name", self.record["id"], *mounts, IMAGE, "sh", "-ec", script, "sh", *args,
+                        capture=capture, data=data)
 
     def require_idle_certificates(self, project):
         # A one-off Certbot container can outlive a killed Compose client.
@@ -89,7 +93,7 @@ class Restore:
     def layout(self):
         config = json.loads(self.run(*self.compose, "config", "--format", "json", capture=True))
         entries = ["spry", "wildbloom"] if self.managed else ["spry", "wildbloom", "wok"]
-        return config["name"], {entry: config["volumes"][entry + "-state"]["name"] for entry in entries}
+        return config, {entry: config["volumes"][entry + "-state"]["name"] for entry in entries}
 
     def mounts(self, entries, readonly=False):
         result = []
@@ -131,8 +135,8 @@ class Restore:
         self.stop_helper()
         phase = self.record["phase"]
         if phase in ("stopping", "replacing"):
-            project, volumes = self.layout()
-            if project != self.record["project"] or volumes != self.record["volumes"]:
+            config, volumes = self.layout()
+            if config["name"] != self.record["project"] or volumes != self.record["volumes"]:
                 raise ValueError("Restore the original Compose project and profile before recovery")
         if phase == "replacing":
             self.run(*self.compose, "down")
@@ -172,14 +176,15 @@ class Restore:
         else:
             print("Recovery complete. Original state and service selection retained.")
 
-    def restore(self, source):
+    def restore(self, source, rebind_relay_ip=False):
         backups = self.root / "backup"
         if not source:
             candidates = list(backups.glob("forgesworn-node-*.tar.enc"))
             if not candidates:
                 raise ValueError("No backup archive found")
             source = max(candidates, key=lambda path: path.stat().st_mtime)
-        project, volumes = self.layout()
+        config, volumes = self.layout()
+        project = config["name"]
         self.require_idle_certificates(project)
         self.work.mkdir(mode=0o700)
         sync_dir(backups)
@@ -193,6 +198,10 @@ class Restore:
             validate_archive(archive, self.managed)
             self.stage_archive(archive)
             archive.unlink()
+            if rebind_relay_ip:
+                environment = config["services"]["spry"]["environment"]
+                self.rebind_staged_relay_ip(environment)
+                self.require_matching_running_relay(environment)
             if os.getenv("FORGESWORN_RESTORE_YES") != "1":
                 if input(f"Restore {source} and replace current state? [y/N] ").lower() != "y":
                     raise ValueError("Restore cancelled")
@@ -233,7 +242,7 @@ class Restore:
     def stage_archive(self, archive):
         required = [f"state/tls/{prefix}{name}.pem" for prefix in ("", "turn-")
                     for name in ("fullchain", "privkey")]
-        required += ["spry/managed/node.json"] if self.managed else ["state/wokd.toml", "state/spry-turn-secret"]
+        required += [MANAGED_CONFIGURATION] if self.managed else ["state/wokd.toml", "state/spry-turn-secret"]
         # Extract with just the empty staging volume writable. Verify resolved
         # links in the extracted tree, including chains of relative links.
         self.helper(["-v", f"{archive}:/archive:ro", "-v", f"{self.stage}:/stage"],
@@ -252,8 +261,47 @@ class Restore:
                         case "$target" in "/stage/$top"|"/stage/$top/"*) ;; *) exit 1 ;; esac
                     done' sh {} +''', "managed" if self.managed else "default", *required)
 
+    def rebind_staged_relay_ip(self, environment):
+        # Stage the change before stopping the current services. The original
+        # archive, rollback snapshot and normal managed startup check stay intact.
+        address = IPv4Address(environment.get("PUBLIC_IP", ""))
+        if not address.is_global or address.is_multicast:
+            raise ValueError("Relay IP rebinding requires a globally reachable PUBLIC_IP")
+        path = "/stage/" + MANAGED_CONFIGURATION
+        contents = self.helper(["-v", f"{self.stage}:/stage:ro"], '''
+            test ! -L /stage/spry && test ! -L /stage/spry/managed && test ! -L "$1" || exit 1
+            test -f "$1" && test "$(stat -c %s "$1")" -le 65536 || exit 1
+            cat "$1"''', path, capture=True)
+        saved = json.loads(contents)
+        if (not isinstance(saved, dict) or saved.get("v") != 1 or saved.get("hosting") != "rented"
+                or "publicIp" in saved or not isinstance(saved.get("relayIp"), str)):
+            raise ValueError("Relay IP rebinding requires a standalone managed-room backup")
+        if not saved.get("host") or saved["host"] != environment.get("PUBLIC_HOST"):
+            raise ValueError("Relay IP rebinding requires the backup's PUBLIC_HOST on the destination")
+        if saved["relayIp"] == str(address):
+            return
+        saved["relayIp"] = str(address)
+        self.helper(["-v", f"{self.stage}:/stage"], '''
+            tmp=$(mktemp "$1.XXXXXX")
+            trap 'rm -f "$tmp"' EXIT
+            cat > "$tmp"
+            chown --reference="$1" "$tmp"
+            chmod --reference="$1" "$tmp"
+            mv -T "$tmp" "$1"''', path, data=json.dumps(saved, indent=2) + "\n")
+
+    def require_matching_running_relay(self, environment):
+        # Rollback recreates the previous services using the destination Compose
+        # configuration. A live node using an earlier IP could not restart.
+        running = self.run(*self.compose, "ps", "-q", "--status", "running", "spry", capture=True).split()
+        for container in running:
+            configured = json.loads(self.run("docker", "inspect", "--format", "{{json .Config.Env}}",
+                                             container, capture=True))
+            if any(f"{key}={environment[key]}" not in configured for key in ("PUBLIC_HOST", "PUBLIC_IP")):
+                raise ValueError("The running managed node uses a different PUBLIC_HOST or PUBLIC_IP. "
+                                 "Run the restore on the replacement installation.")
+
     def services(self, *flags):
-        return self.run(*self.compose, "ps", *flags, "--services", capture=True).splitlines()
+        return self.run(*self.compose, "ps", *flags, "--services", capture=True).split()
 
 
 def main():
@@ -261,14 +309,17 @@ def main():
     root = Path(root)
     backup = root / "backup"
     recovery = command == "restore" and source == "--recover"
-    with node_operation(root, recovery=recovery, allow_incomplete_tls=command == "restore") as lock:
+    rebind_relay_ip = command == "restore-rebind-relay-ip"
+    if rebind_relay_ip and not manifest:
+        raise ValueError("--rebind-relay-ip requires the managed-room profile")
+    with node_operation(root, recovery=recovery, allow_incomplete_tls=command != "backup") as lock:
         backup.mkdir(mode=0o700, exist_ok=True)
         operation = Restore(root, bool(manifest), compose, lock)
-        if command == "restore" and source == "--recover":
+        if recovery:
             operation.recover()
         elif command == "backup":
-            project, volumes = operation.layout()
-            operation.require_idle_certificates(project)
+            config, volumes = operation.layout()
+            operation.require_idle_certificates(config["name"])
             if (root / "state/tls/.restart-pending").exists():
                 raise ValueError("Certificate publication or restart is unfinished. Reconcile the installed "
                                  "certificate and key pairs with your issued lineage, then run the profile’s "
@@ -283,7 +334,7 @@ def main():
                           'shift 3; . "$ROOT/bin/backup.sh"; backup_create_locked "$@"',
                           "sh", str(root), manifest, shlex.join(compose), *volumes.values())
         else:
-            operation.restore(source)
+            operation.restore(source, rebind_relay_ip=rebind_relay_ip)
 
 
 if __name__ == "__main__":

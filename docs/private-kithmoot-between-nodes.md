@@ -343,6 +343,58 @@ Members must still be able to obtain the signed app and room route through
 another source they control. A backup on the same provider helps with a disk
 failure. The provider-loss test requires an independent copy and route.
 
+### 3 December 2026 recovery drill
+
+This isolated Docker trial used two independently paired test operators on one
+ARM64 host, ForgeSworn Node `3954811b6`, KithMoot SDK `945ba35f3`, and the
+KithMoot Node RC1 managed bundle with manifest SHA-256
+`2a5b6d8eeb193261d4b20067de4e68db418be62c0955da73f9e8ba7cf5f884fd`.
+The replacement booted from a verified copy of the bundle mounted into a
+cached container image. The mirror was staged before the simulated outage.
+
+| Check | Result |
+| --- | --- |
+| Android from an independent copy | A network-isolated mirror supplied both APKs and the signed release manifest. Verification accepted the original manifest, rejected a modified copy and checked the APK digest and signing certificate. An offline Android API 35 emulator installed production `0.6.203` (226), then upgraded in place to `0.6.204` (227) with the original install time preserved. |
+| Public Android copies | Zapstore's signed catalogue resolved to the same `0.6.204` APK as the GitHub release. Both public downloads matched SHA-256 `8f36847a378766d6dc75294aa4e4543b7a79dfce03dcc3f40276d0b358078a14`. GitHub also served exact copies of the direct release manifest and signature from the pinned KithMoot revision. [Android release](https://github.com/forgesworn/kithmoot-android/releases/tag/v0.6.204) · [Zapstore APK](https://cdn.zapstore.dev/8f36847a378766d6dc75294aa4e4543b7a79dfce03dcc3f40276d0b358078a14.apk) · [Signed manifest and signature](https://github.com/forgesworn/kithmoot/tree/945ba35f36da5ad4ed96473eb84fb7ec38ea2276/site) |
+| Existing room on a new hostname and identity | The original node and HTTPS route were removed from the fixture network. The fresh replacement paired successfully. The saved room contacted only the original signed origin and ignored an unsigned substitution. The cold copy of the original state also refused startup with the changed managed configuration. |
+| Original hostname with a new relay IP | Startup refused the copied room state even though it retained the original hostname and service identity. The managed configuration check requires the original advertised relay IP. |
+| Cold rehome with the established settings | A new container using the copied state, original hostname and advertised relay IP recovered the same service identity. Two active devices used fresh authenticated connections to decrypt retained chat and exchange a new encrypted message. Spry accepted a fresh UDP TURN allocation. The revoked device stayed removed and Spry refused its previously issued credentials while they were still unexpired. |
+
+The room trial copied a stopped test data volume. The separate CLI backup and
+restore suite passed all seven tests on the same checkout, including the
+encrypted archive restore on a fresh installation.
+
+```sh
+FORGESWORN_TEST_DOCKER=1 python3 -B -m unittest discover -s tests -p test_backup.py -v
+```
+
+The current direct Android updater uses one origin for the manifest, signature
+and APK. The published Android alternative distributes the signed APK. The
+public ForgeSworn Node RC1 release has no managed bundle attached, so the staged
+mirror's copy is a prerequisite for this restore drill. [Direct updater source](https://github.com/forgesworn/kithmoot-android/blob/a3d6a9a48554ecc7a28a67a7a33bcfaf4e559b11/app/src/main/kotlin/dev/forgesworn/kithmoot/update/UpdateFlow.kt#L42) · [Node RC1 release](https://github.com/forgesworn/forgesworn-node/releases/tag/v0.1.0-rc.1)
+
+### Relay IP restore follow-up
+
+A follow-up used the same ARM64 managed bundle and KithMoot SDK, this time with
+two Compose installations on distinct isolated subnets. The original booted
+with relay IP `192.0.1.243`, wrote encrypted chat and issued TURN credentials.
+The CLI made an encrypted backup, then the original containers and their
+network were removed. Ordinary restore refused the changed IP
+and rolled the replacement back to an empty installation.
+
+`restore --rebind-relay-ip` then loaded the same archive on the replacement
+with the original hostname and service key. Spry accepted a fresh UDP TURN
+allocation that advertised `192.0.1.251`. Two active devices decrypted
+retained chat and exchanged a new message through fresh authenticated WSS
+connections. The removed device stayed revoked and its unexpired TURN
+credentials were refused. [Replacement IPv4 restore](../README.md#restore-managed-rooms-on-a-replacement-ipv4-address)
+
+Losing the hostname or service identity still needs a keeper-authorised
+route that saved clients can discover with the old route unreachable.
+Independent hosts and real DNS cutover, private files, relayed call media,
+app reconnection, physical GrapheneOS and installing through the Zapstore
+app remain to be qualified.
+
 ## Prove the setup
 
 The standalone Docker trial used KithMoot node `0.1.0-rc.1` on Linux ARM64

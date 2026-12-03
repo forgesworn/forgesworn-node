@@ -109,5 +109,14 @@ backup_create() {
 }
 
 backup_restore() {
-    exec python3 "$ROOT/bin/backup-state.py" "$ROOT" "$ROOM_MANIFEST" restore "${1:-}" $COMPOSE
+    command=restore
+    if [ "${1:-}" = --rebind-relay-ip ]; then
+        command=restore-rebind-relay-ip
+        shift
+    fi
+    if [ "$#" -gt 1 ] || { [ "$command" != restore ] && [ "${1:-}" = --recover ]; }; then
+        echo 'Usage: restore [--rebind-relay-ip] [archive] or restore --recover' >&2
+        exit 2
+    fi
+    exec python3 "$ROOT/bin/backup-state.py" "$ROOT" "$ROOM_MANIFEST" "$command" "${1:-}" $COMPOSE
 }
