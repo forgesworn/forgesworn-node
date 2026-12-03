@@ -1,5 +1,6 @@
 """Run the disposable Docker restore tests with FORGESWORN_TEST_DOCKER=1."""
 import io
+import json
 import os
 from pathlib import Path
 import shutil
@@ -12,6 +13,9 @@ import uuid
 
 SOURCE = Path(__file__).resolve().parents[1]
 IMAGE = "debian:trixie-slim@sha256:a72b4433de1cf7d6bae0c4cee74d0547f58601a643b3375f070c51600d63b6b2"
+ROOM_HOST = "rooms.example.org"
+OLD_RELAY_IP = "192.0.1.243"
+NEW_RELAY_IP = "192.0.1.246"
 
 
 @unittest.skipUnless(os.environ.get("FORGESWORN_TEST_DOCKER") == "1", "disposable Docker fixtures")
@@ -35,7 +39,9 @@ class RestoreTest(unittest.TestCase):
         return result
 
     def install(self, managed):
-        (self.root / ".env").write_text("ROOM_BUNDLE_SHA256=fixture\n" if managed else "")
+        (self.root / ".env").write_text(
+            f"ROOM_BUNDLE_SHA256=fixture\nPUBLIC_HOST={ROOM_HOST}\nPUBLIC_IP={NEW_RELAY_IP}\n" if managed else ""
+        )
         if managed:
             self.entries = ("spry", "wildbloom")
             (self.root / "compose.rooms.yaml").write_text("services: {}\n")
@@ -51,8 +57,9 @@ class RestoreTest(unittest.TestCase):
         mounts = "".join(f"      - {entry}-state:/{entry}\n" for entry in self.entries)
         volumes = "".join(f"  {entry}-state: {{}}\n" for entry in self.entries)
         (self.root / "compose.yaml").write_text(
-            f"name: {self.project}\nservices:\n  fixture:\n    image: {IMAGE}\n"
+            f"name: {self.project}\nservices:\n  spry:\n    image: {IMAGE}\n"
             "    network_mode: none\n    command: [sleep, infinity]\n"
+            "    environment:\n      PUBLIC_HOST: ${PUBLIC_HOST:-}\n      PUBLIC_IP: ${PUBLIC_IP:-}\n"
             "    healthcheck:\n      test: [CMD-SHELL, 'test -s /identity && ! test -f /spry/fail']\n"
             "      interval: 1s\n      timeout: 1s\n      retries: 1\n"
             "    volumes:\n      - ./state/tls/privkey.pem:/identity:ro\n"
@@ -66,9 +73,9 @@ class RestoreTest(unittest.TestCase):
             script.append(f"chmod 600 /{entry}/value && chown 1777:1999 /{entry}/value")
         if managed:
             script.append("mkdir -p /spry/managed && echo '{}' >/spry/managed/node.json")
-        self.command(*self.compose, "exec", "-T", "fixture", "sh", "-ec", "\n".join(script))
+        self.command(*self.compose, "exec", "-T", "spry", "sh", "-ec", "\n".join(script))
 
-    def archive(self, failed=False):
+    def archive(self, failed=False, room_configuration=None):
         # Produce a v1 archive independently of the new restore implementation.
         path = self.root / "candidate.tar"
         with tarfile.open(path, "w") as arc:
@@ -90,8 +97,10 @@ class RestoreTest(unittest.TestCase):
                 arc.addfile(value, io.BytesIO(b"candidate"))
             if "wok" not in self.entries:
                 node = tarfile.TarInfo("spry/managed/node.json")
-                node.size = 2
-                arc.addfile(node, io.BytesIO(b"{}"))
+                contents = json.dumps(room_configuration or {}).encode()
+                node.mode, node.uid, node.gid = 0o600, 10001, 10001
+                node.size = len(contents)
+                arc.addfile(node, io.BytesIO(contents))
             if failed:
                 arc.addfile(tarfile.TarInfo("spry/fail"))
         self.command("sh", "-ec", 'ROOT=.; . ./bin/backup.sh; backup_password; backup_encrypt candidate.tar candidate.enc')
@@ -106,7 +115,7 @@ class RestoreTest(unittest.TestCase):
             script.extend([f'test "$(cat /{entry}/value)" = {value}',
                            f'test "$(stat -c %a:%u:%g /{entry}/value)" = {expected_stat}',
                            ("" if original else "! ") + f"test -f /{entry}/.original"])
-        self.command(*self.compose, "exec", "-T", "fixture", "sh", "-ec", "\n".join(script))
+        self.command(*self.compose, "exec", "-T", "spry", "sh", "-ec", "\n".join(script))
         self.assertFalse((self.root / "backup/.restore").exists())
 
     def test_default_healthy(self):
@@ -123,15 +132,38 @@ class RestoreTest(unittest.TestCase):
         self.assertIn("unhealthy", result.stdout)
         self.assert_data(original=True)
 
+    def test_managed_rebind_health_failure_rolls_back(self):
+        self.install(managed=True)
+        archive = self.archive(failed=True, room_configuration={"v": 1, "hosting": "rented",
+                                                                "host": ROOM_HOST, "relayIp": OLD_RELAY_IP})
+        result = self.command(self.cli, "restore", "--rebind-relay-ip", archive, check=False)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("unhealthy", result.stdout)
+        self.assert_data(original=True)
+        stored = self.command(*self.compose, "exec", "-T", "spry", "cat", "/spry/managed/node.json")
+        self.assertEqual(json.loads(stored.stdout), {})
+
     def test_managed_restore_onto_fresh_install(self):
         self.install(managed=True)
         archive = self.archive()
         self.command(*self.compose, "down", "-v")
         shutil.rmtree(self.root / "state")
         self.command(self.cli, "restore", archive)
-        result = self.command(*self.compose, "exec", "-T", "fixture", "cat", "/spry/value", "/identity")
+        result = self.command(*self.compose, "exec", "-T", "spry", "cat", "/spry/value", "/identity")
         self.assertEqual(result.stdout, "candidatecandidate")
         self.assertFalse((self.root / "backup/.restore").exists())
+
+    def test_failed_restore_returns_destination_to_an_empty_install(self):
+        self.install(managed=True)
+        archive = self.archive(failed=True)
+        self.command(*self.compose, "down", "-v")
+        shutil.rmtree(self.root / "state")
+        result = self.command(self.cli, "restore", archive, check=False)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("unhealthy", result.stdout)
+        self.assertFalse((self.root / "backup/.restore").exists())
+        self.assertFalse((self.root / "state").exists())
+        self.assertFalse(self.command(*self.compose, "ps", "-aq").stdout.strip())
 
     def test_backup_round_trip_and_early_rejections(self):
         self.install(managed=False)
@@ -152,8 +184,46 @@ class RestoreTest(unittest.TestCase):
                               env=dict(self.env, FORGESWORN_BACKUP_PASSWORD="incorrect"))
         self.assertIn("authentication failed", result.stdout)
         self.assert_data(original=True)
-        self.command(*self.compose, "exec", "-T", "fixture", "sh", "-ec", "echo changed >/spry/value")
+        self.command(*self.compose, "exec", "-T", "spry", "sh", "-ec", "echo changed >/spry/value")
         self.command(self.cli, "restore")
+        self.assert_data(original=True)
+
+    def test_managed_restore_rebinds_only_the_relay_ip(self):
+        self.install(managed=True)
+        configuration = {"v": 1, "hosting": "rented", "host": ROOM_HOST, "relayIp": OLD_RELAY_IP,
+                         "turnPorts": {"udpTcp": 3478, "tls": 5349}, "origins": ["https://kithmoot.app"]}
+        archive = self.archive(room_configuration=configuration)
+        original = archive.read_bytes()
+        self.command(self.cli, "restore", "--rebind-relay-ip", archive)
+        self.assert_data(original=False)
+        stored = self.command(*self.compose, "exec", "-T", "spry", "cat", "/spry/managed/node.json").stdout
+        self.assertEqual(json.loads(stored), dict(configuration, relayIp=NEW_RELAY_IP))
+        mode = self.command(*self.compose, "exec", "-T", "spry", "stat", "-c", "%a:%u:%g",
+                            "/spry/managed/node.json").stdout.strip()
+        self.assertEqual(mode, "600:10001:10001")
+        self.assertEqual(archive.read_bytes(), original)
+
+    def test_managed_restore_rejects_another_hostname_before_stopping(self):
+        self.install(managed=True)
+        archive = self.archive(room_configuration={"v": 1, "hosting": "rented",
+                                                  "host": "another.example.org", "relayIp": OLD_RELAY_IP})
+        before = self.command(*self.compose, "ps", "-q").stdout
+        result = self.command(self.cli, "restore", "--rebind-relay-ip", archive, check=False)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("requires the backup's PUBLIC_HOST", result.stdout)
+        self.assertEqual(self.command(*self.compose, "ps", "-q").stdout, before)
+        self.assert_data(original=True)
+
+    def test_managed_restore_rejects_a_running_node_with_an_earlier_ip(self):
+        self.install(managed=True)
+        archive = self.archive(room_configuration={"v": 1, "hosting": "rented",
+                                                   "host": ROOM_HOST, "relayIp": OLD_RELAY_IP})
+        before = self.command(*self.compose, "ps", "-q").stdout
+        result = self.command(self.cli, "restore", "--rebind-relay-ip", archive, check=False,
+                              env=dict(self.env, PUBLIC_IP="192.0.1.247"))
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("running managed node uses a different", result.stdout)
+        self.assertEqual(self.command(*self.compose, "ps", "-q").stdout, before)
         self.assert_data(original=True)
 
     def test_backup_refuses_a_missing_source_without_creating_an_empty_volume(self):

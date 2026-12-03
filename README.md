@@ -309,6 +309,28 @@ backup. Recovery can be retried after freeing space or restoring Docker access.
 
 Test recovery with your room and storage clients after restoring.
 
+### Restore managed rooms on a replacement IPv4 address
+
+Prepare the replacement with the verified managed image for the backup's
+profile. Keep the original `PUBLIC_HOST`, bundle digest and other managed
+settings in the replacement's `.env`, and set `PUBLIC_IP` to the IPv4 address
+Spry will use on the replacement. Bring the original node offline before
+starting the replacement with its identity.
+
+```sh
+./bin/forgesworn-node restore --rebind-relay-ip /path/to/backup.tar.enc
+```
+
+Keep the archive and its `.meta` file together. The restore changes the relay
+IP in the staged managed configuration and uses the original service key,
+TLS files, room data and grants from the archive. It checks service health
+before accepting the replacement. It refuses a different hostname or a running
+destination node configured for a different host or IP.
+
+Point the node and TURN DNS records at the replacement once it is healthy.
+Run `verify` and check room history and a new call from an external client.
+Use the ordinary restore command when retaining the existing relay IP.
+
 ## Acceptance checks
 
 `acceptance/` holds two end-to-end checks for a disposable default-profile

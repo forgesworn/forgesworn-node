@@ -211,8 +211,9 @@ case "${1:-}" in
         ;;
     restore)
         need_config
+        shift
         . "$ROOT/bin/backup.sh"
-        backup_restore "${2:-}"
+        backup_restore "$@"
         ;;
     *)
         echo "Usage: $0 {setup|verify|init|up|down|status|admin|pair|restart|certify|sync-certs|renew|install-tls|backup|restore}" >&2
