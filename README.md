@@ -345,9 +345,47 @@ TLS files, room data and grants from the archive. It checks service health
 before accepting the replacement. It refuses a different hostname or a running
 destination node configured for a different host or IP.
 
-Point the node and TURN DNS records at the replacement once it is healthy.
-Run `verify` and check room history and a new call from an external client.
+Before changing DNS, run `./bin/forgesworn-node verify --public-ip 192.0.2.25`
+from the replacement installation or from a verifier configured for the same
+room profile. Substitute the replacement's actual IPv4 address. The public
+probes connect directly to that address and still require valid certificates
+for `PUBLIC_HOST` and `turn.PUBLIC_HOST`.
+
+Then point both DNS records at the replacement. Run `verify` without the
+address override and check room history and a new call from an external client.
 Use the ordinary restore command when retaining the existing relay IP.
+
+### Recover the same room hostnames with another DNS operator
+
+Keep a current portable zone export with the room recovery material and retain
+separate access to the registrar or parent zone that controls the delegation.
+Prepare the complete zone on the new DNS service. Include both node A records,
+certificate issuance records and the records for other services in that zone.
+Review provider-specific features such as proxied records and flattened CNAMEs
+before importing them. Hetzner supports importing a BIND-format primary zone.
+[Hetzner zone import](https://docs.hetzner.com/networking/dns/getting-started/creating-a-zone/)
+
+Query each proposed authoritative nameserver directly before changing the
+delegation. Check the SOA, the full set of NS records and the answers for both
+node names. Use DNS-only A records for a directly reachable node and TURN
+listener. Check any AAAA records against the listeners you actually serve.
+Coordinate the trust chain with your DNS and registrar operators if the parent
+publishes a DNSSEC DS record.
+
+```sh
+dig @NEW_NAMESERVER +norecurse example.org SOA
+dig @NEW_NAMESERVER +norecurse example.org NS
+dig @NEW_NAMESERVER +norecurse relay.example.org A
+dig @NEW_NAMESERVER +norecurse turn.relay.example.org A
+```
+
+Confirm the authoritative (`aa`) flag and repeat the node queries over TCP
+with `+tcp`. After changing the delegation, check both names from outside the
+hosting network, run ordinary `verify` and test history and a call in a saved
+room. Allow for caches of both the address records and the parent delegation.
+A child zone delegated by Cloudflare still depends on its parent when cached
+delegation expires. A full Cloudflare-loss drill needs delegation from a parent
+that is reachable without Cloudflare.
 
 ## Acceptance checks
 
