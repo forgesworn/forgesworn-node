@@ -389,11 +389,84 @@ retained chat and exchanged a new message through fresh authenticated WSS
 connections. The removed device stayed revoked and its unexpired TURN
 credentials were refused. [Replacement IPv4 restore](../README.md#restore-managed-rooms-on-a-replacement-ipv4-address)
 
+### Local DNS cutover with call media
+
+On 3 December 2026, the [RC8 release](https://github.com/forgesworn/forgesworn-node/releases/tag/v0.1.0-rc.8)
+restored an encrypted backup of the ARM64 managed bundle named above. The
+source was shut down and its HTTPS address was unreachable before the test DNS
+server changed the A records for `room-cutover.test` and its TURN hostname
+from `192.0.1.243` to `192.0.1.251`. Both HTTPS and TURN certificates matched
+the originals. KithMoot SDK `c4cc67593` verified the original signed origin
+and service key. Both admitted devices decrypted the retained message, and the
+second device sent an encrypted reply that the first device read.
+
+Two Chromium 151 contexts verified the HTTPS address and negotiated a fresh
+WebRTC call before and after the cutover. The peers kept their signed TURN
+hostnames and used a selected relay-to-relay candidate pair at the expected
+IPv4 address in each phase. One peer used UDP on port 3478. The other used
+TURN over TLS on port 443.
+
+| Phase | Incoming audio samples, UDP / TLS | Decoded video frames, UDP / TLS |
+| --- | ---: | ---: |
+| Source | 35,520 / 36,960 | 16 / 16 |
+| Replacement | 35,520 / 35,520 | 16 / 15 |
+
+Both directions registered nonzero audio energy and displayed video. The trial
+used a single isolated Docker bridge, a private DNS server and a test
+certificate. The harness supplied signalling and created fresh peer
+connections.
+
+### Public IPv4 cutover within Hetzner
+
+Later on 3 December, the RC8 release ran on two disposable Hetzner VMs in
+Helsinki and Nuremberg. Both ran Ubuntu 24.04 on AMD64. The verified ARM64
+managed-room image ran under QEMU user-mode emulation, and RC8's pinned
+AMD64 Wildbloom image ran natively. Two isolated Chromium profiles used the
+published KithMoot web app, with synthetic media and accounts. The harness
+kept test accounts off public Nostr relays. The app used the real node's HTTPS,
+WSS and signed TURN endpoints.
+
+Helsinki had served authenticated room chat and a two-way call over TURN/TLS
+before it shut down. Nuremberg restored the encrypted RC8 archive with
+`restore --rebind-relay-ip`. Public HTTPS and TURN/TLS on port 443 presented
+the original Let's Encrypt certificate, and the node reported the original
+service key. Both DNS-only records had a 60-second TTL. The two authoritative
+servers and the Cloudflare and Google public resolvers all returned the
+replacement IPv4 address six seconds after both record edits were submitted.
+The interval from the original becoming unreachable to those DNS checks was
+79 seconds.
+
+Both original KithMoot tabs recovered the active call and exchanged a new
+message. Neither tab had reloaded or gone through room admission again.
+After reopening, both devices read the retained chat, exchanged a fresh reply
+and started a new call. Chromium's selected relay pairs used the expected
+public IPv4 address. Each receiver registered nonzero audio energy and a
+visible remote picture.
+
+| Call phase | Selected TURN transports | Incoming audio samples | Decoded video frames |
+| --- | --- | ---: | ---: |
+| Helsinki before outage | TLS / TLS | 60,000 / 69,120 | 13 / 17 |
+| Nuremberg in the original tabs | TLS / TLS | 84,960 / 86,880 | 19 / 19 |
+| Nuremberg after reopening | TLS / UDP | 96,480 / 94,560 | 14 / 17 |
+
+Wildbloom rejected an upload signed by an unrecognised key. The owner uploaded
+a disposable encrypted blob before the backup and downloaded it after the
+cutover. The ciphertext matched its original SHA-256 digest and decrypted
+locally to the original bytes. The replacement also returned a public UDP
+STUN binding response on port 3478.
+
+RC8's default `verify` used the installed certificate chain as its trust
+store and rejected the public issuer. On the Ubuntu replacement,
+`verify --ca-file /etc/ssl/certs/ca-certificates.crt` passed the restricted
+public API, readiness, Wok WebSocket, Wildbloom health and trusted TURN/TLS
+checks.
+
 Losing the hostname or service identity still needs a keeper-authorised
 route that saved clients can discover with the old route unreachable.
-Independent hosts and real DNS cutover, private files, relayed call media,
-app reconnection, physical GrapheneOS and installing through the Zapstore
-app remain to be qualified.
+The public drill used two locations under one hosting account and retained
+Cloudflare DNS and Let's Encrypt. Recovery from losing those services,
+physical GrapheneOS and installation through the Zapstore app remain to
+be qualified.
 
 ## Prove the setup
 
