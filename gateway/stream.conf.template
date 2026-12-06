@@ -18,6 +18,7 @@ upstream closed {
 
 server {
     listen 443;
+    ${PUBLIC_TLS_IPV6_LISTEN}
     ssl_preread on;
     proxy_pass $forgesworn_upstream;
     proxy_connect_timeout 3s;

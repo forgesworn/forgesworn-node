@@ -1,4 +1,5 @@
 include /etc/nginx/room_routes.conf;
+include /etc/nginx/optional/winter-grid/*.conf;
 
 # The keeper still uses this API with a signed POST. Keep the unsigned
 # readiness and room/device counts on the operator side of the bridge.

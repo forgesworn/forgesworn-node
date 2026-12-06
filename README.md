@@ -65,6 +65,23 @@ Local self-signed fixtures can use `verify --self-signed`. The TLS/443 probe
 requests a STUN Binding response using the TURN hostname. Prove media relay
 with an authenticated call from a separate network.
 
+### Dual-stack public gateway
+
+For the dedicated gateway, pass `setup --public-ipv6 ADDRESS` or set
+`PUBLIC_IPV6=ADDRESS` in `.env` and run `up`. Use an IPv6 address assigned to
+the node. Keep the existing IPv4 DNS and service settings. Add an AAAA record
+for `PUBLIC_HOST` and allow IPv6 TCP 80 and 443 at the host and provider
+firewalls. The AAAA record must reach the ACME challenge on port 80 when using
+the default certificate setup. The TURN hostname and UDP allocation range use
+the existing IPv4 setup. On NixOS the setting is `publicIpv6`.
+
+On a configured dual-stack node, `verify` checks the AAAA record and probes
+public HTTPS through the configured IPv6 address explicitly. To probe public
+HTTPS from another network before DNS has changed, use
+`verify --public-host NODE_HOST --public-ipv6 ADDRESS`. This uses the DNS
+hostname for certificate validation. With Caddy or a Link edge, configure
+the IPv6 listener at that frontend and point the AAAA record there.
+
 ## Managed KithMoot rooms
 
 On a fresh Linux host, the private managed-room option runs the KithMoot room
@@ -109,6 +126,58 @@ Wok and Spry TURN/TLS on TCP 443 through a paired reachable edge. The home
 node keeps the room state and TLS keys. [Home node setup](docs/link-home.md) ·
 [Room and call capacity](docs/room-capacity.md) ·
 [Five-caller recovery measurements](docs/shipped-call-trial.md)
+
+## The Winter Grid Quick Play
+
+An operator can opt into a separate Nostr rendezvous relay for The Winter
+Grid. Use `setup --winter-grid`, or set `WINTER_GRID_RELAY=true` in `.env`, run
+`./bin/forgesworn-node up` and run `./bin/forgesworn-node verify`. On NixOS set
+`winterGridRelay = true`. The public
+WebSocket is `wss://PUBLIC_HOST/winter-grid/relay`. Its backend listens on
+loopback TCP 7791. The node's existing HTTPS gateway provides TLS. The pinned
+`nostr-rs-relay` image is Linux x86-64. On ARM64 with native containers, set
+`WINTER_GRID_RELAY_IMAGE` to your compatible ARM64 build of the relay image
+or use `winterGridRelayImage` on NixOS.
+
+Launch a Winter Grid dispatch with announcements enabled and use the node's
+HTTPS address for `--rendezvous`. From the Linux game package:
+
+```sh
+WHITEOUT_ANNOUNCE_DISPATCH=1 ./winter-grid serve-quick-play 7819 DISPATCH_IP \
+  --rendezvous https://node.example.org ./dispatch-state
+```
+
+Use the dispatch's reachable IPv4 or IPv6 address and allow UDP 7819 at its
+host and any upstream firewall. The dispatch can be on a different machine
+from the node. Quick Play advertises one address. If a dispatch advertises
+IPv6, each player needs a working IPv6 route to that address. A player behind
+IPv4 CGNAT can usually join a reachable IPv4 dispatch using outbound UDP.
+To host behind IPv4 CGNAT, use reachable IPv6 for an IPv6-capable group or run
+the dispatch on a public host reachable by all players.
+Players enter the same node address under **Co-op → Quick Play → Quick Play
+server**. They use a temporary game identity. Private crew passes still join
+the saved world directly.
+
+The game relay accepts the three ephemeral event kinds used for dispatch
+announcements and Fray connection negotiation. Its SQLite database uses a
+memory-backed directory that is cleared on restart. The node's game route
+disables HTTP access logging. The gateway can see connecting IP addresses
+and the relay sees event metadata. Game state and movement stay on the
+dispatch. The node serves its membership-protected Wok relay on `/events`
+with its existing access rules.
+
+For a support check from another network, use
+`./bin/forgesworn-node verify --winter-grid --public-host NODE_HOST`. Include
+`--public-ipv6 ADDRESS` to test the WebSocket over IPv6 directly. This checks
+the TLS and WebSocket handshake. To check the UDP path, join a match from the
+player's network and confirm the selected address, latency, jitter and loss.
+
+To disable it, stop `winter-grid-relay` before switching the flag off, then
+run `./bin/forgesworn-node up` to remove the route from the gateway.
+
+```sh
+docker compose --env-file .env -f compose.yaml -f compose.winter-grid.yaml stop winter-grid-relay
+```
 
 ## Existing Caddy host
 

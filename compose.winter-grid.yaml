@@ -1,0 +1,42 @@
+services:
+  winter-grid-relay:
+    image: ${WINTER_GRID_RELAY_IMAGE:-docker.io/scsibug/nostr-rs-relay:0.8.12@sha256:6876537e725cbaee24035d54b941b1e8bdf4e754914a2ed68631df202e4d9dad}
+    network_mode: host
+    command: ["./nostr-rs-relay", "--config", "/etc/winter-grid/relay.toml"]
+    environment:
+      RUST_LOG: warn
+      TOKIO_WORKER_THREADS: "2"
+    volumes:
+      - ./winter-grid/relay.toml:/etc/winter-grid/relay.toml:ro
+    tmpfs:
+      - /run/winter-grid-relay:size=16m,mode=0700,uid=1000,gid=1000
+    read_only: true
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    restart: unless-stopped
+    mem_limit: 128m
+    pids_limit: 64
+    healthcheck:
+      test:
+        - CMD
+        - bash
+        - -ec
+        - |
+          exec 3<>/dev/tcp/127.0.0.1/7791
+          printf 'GET / HTTP/1.0\r\nHost: localhost\r\nAccept: application/nostr+json\r\n\r\n' >&3
+          read -r protocol status reason <&3
+          test "$$status" = 200
+      interval: 10s
+      timeout: 4s
+      retries: 5
+    logging:
+      driver: local
+      options:
+        max-size: "1m"
+        max-file: "1"
+        compress: "false"
+
+  gateway:
+    volumes:
+      - ./winter-grid/gateway.conf:/etc/nginx/optional/winter-grid/relay.conf:ro

@@ -26,9 +26,11 @@ esac
 COMPOSE="docker compose --env-file .env"
 ROOM_MANIFEST=""
 ROOM_LINK_HOME=""
+WINTER_GRID_RELAY=""
 if [ -f .env ]; then
     ROOM_MANIFEST=$(sed -n 's/^ROOM_BUNDLE_SHA256=//p' .env)
     ROOM_LINK_HOME=$(sed -n 's/^ROOM_LINK_HOME=//p' .env)
+    WINTER_GRID_RELAY=$(sed -n 's/^WINTER_GRID_RELAY=//p' .env)
 fi
 if [ -n "$ROOM_MANIFEST" ]; then
     export ROOM_BUNDLE_SHA256="$ROOM_MANIFEST"
@@ -40,6 +42,12 @@ if [ "$ROOM_LINK_HOME" = "true" ]; then
         exit 1
     fi
     COMPOSE="$COMPOSE -f compose.link-home.yaml"
+fi
+if [ "$WINTER_GRID_RELAY" = "true" ]; then
+    if [ -z "$ROOM_MANIFEST" ]; then
+        COMPOSE="$COMPOSE -f compose.yaml"
+    fi
+    COMPOSE="$COMPOSE -f compose.winter-grid.yaml"
 fi
 
 need_config() {

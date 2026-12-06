@@ -7,6 +7,7 @@ location = /node/v1/status {
 }
 
 include /etc/nginx/conf.d/wildbloom_routes.conf;
+include /etc/nginx/optional/winter-grid/*.conf;
 
 location / {
     return 404;

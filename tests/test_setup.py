@@ -22,6 +22,27 @@ def bech32_npub(key):
 
 
 class BundleTest(unittest.TestCase):
+    def test_winter_grid_overlay_is_opt_in_for_standalone_and_managed_nodes(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "bin").mkdir()
+            command = root / "bin" / "forgesworn-node"
+            command.write_bytes((ROOT / "bin" / "forgesworn-node").read_bytes())
+            docker = root / "docker"
+            docker.write_text('#!/bin/sh\nprintf "%s\\n" "$*"\n')
+            docker.chmod(0o700)
+            for settings, files in [
+                ("WINTER_GRID_RELAY=false\n", ""),
+                ("WINTER_GRID_RELAY=true\n", " -f compose.yaml -f compose.winter-grid.yaml"),
+                (f"WINTER_GRID_RELAY=true\nROOM_BUNDLE_SHA256={'ab' * 32}\nROOM_LINK_HOME=true\n",
+                 " -f compose.yaml -f compose.rooms.yaml -f compose.link-home.yaml -f compose.winter-grid.yaml"),
+            ]:
+                (root / ".env").write_text(settings)
+                args = subprocess.check_output(
+                    ["sh", str(command), "status"], env={"PATH": f"{root}:/usr/bin:/bin"}, text=True
+                )
+                self.assertEqual(args.strip(), f"compose --env-file .env{files} ps")
+
     def test_link_home_overlay_takes_precedence_over_the_managed_gateway(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -268,7 +289,7 @@ class ValidationTest(unittest.TestCase):
                 verify.assert_called_once_with({
                     "PUBLIC_HOST": host, "ROOM_LINK_HOME": "true", "ROOM_BUNDLE_SHA256": digest,
                     "SPRY_RELAY_PORTS": setting,
-                }, ca_file=None, connect_ip=None)
+                }, ca_file=None, connect_ip=None, connect_ipv6=None, winter_grid_only=False)
                 self.assertEqual(env.read_text(), original)
                 if warning:
                     self.assertIn(warning, stderr.getvalue())
@@ -404,7 +425,7 @@ class ValidationTest(unittest.TestCase):
     def test_remote_verify_does_not_use_the_local_fixture_certificates(self):
         with tempfile.TemporaryDirectory() as directory:
             env = Path(directory) / ".env"
-            env.write_text("PUBLIC_HOST=local.example.org\nSPRY_LOCAL_TEST=true\n")
+            env.write_text("PUBLIC_HOST=local.example.org\nSPRY_LOCAL_TEST=true\nPUBLIC_IPV6=::1\n")
             argv = ["setup.py", "verify", "--public-host", "remote.example.org"]
             with mock.patch.object(sys, "argv", argv), \
                  mock.patch.object(setup, "ENV", env), mock.patch.object(setup, "verify") as verify:
@@ -450,6 +471,45 @@ class ValidationTest(unittest.TestCase):
                     setup.main()
                 verify.assert_not_called()
                 self.assertIn("IPv4 address", stderr.getvalue())
+
+    def test_winter_grid_verify_checks_only_the_game_route_at_the_ipv6_address(self):
+        host, address = "node.example.org", "2001:db8::82"
+        argv = ["setup.py", "verify", "--public-host", host, "--public-ipv6", address, "--winter-grid"]
+        with mock.patch.object(sys, "argv", argv), \
+             mock.patch.object(setup, "read_env", return_value={}), \
+             mock.patch.object(setup, "request", return_value=101) as request, \
+             mock.patch.object(setup, "verify_turn_tls") as turn, \
+             mock.patch("sys.stdout", new_callable=io.StringIO) as stdout:
+            setup.main()
+
+        request.assert_called_once_with(host, 443, "/winter-grid/relay", ca_file=None,
+                                        connect_host=address, headers=setup.WEBSOCKET_HEADERS)
+        turn.assert_not_called()
+        self.assertIn(address, stdout.getvalue())
+
+    def test_verify_of_a_dual_stack_node_checks_the_ipv6_path_separately(self):
+        host, address, address_v4 = "node.example.org", "2606:4700::1111", "192.0.2.82"
+        values = {"PUBLIC_HOST": host, "PUBLIC_IP": address_v4, "PUBLIC_IPV6": address,
+                  "WINTER_GRID_RELAY": "true"}
+
+        def respond(_host, _port, path, *_args, **kwargs):
+            if path == "/winter-grid/relay":
+                return 502 if kwargs["connect_host"] == address else 101
+            return {"/": 200 if _port == 8443 else 404, "/healthz": 200,
+                    "/events": 200, "/v1/pairings/claim": 401}.get(path, 404)
+
+        with mock.patch.object(setup, "request", side_effect=respond) as request, \
+             mock.patch.object(setup, "check_ipv6_dns") as dns_ipv6, \
+             mock.patch.object(setup, "check_dns") as dns_ipv4, \
+             mock.patch.object(setup, "verify_turn_tls") as turn, \
+             mock.patch("sys.stdout", new_callable=io.StringIO), \
+             self.assertRaisesRegex(RuntimeError, r"winter-grid/relay returned HTTP 502"):
+            setup.verify(values)
+        dns_ipv6.assert_called_once_with(host, address)
+        dns_ipv4.assert_called_once_with(host, address_v4)
+        turn.assert_called_once_with("turn." + host, None, connect_host=address_v4)
+        self.assertEqual([call.kwargs["connect_host"] for call in request.call_args_list
+                          if call.args[2] == "/winter-grid/relay"], [address_v4, address])
 
     def test_turn_verification_checks_stun_over_the_tls_connection(self):
         host = "turn.relay.example.org"
@@ -506,6 +566,11 @@ class ValidationTest(unittest.TestCase):
             setup.hostname("https://relay.example.org")
         with self.assertRaises(ValueError):
             setup.public_ip("192.168.1.10", False)
+        self.assertEqual(setup.public_ipv6("2606:4700:0::1111", False), "2606:4700::1111")
+        self.assertEqual(setup.public_ipv6("::1", True), "::1")
+        for address in ("192.0.2.1", "::ffff:192.0.2.1", "ff02::1", "fe80::1", "::", "::1%lo0"):
+            with self.subTest(address=address), self.assertRaises(ValueError):
+                setup.public_ipv6(address, True)
 
     def test_unsupported_host_is_refused_before_setup(self):
         with mock.patch.object(setup.platform, "system", return_value="Darwin"):
