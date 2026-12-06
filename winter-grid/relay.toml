@@ -1,0 +1,27 @@
+[info]
+name = "The Winter Grid rendezvous"
+description = "Short-lived Quick Play discovery and encrypted connection offers."
+
+[database]
+data_directory = "/run/winter-grid-relay"
+max_conn = 4
+
+[network]
+address = "127.0.0.1"
+port = 7791
+ping_interval = 30
+
+[options]
+reject_future_seconds = 30
+
+[limits]
+# Fray offer and answer, followed by The Winter Grid dispatch announcement.
+event_kind_allowlist = [20910, 20911, 24786]
+messages_per_sec = 30
+subscriptions_per_min = 30
+max_blocking_threads = 4
+max_event_bytes = 8192
+max_ws_message_bytes = 8192
+max_ws_frame_bytes = 8192
+broadcast_buffer = 256
+event_persist_buffer = 128

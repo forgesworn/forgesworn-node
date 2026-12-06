@@ -3,22 +3,25 @@
 let
   cfg = config.services.forgesworn-node;
   bundle = pkgs.runCommand "forgesworn-node-bundle" { } ''
-    mkdir -p $out/bin $out/certbot $out/gateway $out/nix $out/tests
+    mkdir -p $out/bin $out/certbot $out/gateway $out/nix $out/tests $out/winter-grid
     cp ${../.env.example} $out/.env.example
     cp ${../.gitignore} $out/.gitignore
     cp ${../LICENSE} $out/LICENSE
     cp ${../README.md} $out/README.md
     cp ${../compose.yaml} $out/compose.yaml
+    cp ${../compose.winter-grid.yaml} $out/compose.winter-grid.yaml
     cp -r ${../bin}/. $out/bin/
     cp -r ${../certbot}/. $out/certbot/
     cp -r ${../gateway}/. $out/gateway/
     cp -r ${../nix}/. $out/nix/
     cp -r ${../tests}/. $out/tests/
+    cp -r ${../winter-grid}/. $out/winter-grid/
   '';
   environmentFile = pkgs.writeText "forgesworn-node.env" ''
     PUBLIC_HOST=${cfg.publicHost}
     ADMIN_HOST=${cfg.publicHost}
     PUBLIC_IP=${cfg.publicIp}
+    PUBLIC_IPV6=${cfg.publicIpv6}
     ADMIN_BIND=${cfg.adminBind}
     OWNER_KEYS=${lib.concatStringsSep "," cfg.ownerKeys}
     CONTROL_RELAYS=${builtins.toJSON cfg.controlRelays}
@@ -29,6 +32,8 @@ let
     WOK_IMAGE=${cfg.wokImage}
     WILDBLOOM_IMAGE=${cfg.wildbloomImage}
     SPRY_LOCAL_TEST=false
+    WINTER_GRID_RELAY=${lib.boolToString cfg.winterGridRelay}
+    WINTER_GRID_RELAY_IMAGE=${cfg.winterGridRelayImage}
     MAX_ALLOCATIONS=${toString cfg.maxAllocations}
     MAX_ALLOCATIONS_PER_USER=${toString cfg.maxAllocationsPerUser}
     MAX_TCP_CONNECTIONS=${toString cfg.maxTcpConnections}
@@ -49,6 +54,18 @@ in
       type = lib.types.str;
       example = "203.0.113.10";
       description = "Public IPv4 address clients reach.";
+    };
+    publicIpv6 = lib.mkOption {
+      type = lib.types.str;
+      default = "";
+      example = "2001:db8::82";
+      description = "Optional public IPv6 address for the dedicated HTTPS and WebSocket gateway.";
+    };
+    winterGridRelay = lib.mkEnableOption "the ephemeral Winter Grid rendezvous relay";
+    winterGridRelayImage = lib.mkOption {
+      type = lib.types.str;
+      default = "";
+      description = "Optional override for the Winter Grid rendezvous container image.";
     };
     adminBind = lib.mkOption {
       type = lib.types.str;

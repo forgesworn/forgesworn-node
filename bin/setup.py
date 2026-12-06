@@ -24,6 +24,10 @@ COMMAND = ROOT / "bin" / "forgesworn-node"
 BECH32 = "qpzry9x8gf2tvdw0s3jn54khce6mua7l"
 LINK_HOME_RELAY_PORT_FIRST = 49160
 LINK_HOME_RELAY_PORT_COUNT = 128
+WEBSOCKET_HEADERS = {
+    "Upgrade": "websocket", "Connection": "Upgrade", "Sec-WebSocket-Version": "13",
+    "Sec-WebSocket-Key": "dGhlIHNhbXBsZSBub25jZQ==",
+}
 
 
 def bech32_decode(value):
@@ -137,6 +141,15 @@ def public_ip(value, local_test):
     return str(address)
 
 
+def public_ipv6(value, local_test):
+    address = ipaddress.IPv6Address(value.strip())
+    if (address.scope_id or address.ipv4_mapped or address.is_multicast
+            or address.is_unspecified or address.is_link_local
+            or (not local_test and not address.is_global)):
+        raise ValueError("PUBLIC_IPV6 must be an unscoped, globally reachable IPv6 address")
+    return str(address)
+
+
 def email(value):
     value = value.strip()
     if not re.fullmatch(r"[^\s@]+@[^\s@]+\.[^\s@]+", value):
@@ -235,6 +248,16 @@ def check_dns(host, address):
             raise RuntimeError(f"{name} resolves to {sorted(addresses) or 'no IPv4 address'}, not {address}")
 
 
+def check_ipv6_dns(host, address):
+    try:
+        addresses = {str(ipaddress.IPv6Address(item[4][0]))
+                     for item in socket.getaddrinfo(host, 443, socket.AF_INET6)}
+    except socket.gaierror as error:
+        raise RuntimeError(f"Could not resolve an IPv6 address for {host}: {error}") from error
+    if address not in addresses:
+        raise RuntimeError(f"The AAAA record for {host} must include {address}; found {sorted(addresses)}")
+
+
 def check_link_home(address):
     if not shutil.which("ip"):
         raise RuntimeError("install iproute2 before setting up the Link home gateway")
@@ -323,16 +346,17 @@ def warn_link_home_relay_capacity(host, manifest):
               file=sys.stderr)
 
 
-def verify(values, tls_dir=None, ca_file=None, connect_ip=None):
+def verify_winter_grid(public_request, host):
+    status = public_request("/winter-grid/relay", headers=WEBSOCKET_HEADERS)
+    if status != 101:
+        raise RuntimeError(f"wss://{host}/winter-grid/relay returned HTTP {status}, expected a WebSocket upgrade")
+    print(f"Verified The Winter Grid relay WebSocket upgrade at wss://{host}/winter-grid/relay.")
+
+
+def verify_public_https(values, public_request):
     host = values["PUBLIC_HOST"]
     link_home = values.get("ROOM_LINK_HOME") == "true"
     managed = link_home or bool(values.get("ROOM_BUNDLE_SHA256"))
-    turn_ca_file = ca_file
-    if ca_file is None and (tls_dir is not None or values.get("SPRY_LOCAL_TEST") == "true"):
-        tls_dir = tls_dir or ROOT / "state" / "tls"
-        ca_file = tls_dir / "fullchain.pem"
-        turn_ca_file = tls_dir / "turn-fullchain.pem"
-    public_request = partial(request, host, 443, ca_file=ca_file, connect_host=connect_ip)
     for path in ("/", "/v1/status", "/v1/public/credentials", "/v1/owner/stats"):
         if public_request(path) != 404:
             raise RuntimeError(f"public gateway did not hide {path}")
@@ -358,10 +382,7 @@ def verify(values, tls_dir=None, ca_file=None, connect_ip=None):
             raise RuntimeError("unsigned room pairing was not refused")
         if public_request("/v1/pairings/claim", method="POST", body="{}") != 404:
             raise RuntimeError("legacy pairing is publicly reachable in managed rooms")
-        if public_request("/events", headers={
-            "Upgrade": "websocket", "Connection": "Upgrade", "Sec-WebSocket-Version": "13",
-            "Sec-WebSocket-Key": "dGhlIHNhbXBsZSBub25jZQ==",
-        }) != 101:
+        if public_request("/events", headers=WEBSOCKET_HEADERS) != 101:
             raise RuntimeError("managed Wok WebSocket is unavailable")
     else:
         if public_request("/v1/pairings/claim", method="POST", body="{}") != 401:
@@ -370,10 +391,45 @@ def verify(values, tls_dir=None, ca_file=None, connect_ip=None):
             raise RuntimeError("owner pairing creation is publicly reachable")
         if public_request("/events", headers={"Accept": "application/nostr+json"}) != 200:
             raise RuntimeError("authenticated Wok relay information is unavailable")
+    if values.get("WINTER_GRID_RELAY") == "true":
+        verify_winter_grid(public_request, host)
+
+
+def verify(values, tls_dir=None, ca_file=None, connect_ip=None, connect_ipv6=None, winter_grid_only=False):
+    host = values["PUBLIC_HOST"]
+    link_home = values.get("ROOM_LINK_HOME") == "true"
+    managed = link_home or bool(values.get("ROOM_BUNDLE_SHA256"))
+    local_test = values.get("SPRY_LOCAL_TEST") == "true"
+    turn_ca_file = ca_file
+    if ca_file is None and (tls_dir is not None or local_test):
+        tls_dir = tls_dir or ROOT / "state" / "tls"
+        ca_file = tls_dir / "fullchain.pem"
+        turn_ca_file = tls_dir / "turn-fullchain.pem"
+    public_request = partial(request, host, 443, ca_file=ca_file)
+    if winter_grid_only:
+        verify_winter_grid(partial(public_request, connect_host=connect_ipv6 or connect_ip), host)
+        if connect_ipv6 or connect_ip:
+            print(f"Connected directly to {connect_ipv6 or connect_ip}.")
+        return
+    if connect_ipv6:
+        verify_public_https(values, partial(public_request, connect_host=connect_ipv6))
+        print(f"Verified public HTTPS directly at IPv6 {connect_ipv6}.")
+        return
+    address_v4 = connect_ip
+    address_v6 = None
+    if not connect_ip and values.get("PUBLIC_IPV6"):
+        address_v6 = public_ipv6(values["PUBLIC_IPV6"], local_test or tls_dir is not None)
+        address_v4 = values.get("PUBLIC_IP")
+        if not local_test and tls_dir is None:
+            check_ipv6_dns(host, address_v6)
+            if address_v4:
+                check_dns(host, address_v4)
+    verify_public_https(values, partial(public_request, connect_host=address_v4))
+    if not managed:
         admin_bind = values.get("ADMIN_BIND", "127.0.0.1")
         if request(host, 8443, "/", ca_file, connect_host=admin_bind) != 200:
             raise RuntimeError("private owner UI did not answer")
-    verify_turn_tls("turn." + host, turn_ca_file, connect_host=connect_ip)
+    verify_turn_tls("turn." + host, turn_ca_file, connect_host=address_v4)
     if link_home:
         print("Verified the Link edge's restricted room API, Wok WebSocket and trusted TURNS on 443.")
     elif managed:
@@ -382,6 +438,9 @@ def verify(values, tls_dir=None, ca_file=None, connect_ip=None):
         print("Verified public API restrictions, Wok relay information, Wildbloom health, private owner UI and trusted TURNS on 443.")
     if connect_ip:
         print(f"Checked public HTTPS and TURNS directly at {connect_ip}. Run verify again after updating DNS.")
+    elif address_v6:
+        verify_public_https(values, partial(public_request, connect_host=address_v6))
+        print(f"Verified public HTTPS directly at IPv6 {address_v6}.")
 
 
 def main():
@@ -389,6 +448,9 @@ def main():
     parser.add_argument("command", nargs="?", choices=("setup", "verify"), default="setup")
     parser.add_argument("--public-host")
     parser.add_argument("--public-ip", help="IPv4 address to configure in setup or probe directly in verify")
+    parser.add_argument("--public-ipv6", help="IPv6 address for public HTTPS and WebSockets")
+    parser.add_argument("--winter-grid", action="store_true",
+                        help="enable the Winter Grid relay in setup or check just its WebSocket in verify")
     parser.add_argument("--owner-key")
     parser.add_argument("--control-relays")
     parser.add_argument("--acme-email")
@@ -414,17 +476,26 @@ def main():
                 connect_ip = public_ip(args.public_ip, True) if args.public_ip is not None else None
             except ValueError:
                 parser.error("--public-ip requires an IPv4 address")
-            if (host == local_host and current.get("ROOM_LINK_HOME") == "true"
+            if args.public_ip is not None and args.public_ipv6 is not None:
+                parser.error("choose one direct address for verification")
+            try:
+                connect_ipv6 = public_ipv6(args.public_ipv6, True) if args.public_ipv6 is not None else None
+            except ValueError:
+                parser.error("--public-ipv6 requires an unscoped IPv6 address")
+            if (not args.winter_grid and not connect_ipv6
+                    and host == local_host and current.get("ROOM_LINK_HOME") == "true"
                     and current.get("ROOM_BUNDLE_SHA256")):
                 warn_link_home_relay_capacity(host, current["ROOM_BUNDLE_SHA256"])
             current["PUBLIC_HOST"] = host
+            if host != local_host:
+                current.pop("SPRY_LOCAL_TEST", None)
+                current.pop("PUBLIC_IPV6", None)
             if args.self_signed:
                 current["SPRY_LOCAL_TEST"] = "true"
-            elif host != local_host:
-                current.pop("SPRY_LOCAL_TEST", None)
             if args.link_home:
                 current["ROOM_LINK_HOME"] = "true"
-            verify(current, ca_file=args.ca_file, connect_ip=connect_ip)
+            verify(current, ca_file=args.ca_file, connect_ip=connect_ip, connect_ipv6=connect_ipv6,
+                   winter_grid_only=args.winter_grid)
         except (OSError, RuntimeError, ValueError) as error:
             parser.exit(1, f"Verification failed: {error}\n")
         return
@@ -450,6 +521,7 @@ def main():
     interactive = not args.non_interactive
     host = args.public_host or (ask("Public hostname", current.get("PUBLIC_HOST", "")) if interactive else current.get("PUBLIC_HOST", ""))
     address = args.public_ip or current.get("PUBLIC_IP", "")
+    address_v6 = args.public_ipv6 if args.public_ipv6 is not None else current.get("PUBLIC_IPV6", "")
     if not address and interactive:
         address = ask("Link edge IPv4 address") if link_home else detect_ip() or ask("Public IPv4 address")
     owner = args.owner_key or (ask("Owner npub or hex public key", current.get("OWNER_KEYS", "")) if interactive else current.get("OWNER_KEYS", ""))
@@ -458,6 +530,8 @@ def main():
     try:
         host = hostname(host)
         address = public_ip(address, local_test)
+        if address_v6:
+            address_v6 = public_ipv6(address_v6, local_test)
         owner = owner_keys(owner)
         if not managed:
             relays = control_relays(relays)
@@ -465,6 +539,8 @@ def main():
             contact = email(contact)
         if not args.skip_dns_check and not local_test:
             check_dns(host, address)
+            if address_v6:
+                check_ipv6_dns(host, address_v6)
         if link_home:
             check_link_home(address)
     except (ValueError, RuntimeError, OSError, subprocess.CalledProcessError) as error:
@@ -473,6 +549,10 @@ def main():
                    OWNER_KEYS=owner, CONTROL_RELAYS=relays, ACME_EMAIL=contact,
                    ADMIN_BIND=current.get("ADMIN_BIND", "127.0.0.1"),
                    SPRY_LOCAL_TEST="true" if local_test else "false")
+    if address_v6 or args.public_ipv6 is not None:
+        current["PUBLIC_IPV6"] = address_v6
+    if args.winter_grid:
+        current["WINTER_GRID_RELAY"] = "true"
     configure_proxy(current, shared)
     if link_home and not current.get("ROOM_BUNDLE_SHA256"):
         # Managed Spry records its relay range at initialisation.

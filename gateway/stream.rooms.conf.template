@@ -10,6 +10,7 @@ upstream closed { server 127.0.0.1:1; }
 
 server {
     listen 443;
+    ${PUBLIC_TLS_IPV6_LISTEN}
     ssl_preread on;
     proxy_protocol on;
     proxy_pass $forgesworn_upstream;

@@ -18,7 +18,7 @@ SPEC.loader.exec_module(setup)
 HOST = "relay.example.org"
 # The variables the gateway's NGINX_ENVSUBST_FILTER passes to its templates.
 RENDERED = ("PUBLIC_HOST", "PUBLIC_IP", "ADMIN_HOST", "ADMIN_BIND", "SPRY_TLS_PORT",
-            "WILDBLOOM_UPSTREAM")
+            "WILDBLOOM_UPSTREAM", "PUBLIC_HTTP_IPV6_LISTEN", "PUBLIC_TLS_IPV6_LISTEN")
 MANAGED = {"ROOM_BUNDLE_SHA256": "ab" * 32}
 # Compose files in the order bin/forgesworn-node passes them (test_setup checks
 # that order), the settings setup writes, and the listeners each profile opens.
@@ -99,6 +99,26 @@ class GatewayConfigTest(unittest.TestCase):
                 for variable in RENDERED:
                     self.assertNotIn("${" + variable + "}", dump)
                 self.assertEqual(set(re.findall(r"^\s*listen\s+([^;]+);", dump, re.MULTILINE)), listeners)
+                self.assertNotIn("location = /winter-grid/relay", dump)
+
+    def test_winter_grid_overlay_mounts_the_game_route_beside_wok(self):
+        for name, (overlays, shared, settings, _) in PROFILES.items():
+            with self.subTest(profile=name):
+                dump = self.nginx_dump(self.gateway((*overlays, "compose.winter-grid.yaml"), shared, settings))
+                self.assertIn("location = /winter-grid/relay", dump)
+                self.assertIn("proxy_pass http://127.0.0.1:7791/;", dump)
+                self.assertIn("location = /events", dump)
+
+    def test_ipv6_opens_only_the_dedicated_public_listeners(self):
+        for name, (overlays, shared, settings, listeners) in PROFILES.items():
+            with self.subTest(profile=name):
+                dump = self.nginx_dump(self.gateway(
+                    overlays, shared, {**settings, "PUBLIC_IPV6": "::1"},
+                ))
+                expected = listeners
+                if name in ("default", "managed rooms"):
+                    expected = listeners | {"[::1]:80", "[::1]:443"}
+                self.assertEqual(set(re.findall(r"^\s*listen\s+([^;]+);", dump, re.MULTILINE)), expected)
 
 
 if __name__ == "__main__":

@@ -9,6 +9,7 @@ location = /events {
 }
 
 include /etc/nginx/conf.d/wildbloom_routes.conf;
+include /etc/nginx/optional/winter-grid/*.conf;
 
 location = /v1/pairings/claim { include /etc/nginx/proxy_params; }
 location = /v1/pairings/remove-self { include /etc/nginx/proxy_params; }
