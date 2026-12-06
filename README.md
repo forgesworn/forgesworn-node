@@ -162,6 +162,9 @@ the public listing and offer can read the joiner's offered addresses.
 Game traffic travels over UDP. The membership-protected Wok relay
 is served at `/events` under its own access rules.
 
+Use the [Fray playtest guide](docs/fray-playtest.md) to check discovery and
+gameplay from a player's network and measure latency in a full match.
+
 From another network, run
 `./bin/forgesworn-node verify --fray-relay --public-host NODE_HOST`. Include
 `--public-ipv6 ADDRESS` to test the WebSocket over IPv6 directly. This checks
