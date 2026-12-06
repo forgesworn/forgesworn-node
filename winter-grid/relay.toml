@@ -1,6 +1,6 @@
 [info]
-name = "The Winter Grid rendezvous"
-description = "Short-lived Quick Play discovery and encrypted connection offers."
+name = "Fray game discovery"
+description = "Ephemeral public host announcements and encrypted Fray join events."
 
 [database]
 data_directory = "/run/winter-grid-relay"
@@ -15,8 +15,8 @@ ping_interval = 30
 reject_future_seconds = 30
 
 [limits]
-# Fray offer and answer, followed by The Winter Grid dispatch announcement.
-event_kind_allowlist = [20910, 20911, 24786]
+# Fray offer, answer, legacy Winter Grid announcement and public room listing.
+event_kind_allowlist = [20910, 20911, 24786, 24787]
 messages_per_sec = 30
 subscriptions_per_min = 30
 max_blocking_threads = 4
