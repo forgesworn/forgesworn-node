@@ -100,12 +100,15 @@ class GatewayConfigTest(unittest.TestCase):
                     self.assertNotIn("${" + variable + "}", dump)
                 self.assertEqual(set(re.findall(r"^\s*listen\s+([^;]+);", dump, re.MULTILINE)), listeners)
                 self.assertNotIn("location = /winter-grid/relay", dump)
+                self.assertNotIn("location = /fray/relay", dump)
 
-    def test_winter_grid_overlay_mounts_the_game_route_beside_wok(self):
+    def test_fray_overlay_mounts_both_game_routes_beside_wok(self):
         for name, (overlays, shared, settings, _) in PROFILES.items():
             with self.subTest(profile=name):
                 dump = self.nginx_dump(self.gateway((*overlays, "compose.winter-grid.yaml"), shared, settings))
                 self.assertIn("location = /winter-grid/relay", dump)
+                self.assertIn("rewrite ^ /fray/relay last;", dump)
+                self.assertIn("location = /fray/relay", dump)
                 self.assertIn("proxy_pass http://127.0.0.1:7791/;", dump)
                 self.assertIn("location = /events", dump)
 

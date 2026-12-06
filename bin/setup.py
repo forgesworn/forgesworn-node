@@ -346,11 +346,11 @@ def warn_link_home_relay_capacity(host, manifest):
               file=sys.stderr)
 
 
-def verify_winter_grid(public_request, host):
-    status = public_request("/winter-grid/relay", headers=WEBSOCKET_HEADERS)
+def verify_fray_relay(public_request, host, path="/fray/relay"):
+    status = public_request(path, headers=WEBSOCKET_HEADERS)
     if status != 101:
-        raise RuntimeError(f"wss://{host}/winter-grid/relay returned HTTP {status}, expected a WebSocket upgrade")
-    print(f"Verified The Winter Grid relay WebSocket upgrade at wss://{host}/winter-grid/relay.")
+        raise RuntimeError(f"wss://{host}{path} returned HTTP {status}, expected a WebSocket upgrade")
+    print(f"Verified Fray relay WebSocket upgrade at wss://{host}{path}.")
 
 
 def verify_public_https(values, public_request):
@@ -391,11 +391,11 @@ def verify_public_https(values, public_request):
             raise RuntimeError("owner pairing creation is publicly reachable")
         if public_request("/events", headers={"Accept": "application/nostr+json"}) != 200:
             raise RuntimeError("authenticated Wok relay information is unavailable")
-    if values.get("WINTER_GRID_RELAY") == "true":
-        verify_winter_grid(public_request, host)
+    if (values.get("FRAY_RELAY") or values.get("WINTER_GRID_RELAY")) == "true":
+        verify_fray_relay(public_request, host)
 
 
-def verify(values, tls_dir=None, ca_file=None, connect_ip=None, connect_ipv6=None, winter_grid_only=False):
+def verify(values, tls_dir=None, ca_file=None, connect_ip=None, connect_ipv6=None, relay_path=None):
     host = values["PUBLIC_HOST"]
     link_home = values.get("ROOM_LINK_HOME") == "true"
     managed = link_home or bool(values.get("ROOM_BUNDLE_SHA256"))
@@ -406,8 +406,8 @@ def verify(values, tls_dir=None, ca_file=None, connect_ip=None, connect_ipv6=Non
         ca_file = tls_dir / "fullchain.pem"
         turn_ca_file = tls_dir / "turn-fullchain.pem"
     public_request = partial(request, host, 443, ca_file=ca_file)
-    if winter_grid_only:
-        verify_winter_grid(partial(public_request, connect_host=connect_ipv6 or connect_ip), host)
+    if relay_path:
+        verify_fray_relay(partial(public_request, connect_host=connect_ipv6 or connect_ip), host, relay_path)
         if connect_ipv6 or connect_ip:
             print(f"Connected directly to {connect_ipv6 or connect_ip}.")
         return
@@ -449,8 +449,11 @@ def main():
     parser.add_argument("--public-host")
     parser.add_argument("--public-ip", help="IPv4 address to configure in setup or probe directly in verify")
     parser.add_argument("--public-ipv6", help="IPv6 address for public HTTPS and WebSockets")
-    parser.add_argument("--winter-grid", action="store_true",
-                        help="enable the Winter Grid relay in setup or check just its WebSocket in verify")
+    relay_flags = parser.add_mutually_exclusive_group()
+    relay_flags.add_argument("--fray-relay", action="store_const", dest="relay_path", const="/fray/relay",
+                             help="enable the Fray relay in setup or check just its WebSocket in verify")
+    relay_flags.add_argument("--winter-grid", action="store_const", dest="relay_path", const="/winter-grid/relay",
+                             help="enable the Fray relay or check the legacy Winter Grid WebSocket")
     parser.add_argument("--owner-key")
     parser.add_argument("--control-relays")
     parser.add_argument("--acme-email")
@@ -482,7 +485,7 @@ def main():
                 connect_ipv6 = public_ipv6(args.public_ipv6, True) if args.public_ipv6 is not None else None
             except ValueError:
                 parser.error("--public-ipv6 requires an unscoped IPv6 address")
-            if (not args.winter_grid and not connect_ipv6
+            if (not args.relay_path and not connect_ipv6
                     and host == local_host and current.get("ROOM_LINK_HOME") == "true"
                     and current.get("ROOM_BUNDLE_SHA256")):
                 warn_link_home_relay_capacity(host, current["ROOM_BUNDLE_SHA256"])
@@ -495,7 +498,7 @@ def main():
             if args.link_home:
                 current["ROOM_LINK_HOME"] = "true"
             verify(current, ca_file=args.ca_file, connect_ip=connect_ip, connect_ipv6=connect_ipv6,
-                   winter_grid_only=args.winter_grid)
+                   relay_path=args.relay_path)
         except (OSError, RuntimeError, ValueError) as error:
             parser.exit(1, f"Verification failed: {error}\n")
         return
@@ -551,8 +554,10 @@ def main():
                    SPRY_LOCAL_TEST="true" if local_test else "false")
     if address_v6 or args.public_ipv6 is not None:
         current["PUBLIC_IPV6"] = address_v6
-    if args.winter_grid:
-        current["WINTER_GRID_RELAY"] = "true"
+    if args.relay_path:
+        current["FRAY_RELAY"] = "true"
+    elif "WINTER_GRID_RELAY" in current and not current.get("FRAY_RELAY"):
+        current["FRAY_RELAY"] = current["WINTER_GRID_RELAY"]
     configure_proxy(current, shared)
     if link_home and not current.get("ROOM_BUNDLE_SHA256"):
         # Managed Spry records its relay range at initialisation.

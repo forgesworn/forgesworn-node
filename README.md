@@ -127,17 +127,55 @@ node keeps the room state and TLS keys. [Home node setup](docs/link-home.md) ·
 [Room and call capacity](docs/room-capacity.md) ·
 [Five-caller recovery measurements](docs/shipped-call-trial.md)
 
-## The Winter Grid Quick Play
+## Fray game discovery
 
-An operator can opt into a separate Nostr rendezvous relay for The Winter
-Grid. Use `setup --winter-grid`, or set `WINTER_GRID_RELAY=true` in `.env`, run
+An operator can opt into a shared Nostr relay for [Fray](https://github.com/forgesworn/fray)
+games. Use `setup --fray-relay`, or set `FRAY_RELAY=true` in `.env`, run
 `./bin/forgesworn-node up` and run `./bin/forgesworn-node verify`. On NixOS set
-`winterGridRelay = true`. The public
-WebSocket is `wss://PUBLIC_HOST/winter-grid/relay`. Its backend listens on
-loopback TCP 7791. The node's existing HTTPS gateway provides TLS. The pinned
-`nostr-rs-relay` image is Linux x86-64. On ARM64 with native containers, set
-`WINTER_GRID_RELAY_IMAGE` to your compatible ARM64 build of the relay image
-or use `winterGridRelayImage` on NixOS.
+`frayRelay = true`. Configure public hosts and players in each game to use
+`wss://PUBLIC_HOST/fray/relay`. The relay accepts ephemeral kind `24787` for
+the draft Fray public room protocol, `24786` for Winter Grid's original Quick
+Play protocol, and `20910` and `20911` for join negotiation. New listings
+identify one room with an indexed topic scoped to the game and its compatible
+versions. A single relay can serve all participating games. [Fray integration guide and wire format](https://github.com/forgesworn/fray/blob/main/docs/public-discovery.md)
+
+The backend listens on loopback TCP 7791. The node's HTTPS gateway provides
+TLS. The pinned `nostr-rs-relay` image is Linux x86-64. On native ARM64, set
+`FRAY_RELAY_IMAGE` to your compatible ARM64 build of the relay image or use
+`frayRelayImage` on NixOS. The existing `/winter-grid/relay` URL reaches the
+same relay. RC11 configuration keys and `--winter-grid` are also accepted.
+
+After upgrading a Compose node that already has the relay enabled, run `up`
+with the new source, then reload the running relay and gateway so they use
+the updated event list and routes.
+
+```sh
+docker compose --env-file .env -f compose.yaml -f compose.winter-grid.yaml restart winter-grid-relay gateway
+```
+
+Its SQLite database uses a memory-backed directory cleared on restart.
+HTTP access logging is disabled on the relay route. The gateway can see
+connecting IP addresses and the relay sees public listings and event
+metadata. New-protocol join offers encrypt addresses to the listed room's
+private key holder. With legacy Winter Grid public invites, an observer of
+the public listing and offer can read the joiner's offered addresses.
+Game traffic travels over UDP. The membership-protected Wok relay
+is served at `/events` under its own access rules.
+
+From another network, run
+`./bin/forgesworn-node verify --fray-relay --public-host NODE_HOST`. Include
+`--public-ipv6 ADDRESS` to test the WebSocket over IPv6 directly. This checks
+the TLS and WebSocket handshake. To check the UDP path, join a match from the
+player's network and confirm the selected address, latency, jitter and loss.
+
+To disable the relay, stop the Compose service before setting
+`FRAY_RELAY=false`, then run `./bin/forgesworn-node up`.
+
+```sh
+docker compose --env-file .env -f compose.yaml -f compose.winter-grid.yaml stop winter-grid-relay
+```
+
+### The Winter Grid Quick Play
 
 Launch a Winter Grid dispatch with announcements enabled and use the node's
 HTTPS address for `--rendezvous`. From the Linux game package:
@@ -157,27 +195,6 @@ the dispatch on a public host reachable by all players.
 Players enter the same node address under **Co-op → Quick Play → Quick Play
 server**. They use a temporary game identity. Private crew passes still join
 the saved world directly.
-
-The game relay accepts the three ephemeral event kinds used for dispatch
-announcements and Fray connection negotiation. Its SQLite database uses a
-memory-backed directory that is cleared on restart. The node's game route
-disables HTTP access logging. The gateway can see connecting IP addresses
-and the relay sees event metadata. Game state and movement stay on the
-dispatch. The node serves its membership-protected Wok relay on `/events`
-with its existing access rules.
-
-For a support check from another network, use
-`./bin/forgesworn-node verify --winter-grid --public-host NODE_HOST`. Include
-`--public-ipv6 ADDRESS` to test the WebSocket over IPv6 directly. This checks
-the TLS and WebSocket handshake. To check the UDP path, join a match from the
-player's network and confirm the selected address, latency, jitter and loss.
-
-To disable it, stop `winter-grid-relay` before switching the flag off, then
-run `./bin/forgesworn-node up` to remove the route from the gateway.
-
-```sh
-docker compose --env-file .env -f compose.yaml -f compose.winter-grid.yaml stop winter-grid-relay
-```
 
 ## Existing Caddy host
 

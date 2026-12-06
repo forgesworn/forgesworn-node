@@ -32,8 +32,8 @@ let
     WOK_IMAGE=${cfg.wokImage}
     WILDBLOOM_IMAGE=${cfg.wildbloomImage}
     SPRY_LOCAL_TEST=false
-    WINTER_GRID_RELAY=${lib.boolToString cfg.winterGridRelay}
-    WINTER_GRID_RELAY_IMAGE=${cfg.winterGridRelayImage}
+    FRAY_RELAY=${lib.boolToString cfg.frayRelay}
+    FRAY_RELAY_IMAGE=${cfg.frayRelayImage}
     MAX_ALLOCATIONS=${toString cfg.maxAllocations}
     MAX_ALLOCATIONS_PER_USER=${toString cfg.maxAllocationsPerUser}
     MAX_TCP_CONNECTIONS=${toString cfg.maxTcpConnections}
@@ -42,6 +42,13 @@ let
   '';
 in
 {
+  imports = [
+    (lib.mkRenamedOptionModule [ "services" "forgesworn-node" "winterGridRelay" ]
+      [ "services" "forgesworn-node" "frayRelay" ])
+    (lib.mkRenamedOptionModule [ "services" "forgesworn-node" "winterGridRelayImage" ]
+      [ "services" "forgesworn-node" "frayRelayImage" ])
+  ];
+
   options.services.forgesworn-node = {
     enable = lib.mkEnableOption "the standalone ForgeSworn node";
 
@@ -61,11 +68,11 @@ in
       example = "2001:db8::82";
       description = "Optional public IPv6 address for the dedicated HTTPS and WebSocket gateway.";
     };
-    winterGridRelay = lib.mkEnableOption "the ephemeral Winter Grid rendezvous relay";
-    winterGridRelayImage = lib.mkOption {
+    frayRelay = lib.mkEnableOption "the ephemeral Fray game discovery and rendezvous relay";
+    frayRelayImage = lib.mkOption {
       type = lib.types.str;
       default = "";
-      description = "Optional override for the Winter Grid rendezvous container image.";
+      description = "Optional override for the Fray rendezvous container image.";
     };
     adminBind = lib.mkOption {
       type = lib.types.str;

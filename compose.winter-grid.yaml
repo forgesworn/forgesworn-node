@@ -1,6 +1,7 @@
 services:
   winter-grid-relay:
-    image: ${WINTER_GRID_RELAY_IMAGE:-docker.io/scsibug/nostr-rs-relay:0.8.12@sha256:6876537e725cbaee24035d54b941b1e8bdf4e754914a2ed68631df202e4d9dad}
+    # Keep the Compose service name so upgrades restart the existing relay.
+    image: ${FRAY_RELAY_IMAGE:-${WINTER_GRID_RELAY_IMAGE:-docker.io/scsibug/nostr-rs-relay:0.8.12@sha256:6876537e725cbaee24035d54b941b1e8bdf4e754914a2ed68631df202e4d9dad}}
     network_mode: host
     command: ["./nostr-rs-relay", "--config", "/etc/winter-grid/relay.toml"]
     environment:
