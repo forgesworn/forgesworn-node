@@ -37,14 +37,17 @@ cargo run --locked -p fray-starter --bin fray-starter -- join \
 Expect `Found public room`, a connection to the intended host, and changing
 game state. The `sent` line counts submitted positions and received states.
 The `link` line gives the final QUIC RTT reading, outbound packet-loss counts,
-and queue counters. Confirm the join and leave on the host.
+and queue counters. Builds with `LinkStats::udp_address_family` also print
+`IPv4 UDP` or `IPv6 UDP`. Confirm the join and leave on the host.
 
 Run once on the player's normal connection and label any extra VPN-on run
-with the VPN route. If the player has IPv6, verify that gameplay actually used
-IPv6. You can confirm it with per-family UDP packet counts on the game port
-during an isolated test. The WebSocket check proves the relay's address family.
-An IPv4 player behind NAT can still use a reachable IPv4 game host. For a failed
-join, use the [discovery troubleshooting steps] to locate the stage that failed.
+with the VPN route. For IPv6 acceptance, join from a separate network and
+confirm `IPv6 UDP` or count IPv6 traffic on the gameplay port during an
+isolated test. Record the address family of the WebSocket separately. For
+carrier-grade NAT acceptance, use a confirmed carrier connection and test a
+reachable IPv4 host first. Record VPNs, IPv6 tunnels and local NAT fixtures as
+the paths actually tested. For a failed join, use the [discovery troubleshooting
+steps] to locate the stage that failed.
 
 ## Measure a full match
 
@@ -55,10 +58,12 @@ same build and workload. Keep those results with the match timings.
 
 | Measure | What to look for |
 | --- | --- |
+| Discovery and join | Time from opening the room browser to a listing, then time from selecting a room to receiving gameplay. Record failures by stage and include failed attempts in the success rate. |
 | QUIC RTT, jitter and packet loss | Sample through the match. Include the p50, p95 and p99 RTT. Use game update sequence numbers to measure gaps in each direction. |
 | Snapshot age | Sample at a fixed cadence and record p95 and p99. This includes time waiting for the next update or the client's next poll. Use a shared clock for one-way measurements. On separate machines without synchronised clocks, measure echo RTT and intervals between arrivals. |
 | Host tick and client frame timing | Compare host step time, time the host starts after its tick deadline, and client frame times. At 60 Hz the host has about 16.7 ms per tick. |
 | Queue depth and delivery | Record the peak lossy queue, dropped or superseded updates, and the share that arrived. A short queue helps time-sensitive state stay fresh when bandwidth falls. |
+| Reconnect | Interrupt gameplay briefly and long enough to lose the connection. Time from restoring the path to receiving fresh state. Check that the player regained the same seat and that the game state agrees with the host. Treat an address change as a separate test. |
 
 Set the latency target for the game and check that it holds across full
 matches. If a run has slow snapshots with a healthy network RTT, check the
