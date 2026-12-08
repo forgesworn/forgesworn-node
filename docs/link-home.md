@@ -116,7 +116,7 @@ on the edge. If HTTPS already listens there, use the
    Run these commands from a fresh download directory as your normal user.
 
    ```sh
-   VERSION=v0.1.0-rc.12
+   VERSION=v0.1.0-rc.13
    package="forgesworn-room-link-linux-$(uname -m)"
    base="https://github.com/forgesworn/forgesworn-node/releases/download/$VERSION"
    curl -fLO "$base/$package.tar.gz"
