@@ -445,8 +445,22 @@ connections closed while the home adapter was stopped, and verification passed
 again after it started. On restarting the Debian home container, the loopback
 unit ran before a test `docker.service` that checked the address. The restarted
 room services presented the same `serviceKey`. The rehearsal used a private CA
-and Docker networks. The carrier and client media checks above remain field
-trial steps.
+and Docker networks.
+
+### Carrier-side LTE reachability
+
+On 8 December 2026, an automated probe on a USB-controlled Pixel 10 Pro XL
+running Android 17 requested and bound its connections to a UK LTE network.
+Wi-Fi remained the phone's default network. Through LTE, the probe resolved
+both pilot hostnames, validated the HTTPS certificate and confirmed the
+same room `serviceKey` as the home network check. All 12 checks for restricted
+routes returned their expected status. The Wok WebSocket upgraded, and TURN
+returned a matching STUN Binding response over certificate-validated TLS on
+TCP 443. The probe ran without a keeper or room.
+
+The pilot's home router reported a public WAN IPv4 address. The full field
+trial still needs a home uplink behind CGNAT and a two-way KithMoot call with a
+guest on mobile data.
 
 ### Run the unattended call check
 
