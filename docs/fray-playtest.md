@@ -25,29 +25,37 @@ Node's actual values. The hostname is used for certificate verification.
 Run the first command for an IPv4 Node and both commands for a dual-stack Node.
 Then join a room from the player's usual machine and network. For a transport
 smoke test, [start a Fray Starter room] and use the same Fray revision on
-both ends. Run the following command from the Fray checkout on the player
-machine.
+both ends. Use a revision that includes [JSON match reporting]. Run the join
+from the Fray checkout on the player machine.
 
 ```sh
 cargo run --locked -p fray-starter --bin fray-starter -- join \
   --name "Field test" --public-relay wss://node.example.org/fray/relay \
-  --find-seconds 30 --seconds 30
+  --find-seconds 30 --seconds 30 --report-json > match.json
 ```
 
-Expect `Found public room`, a connection to the intended host, and changing
-game state. The `sent` line counts submitted positions and received states.
-The `link` line gives the final QUIC RTT reading, outbound packet-loss counts,
-and queue counters. Builds with `LinkStats::udp_address_family` also print
-`IPv4 UDP` or `IPv6 UDP`. Confirm the join and leave on the host.
+Expect `Found public room` and changing game state on stderr. Confirm the
+intended host saw the player join and leave. Keep `match.json` for each
+attempt, including failures. A completed report has `status` set to
+`completed` and a positive `states_received` count. It includes discovery
+and join timings, sampled QUIC RTT, state gaps and link counters. Use
+`status`, `last_join_stage` and the [discovery troubleshooting steps] to
+locate a failure.
 
-Run once on the player's normal connection and label any extra VPN-on run
-with the VPN route. For IPv6 acceptance, join from a separate network and
-confirm `IPv6 UDP` or count IPv6 traffic on the gameplay port during an
-isolated test. Record the address family of the WebSocket separately. For
-carrier-grade NAT acceptance, use a confirmed carrier connection and test a
-reachable IPv4 host first. Record VPNs, IPv6 tunnels and local NAT fixtures as
-the paths actually tested. For a failed join, use the [discovery troubleshooting
-steps] to locate the stage that failed.
+Record the Fray revision, the host and client network types, and the host
+region alongside each report. Run on the player's normal connection first.
+Label any VPN, tunnel or local fixture runs with the actual route.
+
+| Field test | Evidence to record |
+| --- | --- |
+| Native public IPv6 | Put the host and player on separate networks with native IPv6. Require a completed match and `link.gameplay_path` equal to `ipv6_udp`. Record the relay's WebSocket address family separately. |
+| Carrier-grade NAT | Join a reachable IPv4 host from a confirmed carrier-grade NAT connection with the VPN off. Record the carrier's confirmation or verify that the carrier-facing IPv4 address is in the [shared IPv4 range] `100.64.0.0/10`. For a tether, confirm the phone is using mobile data. Require a completed match and `link.gameplay_path` equal to `ipv4_udp`. |
+
+For example, this checks the completed IPv6 gameplay report.
+
+```sh
+jq -e '.status == "completed" and .link.gameplay_path == "ipv6_udp" and .states_received > 0' match.json
+```
 
 ## Measure a full match
 
@@ -103,6 +111,8 @@ in a full match on the networks you intend to support.
 [Fray relay]: ../README.md#fray-game-discovery
 [public discovery specification]: https://github.com/forgesworn/fray/blob/main/docs/public-discovery.md
 [start a Fray Starter room]: https://github.com/forgesworn/fray/blob/main/docs/public-discovery.md#try-discovery-on-a-forgesworn-node
+[JSON match reporting]: https://github.com/forgesworn/fray/blob/main/docs/public-discovery.md#record-a-field-test
+[shared IPv4 range]: https://www.rfc-editor.org/rfc/rfc6598.html
 [discovery troubleshooting steps]: https://github.com/forgesworn/fray/blob/main/docs/public-discovery.md#conformance
 [Fray netlab guide]: https://github.com/forgesworn/fray/blob/main/crates/fray-netlab/README.md
 [Fray low-latency settings]: https://github.com/forgesworn/fray/blob/main/docs/getting-started.md#low-latency
