@@ -59,6 +59,11 @@ to edit allocation limits, origins or image settings. Do not use
 
 For unattended setup, the same command accepts `--public-host`, `--public-ip`,
 `--owner-key`, `--control-relays`, `--acme-email` and `--non-interactive`.
+For local Compose customisations, place `compose.override.yaml` next to
+`compose.yaml`. The node commands apply it after the selected profile overlays,
+including Fray and Link home. Check that your override preserves the selected
+profile's listener and route settings before running `up`.
+
 Use `./bin/forgesworn-node verify` to repeat the endpoint checks with the
 system's trusted CA store. For a private CA, pass `verify --ca-file /path/to/root-ca.pem`.
 Local self-signed fixtures can use `verify --self-signed`. The TLS/443 probe
@@ -313,15 +318,26 @@ with the stack.
 ./bin/forgesworn-node down
 ```
 
-Run `renew` from a host timer in the dedicated profile. The shared profile uses
-its Caddy certificate timer. Both restart the affected services when certificate
-files change. For Link home, use your DNS-01 client, then run
+For a dedicated gateway on a systemd host, install the supplied timer after
+setup has issued the initial certificate. If you already schedule `renew`, keep
+one schedule. The service expects the installation at `/opt/forgesworn-node`;
+adjust the copied service's `ExecStart` for another location.
+
+```sh
+sudo install -m 0644 certbot/forgesworn-node-renew.service certbot/forgesworn-node-renew.timer /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl enable --now forgesworn-node-renew.timer
+```
+
+Use `journalctl -u forgesworn-node-renew.service` to check renewal results.
+The shared profile uses its Caddy certificate timer. Both restart the affected
+services when certificate files change. For Link home, use your DNS-01 client, then run
 `./bin/forgesworn-node install-tls --if-idle FULLCHAIN KEY`. Exit 75 defers
 installation when TURN allocations are active or their count is unavailable.
 Retry between calls and allow time before the installed certificate expires.
 Matching files leave active allocations running on all three profiles. If a
 restart fails, rerun the certificate command for your profile to finish it.
-[Link home certificate instructions](docs/link-home.md)
+[Optional installation timer for Link home](docs/link-home.md#schedule-link-home-certificate-installation)
 
 The default Spry image is pinned to the 0.5.1 prerelease. To adopt this default on an
 existing installation, copy `SPRY_IMAGE` from `.env.example` into `.env` and run

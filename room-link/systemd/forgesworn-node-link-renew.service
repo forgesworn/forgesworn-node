@@ -1,0 +1,9 @@
+[Unit]
+Description=Install the current DNS-01 certificate for ForgeSworn Link home
+After=docker.service
+
+[Service]
+Type=oneshot
+EnvironmentFile=/etc/forgesworn-node/link-home-tls.env
+ExecStart=/opt/forgesworn-node/bin/renew-link-home.sh ${FULLCHAIN} ${PRIVKEY}
+SuccessExitStatus=75

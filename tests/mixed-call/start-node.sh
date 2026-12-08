@@ -12,7 +12,7 @@ relay_address=192.0.1.250
 home_ip=172.28.52.11
 relay_ip=172.28.52.12
 label=fsn-call=$CALL_LAB_ID
-if [ "${CALL_TWO_ROOMS:-0}" = 1 ]; then
+if [ "${CALL_BROWSER_ONLY:-0}" = 1 ]; then
     # Web clients run entirely on the disposable client network.
     https_port=0
     browser_shm=2g
@@ -51,7 +51,7 @@ PY
 docker network create --label "$label" --subnet 172.28.51.0/24 fsn-call-client
 docker network create --label "$label" --subnet 172.28.52.0/24 --internal fsn-call-backbone
 
-if [ "${CALL_ROTATION_ONLY:-0}" = 1 ]; then
+if [ "${CALL_ROTATION_ONLY:-0}" = 1 ] || [ "${CALL_BROWSER_SMOKE:-0}" = 1 ]; then
   ROOM_IMAGE="$rooms" sh "$candidate/tests/mixed-call/start-rotation-node.sh"
   home_network=fsn-call-home-net
 else
@@ -95,7 +95,7 @@ docker run -d --name fsn-call-account --label "$label" --net container:fsn-call-
   "$lab_image" node /account/test/ws-relay.mjs
 docker run -d --name fsn-call-relay --label "$label" \
   --net fsn-call-backbone --ip "$relay_ip" \
-  -v "$artifacts/link-relay:/usr/bin/link-relay:ro" debian:trixie-slim \
+  -v "$artifacts/link-relay:/usr/bin/link-relay:ro" "$lab_image" \
   link-relay --ws-bind 0.0.0.0:443 --host "$relay_ip"
 
 for _ in $(seq 1 40); do
@@ -103,18 +103,22 @@ for _ in $(seq 1 40); do
   if [ -n "$relay_pin" ]; then break; fi
   sleep 0.25
 done
-test "${#relay_pin}" -eq 64
+if [ "${#relay_pin}" -ne 64 ]; then
+  echo 'The Link fixture relay did not publish a TLS pin.' >&2
+  docker logs --tail 8 fsn-call-relay >&2
+  exit 1
+fi
 relay_url=$(docker logs fsn-call-relay 2>&1 | awk '/^relay_url / {print $2}')
 docker run --rm --label "$label" --net none \
   -v "$artifacts/forgesworn-room-link:/usr/bin/room-link:ro" -v "$lab/provision:/lab" \
-  debian:trixie-slim room-link provision --output /lab/pair \
+  "$lab_image" room-link provision --output /lab/pair \
   --relay "$relay_url" --relay-cert-sha256 "$relay_pin"
 docker run -d --name fsn-call-edge --label "$label" --net container:fsn-call-front \
   -v "$artifacts/forgesworn-room-link:/usr/bin/room-link:ro" -v "$lab/provision/pair/edge.json:/edge.json:ro" \
-  debian:trixie-slim room-link edge --pair /edge.json --listen 127.0.0.1:9490
+  "$lab_image" room-link edge --pair /edge.json --listen 127.0.0.1:9490
 docker run -d --name fsn-call-home-link --label "$label" --net "container:$home_network" \
   -v "$artifacts/forgesworn-room-link:/usr/bin/room-link:ro" -v "$lab/provision/pair/home.json:/home.json:ro" \
-  debian:trixie-slim room-link home --pair /home.json
+  "$lab_image" room-link home --pair /home.json
 
 front_port=$(docker port fsn-call-front 443/tcp | cut -d: -f2)
 for _ in $(seq 1 40); do
@@ -152,7 +156,7 @@ browser_port=$(docker port fsn-call-browser 19533/tcp | cut -d: -f2)
 browser_endpoint=$(docker logs fsn-call-browser 2>/dev/null | sed -n '/^ws:\/\//p' | head -1)
 test -n "$browser_port" && test -n "$browser_endpoint" || exit 1
 printf '%s\n' "$browser_endpoint" | sed "s|^ws://[^/]*|ws://127.0.0.1:$browser_port|" > "$lab/browser-endpoint"
-if [ "${CALL_TWO_ROOMS:-0}" = 1 ]; then exit 0; fi
+if [ "${CALL_BROWSER_ONLY:-0}" = 1 ]; then exit 0; fi
 
 cat > "$lab/desktop-front.conf" <<'EOF'
 worker_processes 1;

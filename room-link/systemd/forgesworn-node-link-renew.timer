@@ -1,0 +1,10 @@
+[Unit]
+Description=Check for issued ForgeSworn Link home certificates every 30 minutes
+
+[Timer]
+OnCalendar=*:0/30
+RandomizedDelaySec=2m
+Persistent=true
+
+[Install]
+WantedBy=timers.target

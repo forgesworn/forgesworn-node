@@ -16,6 +16,7 @@ import subprocess
 import sys
 import urllib.request
 
+from compose_profile import compose_command, read_env as read_node_env
 from operation_lock import node_operation
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -158,13 +159,7 @@ def email(value):
 
 
 def read_env():
-    values = {}
-    if ENV.exists():
-        for line in ENV.read_text().splitlines():
-            if line and not line.startswith("#") and "=" in line:
-                key, value = line.split("=", 1)
-                values[key] = value
-    return values
+    return read_node_env(ENV)
 
 
 def write_env(values):
@@ -320,15 +315,14 @@ def verify_turn_tls(host, ca_file, connect_host=None):
     raise RuntimeError(f"{host}:443 did not return a matching STUN Binding response over TLS")
 
 
-def warn_link_home_relay_capacity(host, manifest):
+def warn_link_home_relay_capacity(host, values):
     # Compose seeds this file at initialisation. The current .env can differ
     # from the persisted range that the managed bundle starts with.
     try:
         stored = subprocess.check_output((
-            "docker", "compose", "--env-file", ".env", "-f", "compose.yaml",
-            "-f", "compose.rooms.yaml", "-f", "compose.link-home.yaml",
+            *compose_command(ROOT, values),
             "exec", "-T", "spry", "cat", "/data/managed/node.json",
-        ), cwd=ROOT, env={**os.environ, "ROOM_BUNDLE_SHA256": manifest},
+        ), cwd=ROOT, env={**os.environ, "ROOM_BUNDLE_SHA256": values["ROOM_BUNDLE_SHA256"]},
             text=True, stderr=subprocess.DEVNULL, timeout=5)
         configuration = json.loads(stored)
     except (OSError, subprocess.SubprocessError, ValueError):
@@ -488,7 +482,7 @@ def main():
             if (not args.relay_path and not connect_ipv6
                     and host == local_host and current.get("ROOM_LINK_HOME") == "true"
                     and current.get("ROOM_BUNDLE_SHA256")):
-                warn_link_home_relay_capacity(host, current["ROOM_BUNDLE_SHA256"])
+                warn_link_home_relay_capacity(host, current)
             current["PUBLIC_HOST"] = host
             if host != local_host:
                 current.pop("SPRY_LOCAL_TEST", None)

@@ -23,34 +23,15 @@ case "${1:-}" in
         ;;
 esac
 
-COMPOSE="docker compose --env-file .env"
+COMPOSE=$(python3 -B "$ROOT/bin/compose_profile.py")
 ROOM_MANIFEST=""
 ROOM_LINK_HOME=""
-FRAY_RELAY=""
 if [ -f .env ]; then
     ROOM_MANIFEST=$(sed -n 's/^ROOM_BUNDLE_SHA256=//p' .env)
     ROOM_LINK_HOME=$(sed -n 's/^ROOM_LINK_HOME=//p' .env)
-    FRAY_RELAY=$(sed -n 's/^FRAY_RELAY=//p' .env)
-    if [ -z "$FRAY_RELAY" ]; then
-        FRAY_RELAY=$(sed -n 's/^WINTER_GRID_RELAY=//p' .env)
-    fi
 fi
 if [ -n "$ROOM_MANIFEST" ]; then
     export ROOM_BUNDLE_SHA256="$ROOM_MANIFEST"
-    COMPOSE="$COMPOSE -f compose.yaml -f compose.rooms.yaml"
-fi
-if [ "$ROOM_LINK_HOME" = "true" ]; then
-    if [ -z "$ROOM_MANIFEST" ]; then
-        echo 'The Link home gateway requires managed KithMoot rooms.' >&2
-        exit 1
-    fi
-    COMPOSE="$COMPOSE -f compose.link-home.yaml"
-fi
-if [ "$FRAY_RELAY" = "true" ]; then
-    if [ -z "$ROOM_MANIFEST" ]; then
-        COMPOSE="$COMPOSE -f compose.yaml"
-    fi
-    COMPOSE="$COMPOSE -f compose.winter-grid.yaml"
 fi
 
 need_config() {

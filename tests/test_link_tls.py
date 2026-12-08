@@ -89,7 +89,9 @@ class LinkTlsTest(unittest.TestCase):
         docker = self.root / "docker"
         docker.write_text(f'''#!/bin/sh
 test "$ROOM_BUNDLE_SHA256" = '{MANIFEST}' || exit 3
+printf '%s\\n' "$*" >> docker.arguments
 shift 9
+while [ "${{1:-}}" = -f ]; do shift 2; done
 echo "$*" >> docker.calls
 case "$*" in
     '{PS}') cat running ;;
@@ -232,6 +234,26 @@ esac
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertPair("renewed")
         self.assertEqual(self.calls()[-4:], [PS, ACTIVITY, SPRY, GATEWAY])
+
+    def test_scheduled_install_warns_on_near_expiry_and_retries_after_a_call(self):
+        self.first_install()
+        self.configure(f"ROOM_LINK_HOME=true\nPUBLIC_HOST={HOST}\nROOM_BUNDLE_SHA256={MANIFEST}\nFRAY_RELAY=true\n")
+        (self.root / "compose.override.yaml").touch()
+        command = [self.root / "bin/renew-link-home.sh", "renewed chain.pem", "renewed.key"]
+        (self.root / "activity").write_text('{"ready":true,"allocations":1}')
+        busy = subprocess.run(command, cwd=self.certificates, env=self.env, capture_output=True, text=True)
+        self.assertEqual(busy.returncode, 75, busy.stderr)
+        self.assertIn("expires within seven days", busy.stderr)
+        self.assertPair("first")
+        self.assertEqual(self.calls(), [PS, ACTIVITY])
+
+        (self.root / "activity").write_text('{"ready":true,"allocations":0}')
+        idle = subprocess.run(command, cwd=self.certificates, env=self.env, capture_output=True, text=True)
+        self.assertEqual(idle.returncode, 0, idle.stderr)
+        self.assertPair("renewed")
+        self.assertEqual(self.calls()[-4:], [PS, ACTIVITY, SPRY, GATEWAY])
+        for args in (self.root / "docker.arguments").read_text().splitlines():
+            self.assertIn("-f compose.link-home.yaml -f compose.winter-grid.yaml -f compose.override.yaml", args)
 
     def test_guard_preserves_pending_gateway_restart_while_busy(self):
         self.first_install()
