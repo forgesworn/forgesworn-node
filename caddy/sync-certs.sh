@@ -2,8 +2,11 @@
 set -euo pipefail
 
 ROOT=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)
+cd "$ROOT"
 . "$ROOT/certbot/reload.sh"
 lock_node_operation "$ROOT"
+compose_command=$(python3 -B "$ROOT/bin/compose_profile.py")
+read -r -a compose <<< "$compose_command"
 
 set -a
 . "$ROOT/.env"
@@ -39,4 +42,4 @@ sync_one "${PUBLIC_CERT%.crt}.key" "$TLS/privkey.pem" 0644
 sync_one "$TURN_CERT" "$TLS/turn-fullchain.pem" 0644
 sync_one "${TURN_CERT%.crt}.key" "$TLS/turn-privkey.pem" 0644
 
-restart_for_certificates "$TLS" docker compose --env-file "$ROOT/.env" -f "$ROOT/compose.yaml"
+restart_for_certificates "$TLS" "${compose[@]}"

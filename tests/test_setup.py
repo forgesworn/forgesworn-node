@@ -28,38 +28,33 @@ class BundleTest(unittest.TestCase):
             (root / "bin").mkdir()
             command = root / "bin" / "forgesworn-node"
             command.write_bytes((ROOT / "bin" / "forgesworn-node").read_bytes())
+            (root / "bin" / "compose_profile.py").write_bytes((ROOT / "bin" / "compose_profile.py").read_bytes())
             docker = root / "docker"
             docker.write_text('#!/bin/sh\nprintf "%s\\n" "$*"\n')
             docker.chmod(0o700)
+            override = root / "compose.override.yaml"
+            manifest = f"ROOM_BUNDLE_SHA256={'ab' * 32}\n"
             for settings, files in [
                 ("WINTER_GRID_RELAY=false\n", ""),
                 ("WINTER_GRID_RELAY=true\n", " -f compose.yaml -f compose.winter-grid.yaml"),
                 ("FRAY_RELAY=false\nWINTER_GRID_RELAY=true\n", ""),
-                (f"FRAY_RELAY=true\nROOM_BUNDLE_SHA256={'ab' * 32}\nROOM_LINK_HOME=true\n",
+                (manifest, " -f compose.yaml -f compose.rooms.yaml"),
+                (manifest + "ROOM_LINK_HOME=true\n", " -f compose.yaml -f compose.rooms.yaml -f compose.link-home.yaml"),
+                (manifest + "FRAY_RELAY=true\nROOM_LINK_HOME=true\n",
                  " -f compose.yaml -f compose.rooms.yaml -f compose.link-home.yaml -f compose.winter-grid.yaml"),
             ]:
                 (root / ".env").write_text(settings)
-                args = subprocess.check_output(
-                    ["sh", str(command), "status"], env={"PATH": f"{root}:/usr/bin:/bin"}, text=True
-                )
-                self.assertEqual(args.strip(), f"compose --env-file .env{files} ps")
-
-    def test_link_home_overlay_takes_precedence_over_the_managed_gateway(self):
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            (root / "bin").mkdir()
-            command = root / "bin" / "forgesworn-node"
-            command.write_bytes((ROOT / "bin" / "forgesworn-node").read_bytes())
-            (root / ".env").write_text(f"ROOM_BUNDLE_SHA256={'ab' * 32}\nROOM_LINK_HOME=true\n")
-            docker = root / "docker"
-            docker.write_text('#!/bin/sh\nprintf "%s\\n" "$*"\n')
-            docker.chmod(0o700)
-            args = subprocess.check_output(
-                ["sh", str(command), "status"], env={"PATH": f"{root}:/usr/bin:/bin"}, text=True
-            )
-
-        self.assertEqual(args.strip(), "compose --env-file .env "
-                         "-f compose.yaml -f compose.rooms.yaml -f compose.link-home.yaml ps")
+                for with_override in (False, True):
+                    with self.subTest(settings=settings, with_override=with_override):
+                        if with_override:
+                            override.touch()
+                        else:
+                            override.unlink(missing_ok=True)
+                        args = subprocess.check_output(
+                            ["sh", str(command), "status"], env={"PATH": f"{root}:{os.environ['PATH']}"}, text=True
+                        )
+                        local = " -f compose.override.yaml" if files and with_override else ""
+                        self.assertEqual(args.strip(), f"compose --env-file .env{files}{local} ps")
 
     def test_unfinished_restore_blocks_commands_that_can_change_the_node(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -67,6 +62,7 @@ class BundleTest(unittest.TestCase):
             (root / "bin").mkdir()
             command = root / "bin" / "forgesworn-node"
             command.write_bytes((ROOT / "bin" / "forgesworn-node").read_bytes())
+            (root / "bin" / "compose_profile.py").write_bytes((ROOT / "bin" / "compose_profile.py").read_bytes())
             (root / "bin" / "setup.py").write_text('import sys\nprint(sys.argv[1])\n')
             (root / "bin" / "backup.sh").write_text('backup_restore() { printf "%s\\n" "$1"; }\n')
             (root / ".env").touch()
@@ -96,8 +92,8 @@ class CertificateTest(unittest.TestCase):
         directory = tempfile.TemporaryDirectory()
         self.addCleanup(directory.cleanup)
         self.root = Path(directory.name)
-        for name in ("bin/forgesworn-node", "bin/operation_lock.py", "certbot/deploy-hook.sh", "certbot/reload.sh",
-                     "caddy/sync-certs.sh"):
+        for name in ("bin/forgesworn-node", "bin/compose_profile.py", "bin/operation_lock.py",
+                     "certbot/deploy-hook.sh", "certbot/reload.sh", "caddy/sync-certs.sh"):
             destination = self.root / name
             destination.parent.mkdir(exist_ok=True)
             destination.write_bytes((ROOT / name).read_bytes())
@@ -202,6 +198,9 @@ esac
         self.assertNotIn("restart", result.stdout)
 
     def test_shared_caddy_retries_a_failed_restart_and_leaves_matching_files_in_place(self):
+        with (self.root / ".env").open("a") as env_file:
+            env_file.write("SHARED_PROXY=true\nFRAY_RELAY=true\n")
+        (self.root / "compose.override.yaml").touch()
         store = self.root / "caddy-store"
         store.mkdir()
         for host in ("node.example.org", "turn.node.example.org"):
@@ -216,7 +215,7 @@ esac
         failure.touch()
         result = subprocess.run(cmd, env=env, text=True, capture_output=True)
         self.assertNotEqual(result.returncode, 0)
-        self.assertIn("restart spry gateway", result.stdout)
+        self.assertIn("-f compose.winter-grid.yaml -f compose.override.yaml restart spry gateway", result.stdout)
         installed = {name: (self.tls / name).stat().st_mtime_ns for name in self.files}
         self.assertEqual((self.tls / "turn-fullchain.pem").read_bytes(),
                          (store / "turn.node.example.org.crt").read_bytes())

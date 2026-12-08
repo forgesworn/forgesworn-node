@@ -993,7 +993,7 @@ async function closeClients() {
     }
 }
 
-export { credentialRequests, pairKeeper, connectBrowser, closeClients, newPage, createRoom, join, joinCall, chat, snapshot, score, counts, pages };
+export { credentialRequests, pairKeeper, connectBrowser, closeClients, newPage, createRoom, join, joinCall, chat, snapshot, score, counts, measure, pages };
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
     try {

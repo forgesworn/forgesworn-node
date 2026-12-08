@@ -10,23 +10,22 @@ import subprocess
 import sys
 import tempfile
 
+from compose_profile import compose_command
 from operation_lock import LINK_TLS_JOURNAL, node_operation
 from setup import ROOT, hostname, read_env
 
 
 PAIRS = {"spry": ("turn-fullchain.pem", "turn-privkey.pem"),
          "gateway": ("fullchain.pem", "privkey.pem")}
-COMPOSE = ("docker", "compose", "--env-file", ".env", "-f", "compose.yaml",
-           "-f", "compose.rooms.yaml", "-f", "compose.link-home.yaml")
 
 
 class RenewalDeferred(RuntimeError):
     """The operator can retry when relay activity permits a restart."""
 
 
-def running_readers(required, guarded, env, lock):
+def running_readers(compose, required, guarded, env, lock):
     try:
-        listing = subprocess.check_output((*COMPOSE, "ps", "--all", "--format", "{{.Service}} {{.State}}"),
+        listing = subprocess.check_output((*compose, "ps", "--all", "--format", "{{.Service}} {{.State}}"),
                                           text=True, timeout=8 if guarded else None, cwd=ROOT, env=env,
                                           pass_fds=(lock,))
     except (OSError, subprocess.SubprocessError):
@@ -44,7 +43,7 @@ def running_readers(required, guarded, env, lock):
     return running
 
 
-def require_idle_relay(env, lock):
+def require_idle_relay(compose, env, lock):
     # Read the running bundle's aggregate counters through its own loopback.
     probe = """
 import { readFile } from 'node:fs/promises'
@@ -57,7 +56,7 @@ const { ready, allocations } = await response.json()
 console.log(JSON.stringify({ ready, allocations }))
 """
     try:
-        result = subprocess.run((*COMPOSE, "exec", "-T", "spry", "/opt/kithmoot-node/runtime/bin/node",
+        result = subprocess.run((*compose, "exec", "-T", "spry", "/opt/kithmoot-node/runtime/bin/node",
                                  "--input-type=module", "-"), input=probe, text=True, capture_output=True,
                                 check=True, timeout=8, cwd=ROOT, env=env, pass_fds=(lock,))
         status = json.loads(result.stdout)
@@ -145,6 +144,11 @@ def write_file(path, contents, mode):
         fd = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
         with os.fdopen(fd, "wb") as output:
             output.write(contents)
+            if os.geteuid() == 0:
+                # The timer can read root-only DNS client files. Keep its
+                # journal and copies accessible to the installation owner.
+                owner = path.parent.stat()
+                os.fchown(output.fileno(), owner.st_uid, owner.st_gid)
             os.fchmod(output.fileno(), mode)
             output.flush()
             os.fsync(output.fileno())
@@ -217,12 +221,13 @@ def install(args, lock):
         raise RuntimeError("Only a Link Home installation can replace the existing certificates")
 
     services = set(pending["services"]) if pending is not None else set()
+    compose = compose_command(ROOT, values)
     env = {**os.environ, "ROOM_BUNDLE_SHA256": manifest or ""}
     changed = {service for service, files in updates.items() if files}
     if configured and (changed or (args.if_idle and services)):
-        services.update(running_readers(changed | services, args.if_idle, env, lock))
+        services.update(running_readers(compose, changed | services, args.if_idle, env, lock))
     if args.if_idle and services:
-        require_idle_relay(env, lock)
+        require_idle_relay(compose, env, lock)
     tls.mkdir(mode=0o700, parents=True, exist_ok=True)
     sync_directory(tls.parent)
     sync_directory(ROOT)
@@ -238,7 +243,7 @@ def install(args, lock):
             write_file(destination, payload, 0o644)
     for service in PAIRS:
         if service in services:
-            subprocess.run((*COMPOSE, "restart", "--no-deps", service),
+            subprocess.run((*compose, "restart", "--no-deps", service),
                            cwd=ROOT, env=env, check=True, pass_fds=(lock,))
             services.remove(service)
             save_journal()

@@ -1,6 +1,5 @@
 #!/bin/sh
-# Isolate the real Link Home operator command and its two readers. The extra
-# Compose overlay is used only at creation; restart targets the running project.
+# Isolate the real Link Home operator command and its two readers.
 set -eu
 lab=${CALL_LAB:?}
 id=${CALL_LAB_ID:?}
@@ -35,7 +34,7 @@ ENV
 docker run -d --name fsn-call-home-net --label "fsn-call=$id" \
   --net fsn-call-backbone --ip 172.28.52.11 --cap-add NET_ADMIN \
   "fsn-test/mixed-call:$id" sh -ec 'ip addr add "$1/32" dev lo; exec sleep infinity' sh "$PUBLIC_IP"
-cat > compose.lab.yaml <<YAML
+cat > compose.override.yaml <<YAML
 services:
   spry:
     container_name: fsn-call-home
@@ -55,7 +54,7 @@ volumes:
   certbot-webroot:
     labels: {fsn-call: "$id"}
 YAML
-docker compose --env-file .env -f compose.yaml -f compose.rooms.yaml -f compose.link-home.yaml -f compose.lab.yaml up -d --no-deps spry gateway
+docker compose --env-file .env -f compose.yaml -f compose.rooms.yaml -f compose.link-home.yaml -f compose.override.yaml up -d --no-deps spry gateway
 # The front, Android and Chromium retain the disposable issuing root. Electron
 # trusts this fixture SPKI, so renew the original key with a distinct serial.
 openssl x509 -req -in "$lab/cert/room.csr" -CA "$lab/cert/ca.crt" \

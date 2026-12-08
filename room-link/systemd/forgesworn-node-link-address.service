@@ -1,0 +1,16 @@
+[Unit]
+Description=Install the ForgeSworn Link edge IPv4 address on home loopback
+Before=docker.service
+
+[Service]
+Type=oneshot
+EnvironmentFile=/etc/forgesworn-node/link-home-address.env
+ExecStart=/usr/sbin/ip -4 address replace ${EDGE_IP}/32 dev lo
+RemainAfterExit=yes
+CapabilityBoundingSet=CAP_NET_ADMIN
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+
+[Install]
+WantedBy=docker.service

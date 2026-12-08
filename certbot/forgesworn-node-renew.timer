@@ -1,0 +1,10 @@
+[Unit]
+Description=Check dedicated ForgeSworn node certificates daily
+
+[Timer]
+OnCalendar=*-*-* 04:30:00
+RandomizedDelaySec=45m
+Persistent=true
+
+[Install]
+WantedBy=timers.target

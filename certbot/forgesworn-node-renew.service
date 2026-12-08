@@ -1,0 +1,8 @@
+[Unit]
+Description=Renew certificates for the dedicated ForgeSworn node gateway
+Wants=network-online.target
+After=network-online.target docker.service
+
+[Service]
+Type=oneshot
+ExecStart=/opt/forgesworn-node/bin/forgesworn-node renew

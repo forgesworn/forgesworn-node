@@ -1,4 +1,5 @@
 """Rotate the certificate in this run's Compose project through the public CLI."""
+import argparse
 import hashlib
 import json
 import os
@@ -12,6 +13,8 @@ lab = Path(os.environ["CALL_LAB"]).resolve(strict=True)
 cert = lab / "cert"
 install = lab / "operator"
 project = os.environ["CALL_LAB_ID"]
+port = int(subprocess.check_output(["docker", "port", "fsn-call-front", "443/tcp"], text=True, timeout=5)
+           .strip().rsplit(":", 1)[1])
 context = ssl.create_default_context(cafile=str(cert / "ca.crt"))
 hosts = ("room.call.test", "turn.room.call.test")
 
@@ -21,13 +24,14 @@ def docker(*args):
 
 
 def leaf(host):
-    with socket.create_connection(("127.0.0.1", 19443), timeout=3) as stream:
+    with socket.create_connection(("127.0.0.1", port), timeout=3) as stream:
         with context.wrap_socket(stream, server_hostname=host) as tls:
             return hashlib.sha256(tls.getpeercert(binary_form=True)).hexdigest()
 
 
 def fingerprint(path):
-    return hashlib.sha256(ssl.PEM_cert_to_DER_cert(path.read_text())).hexdigest()
+    leaf, end, _ = path.read_text().partition("-----END CERTIFICATE-----")
+    return hashlib.sha256(ssl.PEM_cert_to_DER_cert(leaf + end)).hexdigest()
 
 
 def readers():
@@ -51,19 +55,35 @@ def now_ms():
     return time_ns() // 1_000_000
 
 
-def rotate():
+def rotate(guarded=False, expect_deferred=False):
     initial = fingerprint(cert / "room.crt")
     renewal = fingerprint(cert / "renewed.crt")
     starts = readers()
     if initial == renewal or any(leaf(host) != initial for host in hosts):
         raise RuntimeError("Initial HTTPS and TURN leaf evidence failed")
     previous = allocations()
-    if not previous or "0" in previous:
-        raise RuntimeError("No identifiable active TURN allocation sockets")
+    expect_allocations = not guarded or expect_deferred
+    if "0" in previous or bool(previous) != expect_allocations:
+        raise RuntimeError("Unexpected active TURN allocation sockets")
     requested = now_ms()
-    subprocess.run([install / "bin/forgesworn-node", "install-tls", cert / "renewed-chain.pem", cert / "room.key"],
-                   cwd=install, check=True, timeout=100, stdout=subprocess.DEVNULL,
-                   env={**os.environ, "COMPOSE_PROJECT_NAME": project, "SSL_CERT_FILE": str(cert / "ca.crt")})
+    guard = ["--if-idle"] if guarded or expect_deferred else []
+    result = subprocess.run(
+        [install / "bin/forgesworn-node", "install-tls", *guard, cert / "renewed-chain.pem", cert / "room.key"],
+        cwd=install, timeout=100, capture_output=True, text=True,
+        env={**os.environ, "COMPOSE_PROJECT_NAME": project, "SSL_CERT_FILE": str(cert / "ca.crt")})
+    if expect_deferred:
+        if result.returncode != 75 or "active TURN allocation" not in result.stderr:
+            raise RuntimeError("Expected the live TURN allocations to defer installation: " + result.stderr.strip())
+        if readers() != starts or any(leaf(host) != initial for host in hosts):
+            raise RuntimeError("Deferred renewal changed the serving certificate or restarted a reader")
+        tls = install / "state/tls"
+        if ((tls / ".link-install.json").exists() or
+                any(fingerprint(tls / name) != initial for name in ("fullchain.pem", "turn-fullchain.pem"))):
+            raise RuntimeError("Deferred renewal staged or published files")
+        print(json.dumps({"stage": "renewal-deferred", "allocations": len(previous), "certificateUnchanged": True}))
+        return
+    if result.returncode:
+        raise RuntimeError("Certificate installation failed: " + result.stderr.strip())
     installed = now_ms()
     changed = readers()
     if any(starts[name] == changed[name] for name in starts):
@@ -86,4 +106,9 @@ def rotate():
 
 
 if __name__ == "__main__":
-    rotate()
+    parser = argparse.ArgumentParser(description=__doc__)
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--expect-deferred", action="store_true")
+    mode.add_argument("--if-idle", action="store_true")
+    args = parser.parse_args()
+    rotate(guarded=args.if_idle or args.expect_deferred, expect_deferred=args.expect_deferred)

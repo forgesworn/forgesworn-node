@@ -19,6 +19,19 @@ from client_release import ClientRelease, published_releases
 
 HERE = Path(__file__).resolve().parent
 ADAPTER = "6a985a75cec1736372a78281d962a5b421434df695a723f04fd2b75ef64c83a0"
+LINK_RELAY_REVISION = "e589d44905fb6c9af6174e17a6cea4cb794952b4"
+
+
+def build_relay(checkout, destination):
+    source = destination / "link-source"
+    source.mkdir()
+    with tempfile.TemporaryFile() as archive:
+        subprocess.run(["git", "-C", checkout, "archive", LINK_RELAY_REVISION], stdout=archive, check=True)
+        archive.seek(0)
+        subprocess.run(["tar", "-xf", "-", "-C", source], stdin=archive, check=True)
+    subprocess.run(["cargo", "zigbuild", "--locked", "--release", "--target", "aarch64-unknown-linux-gnu.2.34",
+                    "-p", "link-relay", "-j", "3"], cwd=source, check=True)
+    return source / "target/aarch64-unknown-linux-gnu/release/link-relay"
 
 
 def gpu_receipt(summary):
@@ -148,6 +161,7 @@ def main():
     clients.add_argument("--candidate-release", type=Path, help="Trusted local release record for a signed, staged candidate")
     clients.add_argument("--kithmoot-revision", help="Build source clients at the specified revision")
     scenarios = parser.add_mutually_exclusive_group()
+    scenarios.add_argument("--browser-smoke", action="store_true", help="Run one two-browser Link call, guarded renewal and room closure")
     scenarios.add_argument("--two-rooms", action="store_true", help="Run ten web clients on this host")
     scenarios.add_argument("--ordinary-only", action="store_true", help="Run one short desktop interruption in a fresh five-client room")
     scenarios.add_argument("--expiry-only", action="store_true", help="In a fresh room, take only desktop offline before renewal until all four selected TURN credentials expire")
@@ -163,7 +177,9 @@ def main():
                         help="Use and verify the local Apple hardware GPU in the disposable Android AVD")
     parser.add_argument("--android-port", type=int, default=5592)
     parser.add_argument("--kithmoot", required=True, type=Path, help="KithMoot checkout containing the tagged test-driver dependencies")
-    parser.add_argument("--relay", required=True, type=Path, help="e589d449 Link relay ELF for Linux ARM64")
+    relay_options = parser.add_mutually_exclusive_group(required=True)
+    relay_options.add_argument("--relay", type=Path, help="e589d449 Link relay ELF for Linux ARM64")
+    relay_options.add_argument("--link", type=Path, help="ForgeSworn Link checkout from which to build the pinned relay")
     parser.add_argument("--adapter-package", type=Path, help="Local RC5 Linux ARM64 archive (default: download verified RC5)")
     parser.add_argument("--desktop-zip", type=Path, help="Local signed macOS ARM64 ZIP (default: download verified release)")
     parser.add_argument("--shipped-web", type=Path, help="Complete j/ directory from the selected web deployment")
@@ -196,18 +212,20 @@ def main():
         parser.error("--widen-framework-speaker-ring requires --android-input framework")
     if args.observe_android_audio and not args.ordinary_only:
         parser.error("--observe-android-audio requires --ordinary-only")
-    if args.two_rooms and (args.android_candidate or args.android_release):
-        parser.error("Two browser-only rooms do not use an Android package")
+    browser_only = args.browser_smoke or args.two_rooms
+    if browser_only and (args.android_candidate or args.android_release or args.apk):
+        parser.error("Browser-only trials do not use an Android package")
     if args.android_candidate and not args.apk:
         parser.error("--android-candidate requires --apk")
-    if args.two_rooms and args.local_emulator:
-        parser.error("--two-rooms uses browser clients only")
-    if not args.two_rooms:
+    if browser_only and (args.local_emulator or args.m4):
+        scenario = "--browser-smoke" if args.browser_smoke else "--two-rooms"
+        parser.error(f"{scenario} uses browser clients only")
+    if not browser_only:
         if not args.local_emulator and (not args.m4 or args.m4.startswith("-")):
             parser.error("The mixed-client run requires --m4 or --local-emulator")
         if not 5554 <= args.android_port <= 5682 or args.android_port % 2:
             parser.error("Specify an even emulator port in 5554–5682")
-    packaged = not (args.two_rooms or args.kithmoot_revision)
+    packaged = not (browser_only or args.kithmoot_revision)
     if not packaged and (args.shipped_web or args.desktop_zip or args.client_release or args.candidate_release):
         parser.error("Packaged release options require a mixed-client trial without a source build")
     kind = "candidate" if args.candidate_release else "shipped"
@@ -221,11 +239,13 @@ def main():
     revision = driver_revision(args, release)
     with tempfile.TemporaryDirectory(prefix="fsn-call-releases-") as temporary:
         directory = Path(temporary).resolve()
+        if args.link:
+            args.relay = build_relay(args.link.resolve(strict=True), directory)
         args.policy_jar = None
         if args.android_input == "framework":
             from audio_policy.build import build
             args.policy_jar = build(directory)
-        if not args.two_rooms:
+        if not browser_only:
             version = args.android_release or DEFAULT_RELEASE
             android_record = AndroidRelease.read(args.android_candidate or ANDROID_RELEASES / (version + ".json"))
             if not args.android_candidate and android_record.version != version:
@@ -259,6 +279,7 @@ def main():
             args.shipped_web = web
         choices = [name for name, selected in (("ordinary", args.ordinary_only), ("expiry", args.expiry_only),
                                                ("rotation", args.rotation_only), ("handoff", args.handoff_only),
+                                               ("browser-smoke", args.browser_smoke),
                                                ("two-rooms", args.two_rooms)) if selected]
         if not choices:
             choices = ["ordinary", "expiry", "rotation"] if release else ["combined"]
@@ -276,6 +297,7 @@ def main():
 
 def run_room(args, adapter, desktop, choice, revision, release):
     kith = args.kithmoot.resolve()
+    browser_only = choice in {"browser-smoke", "two-rooms"}
     speaker_source = None
     if choice in {"ordinary", "handoff"}:
         if args.android_input == "wav":
@@ -286,8 +308,8 @@ def run_room(args, adapter, desktop, choice, revision, release):
             speaker_source = "emulator-screenrecord"
     print(json.dumps({"stage": "fixture-room", "scenario": choice, "driverRevision": revision,
                       "sourceBuild": not bool(desktop),
-                      "emulatorHost": None if args.two_rooms else "local" if args.local_emulator else "ssh",
-                      "emulatorGpuRequested": None if args.two_rooms else "host" if args.host_gpu else "swiftshader_indirect",
+                      "emulatorHost": None if browser_only else "local" if args.local_emulator else "ssh",
+                      "emulatorGpuRequested": None if browser_only else "host" if args.host_gpu else "swiftshader_indirect",
                       "virtualSpeakerSource": speaker_source,
                       **({"consoleSpeakerDiagnostic": "skipped" if args.skip_console_diagnostic else "enabled"}
                          if args.grpc_speaker else {}),
@@ -308,7 +330,8 @@ def run_room(args, adapter, desktop, choice, revision, release):
                    CALL_SKIP_CONSOLE_DIAGNOSTIC="1" if args.skip_console_diagnostic else "0",
                    CALL_HOST_GPU="1" if args.host_gpu else "0",
                    CALL_LOCAL_EMULATOR="1" if args.local_emulator else "0",
-                   CALL_TWO_ROOMS="1" if args.two_rooms else "0")
+                   CALL_BROWSER_ONLY="1" if browser_only else "0")
+        env["CALL_BROWSER_SMOKE"] = "1" if choice == "browser-smoke" else "0"
         env["CALL_ANDROID_INPUT"] = args.android_input
         env["CALL_OBSERVE_ANDROID_AUDIO"] = "1" if args.observe_android_audio else "0"
         env["CALL_ORDINARY_ONLY"] = "1" if choice == "ordinary" else "0"
@@ -325,7 +348,7 @@ def run_room(args, adapter, desktop, choice, revision, release):
                        "-o", "ServerAliveInterval=5", "-o", "ServerAliveCountMax=3")
         emulator_attempted = False
         # macOS SSH ControlPath length is limited. Prefer /tmp to a deep TMPDIR.
-        if args.m4 and not args.two_rooms and len(ssh_socket.encode()) > 96:
+        if args.m4 and len(ssh_socket.encode()) > 96:
             raise ValueError("Use TMPDIR=/tmp for a short SSH control socket path")
 
         def run(*command, **options):
@@ -360,7 +383,7 @@ def run_room(args, adapter, desktop, choice, revision, release):
             shutil.copy2(lab / "forgesworn-room-link-linux-aarch64/forgesworn-room-link", artifacts)
             shutil.copy2(relay, artifacts / "link-relay")
             with (HERE / "Dockerfile").open("rb") as source:
-                run("docker", "build", "-t", image, "-", stdin=source)
+                run("docker", "build", "--platform", "linux/arm64", "-t", image, "-", stdin=source)
             checkout = lab / "kithmoot"
             checkout.mkdir()
             with tempfile.TemporaryFile() as archive:
@@ -374,7 +397,7 @@ def run_room(args, adapter, desktop, choice, revision, release):
             if desktop:
                 (lab / "app-site").symlink_to(args.shipped_web, target_is_directory=True)
             else:
-                if not args.two_rooms:
+                if not browser_only:
                     run("npm", "ci", "--prefer-offline", "--no-audit", "--no-fund", cwd=checkout / "desktop")
                     run("npm", "run", "setup", cwd=checkout / "desktop")
                 run("node", "scripts/prepare-camera-vision.mjs", cwd=checkout)
@@ -382,12 +405,13 @@ def run_room(args, adapter, desktop, choice, revision, release):
                 vite = [str(checkout / "node_modules/.bin/vite"), "build", "--config", "app/vite.config.ts"]
                 run(*vite, cwd=checkout)
                 shutil.copytree(checkout / "app/dist", lab / "app-site")
-                if not args.two_rooms:
+                if not browser_only:
                     run("env", "VITE_DESKTOP=true", *vite, cwd=checkout)
             run("sh", str(HERE / "start-node.sh"), cwd=lab)
             env["CALL_BROWSER_ENDPOINT"] = (lab / "browser-endpoint").read_text().strip()
-            if args.two_rooms:
-                run("node", str(HERE / "two-rooms.mjs"), cwd=lab)
+            if browser_only:
+                driver = "browser-smoke.mjs" if choice == "browser-smoke" else "two-rooms.mjs"
+                run("node", str(HERE / driver), cwd=lab, timeout=900 if choice == "browser-smoke" else None)
                 return
             emulator_attempted = True
             emulator("boot")
