@@ -73,8 +73,7 @@ class GatewayConfigTest(unittest.TestCase):
                                              "config", "--format", "json"))
         return config["services"]["gateway"]
 
-    def nginx_dump(self, gateway):
-        """Start the gateway image as Compose would and dump the tested config."""
+    def nginx_args(self, gateway):
         args = ["docker", "run", "--rm", "--network", "none", "--read-only"]
         for mount in gateway.get("tmpfs", []):
             args += ["--tmpfs", mount]
@@ -89,7 +88,90 @@ class GatewayConfigTest(unittest.TestCase):
                 source = self.fixture / source.relative_to(ROOT)
             self.assertTrue(source.exists(), source)
             args += ["-v", f"{source}:{volume['target']}:ro"]
-        return self.run_command(*args, gateway["image"], "nginx", "-T")
+        return args
+
+    def nginx_dump(self, gateway):
+        """Start the gateway image as Compose would and dump the tested config."""
+        return self.run_command(*self.nginx_args(gateway), gateway["image"], "nginx", "-T")
+
+    def test_link_advertises_only_its_reachable_turn_route(self):
+        urls = [f"turn:{HOST}:3478?transport=udp",
+                f"turn:{HOST}:3478?transport=tcp",
+                f"turns:{HOST}:5349?transport=tcp",
+                f"turns:turn.{HOST}:443?transport=tcp"]
+        credentials = {"urls": urls, "username": "fixture", "credential": "fixture",
+                       "expiresAt": 1234567890}
+        backend = self.fixture / "credential-backend.conf"
+        oversized = self.fixture / "oversized-credentials.json"
+        oversized.write_text(json.dumps({**credentials, "padding": "x" * 8192}))
+        backend.write_text(f"""
+server {{
+    listen 127.0.0.1:3744;
+    location = /oversized {{
+        default_type application/json;
+        alias /fixture-oversized.json;
+    }}
+    location = /v1/credentials {{
+        default_type application/json;
+        add_header Access-Control-Allow-Origin https://app.example always;
+        add_header Cache-Control no-store always;
+        error_page 418 = /oversized;
+        if ($request_method = OPTIONS) {{ return 204; }}
+        if ($http_authorization != "Nostr fixture-proof") {{ return 403 '{{"error":"denied"}}'; }}
+        if ($arg_shape = oversized) {{ return 418; }}
+        if ($arg_shape = wronghost) {{ return 200 '{{"urls":["turns:turn.other.example:443?transport=tcp"],"credential":"fixture"}}'; }}
+        if ($arg_shape = malformed) {{ return 200 '{{'; }}
+        return 200 '{json.dumps(credentials)}';
+    }}
+}}
+""")
+        script = r"""
+/docker-entrypoint.sh nginx -t >&2
+cat /fixture-backend.conf >> /etc/nginx/conf.d/http.conf
+nginx -g 'daemon off;' &
+trap 'kill "$!" 2>/dev/null || true' EXIT
+request() {
+    suffix=$1
+    shift
+    curl --silent --show-error --cacert /etc/nginx/tls/fullchain.pem \
+        --haproxy-protocol --resolve "$PUBLIC_HOST:9443:127.0.0.1" \
+        "https://$PUBLIC_HOST:9443/v1/credentials$suffix" "$@"
+}
+for attempt in $(seq 1 20); do
+    if request '' -X OPTIONS -o /dev/null 2>/dev/null; then break; fi
+    sleep 0.1
+done
+request '' -X OPTIONS -o /dev/null -w 'Preflight %{http_code}\n'
+request '' -X POST -w '\nDenial %{http_code}\n'
+request '' -X POST -H 'Authorization: Nostr fixture-proof' -D /tmp/credential-headers \
+    -w '\nIssued %{http_code}\n'
+cat /tmp/credential-headers
+if [ "$1" = link ]; then
+    for shape in oversized wronghost malformed; do
+        printf '%s ' "$shape"
+        request "?shape=$shape" -X POST -H 'Authorization: Nostr fixture-proof' -w '\n'
+    done
+fi
+"""
+        for profile in ("managed rooms", "Link home"):
+            with self.subTest(profile=profile):
+                overlays, shared, settings, _ = PROFILES[profile]
+                gateway = self.gateway(overlays, shared, settings)
+                output = self.run_command(*self.nginx_args(gateway), "--entrypoint", "/bin/sh",
+                                          "-v", f"{backend}:/fixture-backend.conf:ro",
+                                          "-v", f"{oversized}:/fixture-oversized.json:ro",
+                                          gateway["image"], "-ec", script, "gateway-fixture",
+                                          "link" if profile == "Link home" else "managed")
+                self.assertIn("Preflight 204", output)
+                self.assertIn('{"error":"denied"}\nDenial 403', output)
+                self.assertIn("Issued 200", output)
+                self.assertIn("access-control-allow-origin: https://app.example", output.lower())
+                self.assertIn("cache-control: no-store", output.lower())
+                issued = json.loads(next(line for line in output.splitlines() if line.startswith('{"urls"')))
+                self.assertEqual(issued, {**credentials, "urls": urls if profile == "managed rooms" else urls[-1:]})
+                if profile == "Link home":
+                    for shape in ("oversized", "wronghost", "malformed"):
+                        self.assertIn(shape + ' {"error":"invalid-link-credentials"}', output)
 
     def test_each_profile_renders_a_valid_gateway_with_its_own_listeners(self):
         for name, (overlays, shared, settings, listeners) in PROFILES.items():

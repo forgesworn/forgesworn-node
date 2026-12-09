@@ -5,3 +5,6 @@ services:
       - ./gateway/http.link-home.conf.template:/etc/nginx/templates/http.conf.template:ro
       - ./gateway/stream.link-home.conf.template:/etc/nginx/templates/stream.conf.template:ro
       - ./gateway/link_rooms.conf.template:/etc/nginx/templates/public_routes.conf.template:ro
+      - ./gateway/load-http-js.conf:/etc/nginx/modules-enabled/http-js.conf:ro
+      - ./gateway/link-credentials.conf:/etc/nginx/optional/credentials/link-home.conf:ro
+      - ./gateway/link-credentials.js:/etc/nginx/link-credentials.js:ro

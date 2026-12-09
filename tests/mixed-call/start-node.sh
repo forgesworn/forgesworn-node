@@ -77,6 +77,9 @@ docker run -d --name fsn-call-gateway --label "$label" \
   -v "$candidate/gateway/link_rooms.conf.template:/etc/nginx/conf.d/public_routes.conf:ro" \
   -v "$candidate/gateway/room_routes.conf:/etc/nginx/room_routes.conf:ro" \
   -v "$candidate/gateway/room_proxy_params:/etc/nginx/room_proxy_params:ro" \
+  -v "$candidate/gateway/load-http-js.conf:/etc/nginx/modules-enabled/http-js.conf:ro" \
+  -v "$candidate/gateway/link-credentials.conf:/etc/nginx/optional/credentials/link-home.conf:ro" \
+  -v "$candidate/gateway/link-credentials.js:/etc/nginx/link-credentials.js:ro" \
   -v "$lab/cert/fullchain.pem:/etc/nginx/tls/fullchain.pem:ro" \
   -v "$lab/cert/room.key:/etc/nginx/tls/privkey.pem:ro" \
   "$nginx" -g 'daemon off;'
