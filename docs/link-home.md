@@ -20,6 +20,14 @@ enforce admission. Every published room uses the node's existing signed
 identity. The loopback gateway accepts only the room and TURN names. The
 dashboard, Wildbloom and unsigned room status stay on the local side.
 
+For Link home, the gateway limits successful Spry credential responses to
+`turns:turn.<room-host>:443?transport=tcp` so call recovery keeps using the
+route exposed by the edge. This applies to new and renewed credentials,
+including in rooms created before the change.
+On an existing Link home installation, run `./bin/forgesworn-node up` between
+calls after updating the checkout so Compose recreates the gateway with the
+filter.
+
 The edge sees its clients' addresses, the hostnames in ordinary TLS handshakes,
 connection timing and traffic volume.
 The Link relay sees the addresses of the two adapters and their traffic

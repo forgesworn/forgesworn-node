@@ -199,7 +199,8 @@ async function newPage(index, desktop = index === 1 && desktopMode) {
             if (url.pathname !== '/v1/credentials' || response.request().method() !== 'POST') return;
             const value = response.ok() ? await response.json() : {};
             const elapsed = Math.round((Date.now() - start) / 1000);
-            credentialRequests.push({ index, status: response.status(), expiresAt: value.expiresAt, elapsed, receivedAt: Date.now() });
+            credentialRequests.push({ index, status: response.status(), expiresAt: value.expiresAt, elapsed,
+                receivedAt: Date.now(), urls: value.urls });
             log('credential-response', { index, status: response.status(),
                 expiresInSeconds: typeof value.expiresAt === 'number' ? value.expiresAt - Math.floor(Date.now() / 1000) : null });
         } catch {}

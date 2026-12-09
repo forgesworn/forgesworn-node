@@ -3,7 +3,7 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import {
-    chat, closeClients, connectBrowser, counts, createRoom, join, joinCall,
+    chat, closeClients, connectBrowser, counts, createRoom, credentialRequests, join, joinCall,
     measure, newPage, pairKeeper,
 } from './run.mjs';
 
@@ -88,6 +88,11 @@ async function run() {
     await keeper.locator('#endRoom').click();
     await keeper.locator('#actionConfirm').click();
     await waitUntil(() => roomCount() === 0, 'The disposable room did not close on the node', 25_000);
+    const issued = credentialRequests.filter(request => request.status === 200);
+    assert.deepEqual([...new Set(issued.map(request => request.index))].sort(), [0, 1]);
+    for (const request of issued) {
+        assert.deepEqual(request.urls, ['turns:turn.room.call.test:443?transport=tcp']);
+    }
     report('browser-smoke-pass', { directions: 2, chat: 'both ways before and after the fault', roomClosed: true });
 }
 
