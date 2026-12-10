@@ -65,7 +65,7 @@ services:
       start_period: 10s
 
   wok:
-    image: ${WOK_IMAGE:-ghcr.io/forgesworn/wok@sha256:ba6ac8f8999f963c6d9b85e300e66da129e3a9903f1bbb8c932dbbfb5574eb48}
+    image: ${WOK_IMAGE:-ghcr.io/forgesworn/wok@sha256:524f7ec7f8dd30d5d508b747a75036f28a1f19deb22186a25821e477df1e220a}
     network_mode: host
     logging: *logging
     restart: unless-stopped
@@ -79,7 +79,7 @@ services:
       - wok-state:/data
       - ./state/wokd.toml:/etc/wokd/wokd.toml:ro
     healthcheck:
-      test: ["CMD-SHELL", "timeout 5 bash -c 'echo > /dev/tcp/127.0.0.1/7447'"]
+      test: ["CMD", "/usr/local/bin/wokd", "probe", "--config", "/etc/wokd/wokd.toml"]
       interval: 15s
       timeout: 6s
       retries: 10

@@ -607,6 +607,17 @@ class ValidationTest(unittest.TestCase):
         for obsolete in ("SPRY_SOURCE", "WOK_SOURCE", "sprySource", "wokSource"):
             self.assertNotIn(obsolete, compose + environment + nix)
 
+    def test_wok_health_check_runs_without_a_shell(self):
+        # The Wok image is distroless: a check that needs bash or timeout never passes.
+        compose = (ROOT / "compose.yaml").read_text()
+        wok = compose.split("\n  wok:\n", 1)[1].split("\n  wildbloom:\n", 1)[0]
+        self.assertIn(
+            'test: ["CMD", "/usr/local/bin/wokd", "probe", "--config", "/etc/wokd/wokd.toml"]',
+            wok,
+        )
+        self.assertIn("./state/wokd.toml:/etc/wokd/wokd.toml:ro", wok)
+        self.assertNotIn("CMD-SHELL", wok)
+
     def test_nix_bundle_never_copies_the_whole_operator_checkout(self):
         text = (ROOT / "nix" / "forgesworn-node.nix").read_text()
         self.assertNotIn("cp -r ${../.}/.", text)
