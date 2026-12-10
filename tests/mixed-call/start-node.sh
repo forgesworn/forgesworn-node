@@ -5,7 +5,7 @@ candidate=$(CDPATH='' cd -- "$(dirname "$0")/../.." && pwd)
 kith=${KITHMOOT_CHECKOUT:?}
 artifacts="$lab/artifacts"
 lab_image="fsn-test/mixed-call:$CALL_LAB_ID"
-nginx=nginx:1.29.3-trixie@sha256:2f4e10193b0c4f61472245e9d26cea78e7df7af266c7e7cf5e67353ee2731b51
+nginx=nginx:1.30.9-trixie@sha256:b179244a74b5b647730df8d34d15de47fc5bcdc670b698b7a4f5599b0fcff5dc
 rooms=forgesworn-managed-rooms:2a5b6d8eeb193261d4b20067de4e68db418be62c0955da73f9e8ba7cf5f884fd
 edge_ip=172.28.51.5
 relay_address=192.0.1.250
@@ -166,4 +166,4 @@ worker_processes 1;
 events { worker_connections 512; }
 stream { server { listen 443; proxy_pass 172.28.51.5:443; proxy_timeout 3600s; } }
 EOF
-docker run -d --name fsn-call-desktop-ipv6 --label "$label" --network fsn-call-client -p '[::1]:443:443' --entrypoint nginx -v "$lab/desktop-front.conf:/etc/nginx/nginx.conf:ro" nginx:1.29.3-trixie@sha256:2f4e10193b0c4f61472245e9d26cea78e7df7af266c7e7cf5e67353ee2731b51 -g 'daemon off;'
+docker run -d --name fsn-call-desktop-ipv6 --label "$label" --network fsn-call-client -p '[::1]:443:443' --entrypoint nginx -v "$lab/desktop-front.conf:/etc/nginx/nginx.conf:ro" nginx:1.30.9-trixie@sha256:b179244a74b5b647730df8d34d15de47fc5bcdc670b698b7a4f5599b0fcff5dc -g 'daemon off;'

@@ -116,7 +116,7 @@ services:
       start_period: 10s
 
   gateway:
-    image: nginx:1.29.3-trixie@sha256:2f4e10193b0c4f61472245e9d26cea78e7df7af266c7e7cf5e67353ee2731b51
+    image: nginx:1.30.9-trixie@sha256:b179244a74b5b647730df8d34d15de47fc5bcdc670b698b7a4f5599b0fcff5dc
     network_mode: host
     logging: *logging
     restart: unless-stopped
