@@ -23,6 +23,7 @@ The report omits raw service replies, environment values and certificate keys.
 | --- | --- |
 | Maintenance | Allow a running operation to finish. For an interrupted one, follow the recovery command shown before restarting services. |
 | Configuration and containers | Compare the rendered Compose profile with the running images and environment. Review local overrides and the mounted project before reconciling changes. A managed node also compares its saved configuration with the effective settings. |
+| Optional Git service | Check container health, the private profile, the configured loopback address and free space on the Git data mount. Run [`verify --git`](git-hosting.md#what-the-checks-cover) separately for the endpoint. |
 | Image defaults | Review `upgrade` for older recognised pins. A standalone Wok build that predates the required health probe prevents a healthy startup. Operator-supplied images still need a compatibility test. |
 | HTTPS and TURN certificates | Check the installed leaf dates, DNS subject alternative names and matching keys locally. A certificate with less than seven days left raises a warning. Public trust and the certificate actually served require `verify`. |
 | Storage | Read available space on the installation filesystem and inside the Spry and Wildbloom data mounts. Check the saved minimum free space on managed nodes. Ensure the backup destination separately has space for the planned archive. |

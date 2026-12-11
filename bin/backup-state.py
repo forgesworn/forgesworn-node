@@ -21,8 +21,10 @@ IMAGE = "debian:trixie-slim@sha256:a72b4433de1cf7d6bae0c4cee74d0547f58601a643b33
 MANAGED_CONFIGURATION = "spry/managed/node.json"
 
 
-def validate_archive(path, managed):
+def validate_archive(path, managed, git=False):
     roots = {"state", "spry", "wildbloom"} if managed else {"state", "spry", "wildbloom", "wok"}
+    if git:
+        roots.add("git")
     with tarfile.open(path, "r:") as archive:
         for entry in archive:
             name = entry.name
@@ -44,6 +46,7 @@ class Restore:
     def __init__(self, root, managed, compose, lock):
         self.root = root
         self.managed = managed
+        self.git = "compose.git.yaml" in compose
         self.compose = compose
         self.lock = lock
         self.work = root / "backup" / ".restore"
@@ -96,6 +99,15 @@ class Restore:
     def layout(self):
         config = json.loads(self.run(*self.compose, "config", "--format", "json", capture=True))
         entries = ["spry", "wildbloom"] if self.managed else ["spry", "wildbloom", "wok"]
+        # A local override can replace the data mount. Never archive or
+        # restore a different volume from the one the Git service uses.
+        if self.git:
+            mounts = config["services"].get("git", {}).get("volumes", [])
+            if "git-state" not in config["volumes"] or not any(
+                    m.get("type") == "volume" and m.get("source") == "git-state" and m["target"] == "/data"
+                    for m in mounts):
+                raise ValueError("Expected the Git service to use the git-state volume at /data")
+            entries.append("git")
         return config, {entry: config["volumes"][entry + "-state"]["name"] for entry in entries}
 
     def mounts(self, entries, readonly=False):
@@ -261,7 +273,7 @@ class Restore:
             archive = self.work / "bundle.tar"
             self.run("sh", "-ec", 'ROOT=$1; . "$ROOT/bin/backup.sh"; backup_password; backup_verify "$2" "$3"',
                      "sh", self.root, source, archive, interactive=True)
-            validate_archive(archive, self.managed)
+            validate_archive(archive, self.managed, self.git)
             self.stage_archive(archive)
             archive.unlink()
             if check_only:
@@ -324,14 +336,15 @@ class Restore:
                     if [ "$1" = default ]; then
                         test -d wok && test ! -s spry/managed/node.json || exit 1
                     fi
-                    shift
+                    if [ "$2" = git ]; then test -d git || exit 1; else test ! -e git || exit 1; fi
+                    shift 2
                     for path do test -f "$path" && test -s "$path" || exit 1; done
                     find . -type l -exec sh -ec 'for link do
                         path=${link#./}
                         top=${path%%/*}
                         target=$(realpath -m -- "$link")
                         case "$target" in "/stage/$top"|"/stage/$top/"*) ;; *) exit 1 ;; esac
-                    done' sh {} +''', "managed" if self.managed else "default", *required)
+                    done' sh {} +''', "managed" if self.managed else "default", "git" if self.git else "nogit", *required)
 
     def rebind_staged_relay_ip(self, environment):
         # Stage the change before stopping the current services. The original

@@ -7,6 +7,10 @@ does not inherit the local installation's Link, Fray, managed-room or
 certificate settings. Standalone verification checks the private owner page
 only when running against the configured host without an address override.
 
+For the optional [Git service](git-hosting.md#what-the-checks-cover), run
+`./bin/forgesworn-node verify --git` separately. This checks the Git endpoint
+without signing in. It cannot confirm that a member can push or clone.
+
 ## Managed room recovery
 
 Before migration, record the 64-character hexadecimal `serviceKey` from

@@ -133,6 +133,14 @@ node keeps the room state and TLS keys. [Home node setup](docs/link-home.md) ·
 [Room and call capacity](docs/room-capacity.md) ·
 [Five-caller recovery measurements](docs/shipped-call-trial.md)
 
+## Private Git hosting
+
+The optional [Git overlay](docs/git-hosting.md) runs a locally built ngit-grasp
+image in GRASP-08 private mode behind your own TLS proxy. All members can
+read every repository on the instance. Choose a dedicated Git hostname and
+review the membership before running `setup --git`. Run `doctor` locally and
+`verify --git` to check the Git endpoint.
+
 ## Fray game discovery
 
 An operator can opt into a shared Nostr relay for [Fray](https://github.com/forgesworn/fray)

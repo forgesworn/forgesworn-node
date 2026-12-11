@@ -10,7 +10,7 @@ import subprocess
 import sys
 import time
 
-from compose_profile import compose_command, read_env
+from compose_profile import check_git_service, compose_command, read_env
 from link_status import link_status
 from managed_profile import configuration_drift
 from monitor import LINK_SOCKET, relay_status
@@ -140,6 +140,8 @@ def diagnose():
         names.append("wok")
     if (values.get("FRAY_RELAY") or values.get("WINTER_GRID_RELAY")) == "true":
         names.append("winter-grid-relay")
+    if values.get("GIT_NODE") == "true":
+        names.append("git")
     try:
         running = instances(compose)
     except UNAVAILABLE:
@@ -152,6 +154,12 @@ def diagnose():
         else:
             row = running[name][0]
             spec = services[name]
+            if name == "git":
+                try:
+                    check_git_service(values, spec)
+                except ValueError as error:
+                    add(name, "failed", str(error), "Review the Git Compose overlay.")
+                    continue
             if (row["image"] != spec["image"] or
                     not environment_matches(spec.get("environment", {}), row["environment"])):
                 add(name, "failed", "Container image or settings differ from Compose.",
@@ -174,7 +182,9 @@ def diagnose():
         except UNAVAILABLE:
             add("managed-settings", "unknown", "Cannot compare saved settings.", "Check the bundle and managed volume.")
 
-    for service in ("spry", "wildbloom"):
+    for service in ("spry", "wildbloom", "git"):
+        if service not in names:
+            continue
         try:
             df = run(*compose, "exec", "-T", service, "df", "-Pk", "/data")
             free = int(df.splitlines()[-1].split()[3]) * 1024

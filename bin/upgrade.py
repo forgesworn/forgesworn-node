@@ -7,7 +7,7 @@ import re
 import subprocess
 import sys
 
-from compose_profile import compose_command, read_env
+from compose_profile import check_git_service, compose_command, read_env
 from node_files import publish
 from operation_lock import node_operation
 
@@ -56,10 +56,14 @@ def check_up(root):
     values = read_env(root / ".env")
     if not values.get("ROOM_BUNDLE_SHA256") and os.getenv("WOK_IMAGE", values.get("WOK_IMAGE")) in OLD_DEFAULTS["WOK_IMAGE"]:
         raise ValueError("This Wok image predates the health probe. Review ./bin/forgesworn-node upgrade first.")
-    if (values.get("FRAY_RELAY") or values.get("WINTER_GRID_RELAY")) == "true":
+    git = values.get("GIT_NODE") == "true"
+    if git or (values.get("FRAY_RELAY") or values.get("WINTER_GRID_RELAY")) == "true":
         result = subprocess.run([*compose_command(root, values), "config", "--format", "json"],
                                 cwd=root, check=True, stdout=subprocess.PIPE, timeout=30)
-        check_fallbacks(root, json.loads(result.stdout)["services"])
+        services = json.loads(result.stdout)["services"]
+        check_fallbacks(root, services)
+        if git:
+            check_git_service(values, services.get("git", {}))
 
 
 def upgrade(root, apply):
@@ -97,6 +101,8 @@ def upgrade(root, apply):
         candidate = update_lines(original, changes)
         services = layout(changes) if changes else current
         check_fallbacks(root, services)
+        if values.get("GIT_NODE") == "true":
+            check_git_service(values, services.get("git", {}))
         for key, image in changes.items():
             if services[key.split("_")[0].lower()]["image"] != image:
                 raise ValueError(f"Compose did not select the replacement {key}.")

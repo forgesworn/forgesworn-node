@@ -56,13 +56,20 @@ class RestoreTest(unittest.TestCase):
             self.fail(f"{args} failed\n{result.stdout}")
         return result
 
-    def install(self, managed, with_dependency=False):
-        (self.root / ".env").write_text(
-            f"ROOM_BUNDLE_SHA256=fixture\nPUBLIC_HOST={ROOM_HOST}\nPUBLIC_IP={NEW_RELAY_IP}\n" if managed else ""
-        )
+    def install(self, managed, with_dependency=False, git=False):
+        settings = f"ROOM_BUNDLE_SHA256=fixture\nPUBLIC_HOST={ROOM_HOST}\nPUBLIC_IP={NEW_RELAY_IP}\n" if managed else ""
+        (self.root / ".env").write_text(settings + ("GIT_NODE=true\n" if git else ""))
+        self.entries = ("spry", "wildbloom", "wok")
+        self.compose = ["docker", "compose", "--env-file", ".env"]
         if managed:
             self.entries = ("spry", "wildbloom")
             (self.root / "compose.rooms.yaml").write_text("services: {}\n")
+        if git:
+            self.entries = (*self.entries, "git")
+            (self.root / "compose.git.yaml").write_text(
+                f"services:\n  git:\n    image: {IMAGE}\n    network_mode: none\n"
+                "    command: [sleep, infinity]\n    volumes: [git-state:/data]\n")
+            self.compose.extend(["-f", "compose.yaml", "-f", "compose.git.yaml"])
         state = self.root / "state"
         (state / "tls").mkdir(parents=True)
         for prefix in ("", "turn-"):
@@ -280,6 +287,40 @@ class RestoreTest(unittest.TestCase):
         self.assertNotEqual(self.command(self.cli, "backup-check", incomplete, check=False).returncode, 0)
         self.assertEqual(started(), before)
         self.assert_data(original=True)
+
+    def test_git_volume_is_backed_up_and_restored(self):
+        self.install(managed=False, git=True)
+        self.command(*self.compose, "stop", "git")
+        self.command(self.cli, "backup")
+        self.command(self.cli, "backup-check")
+        self.assertEqual(self.command(*self.compose, "ps", "--status", "running", "--services").stdout.strip(), "spry")
+        self.command(*self.compose, "exec", "-T", "spry", "sh", "-ec", "echo changed >/git/value")
+        self.command(self.cli, "restore")
+        self.assert_data(original=True)
+
+    def test_managed_git_volume_is_backed_up_and_restored(self):
+        self.install(managed=True, git=True)
+        self.command(self.cli, "backup")
+        self.command(self.cli, "backup-check")
+        self.command(*self.compose, "exec", "-T", "spry", "sh", "-ec", "echo changed >/git/value")
+        self.command(self.cli, "restore")
+        self.assert_data(original=True)
+
+    def test_archive_and_profile_must_agree_about_the_git_volume(self):
+        for node_has_git in (False, True):
+            with self.subTest(node_has_git=node_has_git):
+                self.install(managed=False, git=node_has_git)
+                node_entries = self.entries
+                self.entries = ("spry", "wildbloom", "wok") + (() if node_has_git else ("git",))
+                archive = self.archive()
+                self.entries = node_entries
+                self.assertNotEqual(self.command(self.cli, "backup-check", archive, check=False).returncode, 0)
+                result = self.command(self.cli, "restore", archive, check=False)
+                self.assertNotEqual(result.returncode, 0)
+                self.assert_data(original=True)
+                self.command(*self.compose, "down", "-v")
+                shutil.rmtree(self.root / "state")
+                shutil.rmtree(self.root / "backup", ignore_errors=True)
 
     def test_managed_restore_rebinds_only_the_relay_ip(self):
         self.install(managed=True)

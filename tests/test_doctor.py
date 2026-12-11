@@ -106,6 +106,24 @@ class DoctorTest(unittest.TestCase):
                 self.assertTrue(item["action"])
         return {c["name"]: c for c in report["checks"]}
 
+    def test_git_health_is_checked_only_for_an_enabled_profile(self):
+        self.assertNotIn("git", self.check(True))
+        self.env.write_text(self.env.read_text() + f"GIT_NODE=true\nGIT_HOST=git.test\nGIT_PRIVATE_MEMBERS={MARKER}\n")
+        self.assertEqual(self.check(False)["git"]["status"], "failed")
+        self.services["git"] = {"image": "local", "pull_policy": "never", "environment": {
+            "NGIT_PRIVATE_MODE": "true", "NGIT_BIND_ADDRESS": "127.0.0.1:7334",
+            "NGIT_PRIVATE_MEMBERS": MARKER, "NGIT_PRIVATE_PUBLIC_ORIGIN": "https://git.test",
+            "NGIT_GRASP06_ENABLE": "false", "NGIT_SYNC_PLUS_ENABLED": "false",
+            "NGIT_MIRROR_MODE": "off", "NGIT_BLOSSOM_ENABLED": "false",
+        }}
+        self.healthy["git"] = "healthy"
+        self.assertEqual(self.check(True)["git"]["status"], "ok")
+        self.services["git"]["environment"]["NGIT_BIND_ADDRESS"] = "127.0.0.1:7000"
+        self.assertEqual(self.check(False)["git"]["status"], "failed")
+        self.services["git"]["environment"]["NGIT_BIND_ADDRESS"] = "127.0.0.1:7334"
+        self.healthy["git"] = "unhealthy"
+        self.assertEqual(self.check(False)["git"]["status"], "failed")
+
     def test_healthy_standalone_and_incompatible_wok(self):
         self.assertEqual(self.check(True)["relay"]["detail"], "32 allocation slots.")
         self.services["wok"]["image"] = next(iter(OLD_DEFAULTS["WOK_IMAGE"]))

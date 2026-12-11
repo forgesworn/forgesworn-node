@@ -42,6 +42,10 @@ class BundleTest(unittest.TestCase):
                 (manifest + "ROOM_LINK_HOME=true\n", " -f compose.yaml -f compose.rooms.yaml -f compose.link-home.yaml"),
                 (manifest + "FRAY_RELAY=true\nROOM_LINK_HOME=true\n",
                  " -f compose.yaml -f compose.rooms.yaml -f compose.link-home.yaml -f compose.winter-grid.yaml"),
+                ("GIT_NODE=false\n", ""),
+                ("GIT_NODE=true\n", " -f compose.yaml -f compose.git.yaml"),
+                (manifest + "FRAY_RELAY=true\nGIT_NODE=true\n",
+                 " -f compose.yaml -f compose.rooms.yaml -f compose.winter-grid.yaml -f compose.git.yaml"),
             ]:
                 (root / ".env").write_text(settings)
                 for with_override in (False, True):

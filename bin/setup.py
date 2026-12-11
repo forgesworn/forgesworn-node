@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 import argparse
 import base64
+from contextlib import closing
 from functools import partial
 import hashlib
 import http.client
@@ -16,9 +17,10 @@ import ssl
 import struct
 import subprocess
 import sys
+import urllib.parse
 import urllib.request
 
-from compose_profile import compose_command, read_env as read_node_env
+from compose_profile import check_git_service, compose_command, read_env as read_node_env
 from operation_lock import node_operation
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -98,6 +100,31 @@ def owner_keys(value):
     if not keys or len(set(keys)) != len(keys):
         raise ValueError("owner keys must be distinct")
     return ",".join(keys)
+
+
+def git_members(owner, collaborators):
+    """Return (hex keys, npubs) for the private git service's members."""
+    keys = owner.split(",")
+    for item in collaborators:
+        keys.extend(owner_keys(item).split(","))
+    if len(set(keys)) != len(keys):
+        raise ValueError("git members must be distinct")
+    npubs = [bech32_encode("npub", bytes.fromhex(key)) for key in keys]
+    return keys, npubs
+
+
+def preflight_git(values):
+    # Render the proposed profile before replacing .env or starting any service.
+    command = compose_command(ROOT, values)
+    command[command.index("--env-file") + 1] = ".env.example"
+    rendered = subprocess.run([*command, "config", "--format", "json"], cwd=ROOT, timeout=30,
+                              env={**values, **os.environ}, check=True, capture_output=True)
+    service = json.loads(rendered.stdout)["services"].get("git", {})
+    check_git_service(values, service)
+    image = subprocess.run(["docker", "image", "inspect", "--format", "{{.Id}}", service["image"]],
+                           capture_output=True, timeout=15)
+    if image.returncode:
+        raise RuntimeError("Install the local ngit-grasp image first. See docs/git-hosting.md.")
 
 
 def control_relays(value):
@@ -429,6 +456,128 @@ def verify_public_https(values, public_request, managed, expected_service_key):
     return service_key
 
 
+NIP11_HEADERS = {"Accept": "application/nostr+json"}
+REPOSITORY_TRACES = re.compile(r"npub1[02-9ac-hj-np-z]{50,}\s*/\s*[A-Za-z0-9._-]+|\.git\b|nostr://", re.IGNORECASE)
+
+
+def git_connection(origin, ca_file, connect_ip):
+    url = urllib.parse.urlsplit(origin)
+    if (url.scheme not in ("http", "https") or not url.hostname or url.username is not None
+            or url.path not in ("", "/") or url.query or url.fragment or url.port == 0):
+        raise ValueError("Use a Git origin with a hostname and optional port")
+    if url.scheme == "http":
+        if url.hostname not in ("127.0.0.1", "::1") or connect_ip:
+            raise ValueError("Plain HTTP is only supported for a loopback Git origin")
+        return http.client.HTTPConnection(url.hostname, url.port or 80, timeout=10)
+    context = ssl.create_default_context(cafile=ca_file)
+    connection = http.client.HTTPSConnection(url.hostname, url.port or 443, timeout=10, context=context)
+    if connect_ip:
+        with socket.create_connection((connect_ip, connection.port), timeout=10) as raw:
+            connection.sock = context.wrap_socket(raw, server_hostname=url.hostname)
+    return connection
+
+
+def git_fetch(connect, path, headers=None):
+    with closing(connect()) as connection:
+        connection.request("GET", path, headers=headers or {})
+        with connection.getresponse() as response:
+            body = response.read(65537)
+            if len(body) > 65536:
+                raise RuntimeError("Git verification response exceeded 64 KiB")
+            return response.status, body
+
+
+def check_git_subscription(connect):
+    """Expect the private relay to request authentication for our subscription."""
+    with closing(connect()) as connection:
+        nonce = base64.b64encode(os.urandom(16)).decode()
+        connection.request("GET", "/", headers={"Upgrade": "websocket", "Connection": "Upgrade",
+                                                "Sec-WebSocket-Version": "13", "Sec-WebSocket-Key": nonce})
+        with connection.getresponse() as response:
+            if response.status != 101:
+                raise RuntimeError("G1: the Git relay did not upgrade to a WebSocket")
+            check_upgrade(response, "Git relay", nonce)
+            payload = b'["REQ","probe",{"kinds":[30617],"limit":1}]'
+            mask = os.urandom(4)
+            connection.send(bytes([0x81, 0x80 | len(payload)]) + mask +
+                            bytes(byte ^ mask[i % 4] for i, byte in enumerate(payload)))
+
+            # The relay can send its initial challenge in the same read as the
+            # handshake. Keep using the HTTP parser's buffered stream.
+            def read(size):
+                data = response.fp.read(size)
+                if len(data) != size:
+                    raise RuntimeError("G1: the Git relay closed before answering")
+                return data
+
+            for _ in range(4):
+                opcode, size = read(2)
+                if opcode != 0x81 or size >= 127:
+                    raise RuntimeError("G1: expected a short Git relay text frame")
+                if size == 126:
+                    size = int.from_bytes(read(2), "big")
+                if size > 4096:
+                    raise RuntimeError("G1: oversized Git relay reply")
+                answer = json.loads(read(size))
+                if isinstance(answer, list) and answer[:1] == ["AUTH"]:
+                    continue
+                if (isinstance(answer, list) and len(answer) == 3 and answer[:2] == ["CLOSED", "probe"]
+                        and isinstance(answer[2], str) and answer[2].startswith("auth-required:")):
+                    return
+                break
+            raise RuntimeError("G1: expected the relay to require authentication")
+
+
+def verify_git(values, origin=None, ca_file=None, connect_ip=None, repository_names=()):
+    if not origin:
+        if not values.get("GIT_HOST"):
+            raise ValueError("Provide --git-host or configure GIT_HOST")
+        origin = "https://" + hostname(values["GIT_HOST"])
+    connect = partial(git_connection, origin, ca_file, connect_ip)
+    check_git_subscription(connect)
+    print("G1 ok: an unauthenticated REQ was refused with auth-required.")
+    # Use a fixed public test identifier. The request needs no member identity.
+    probe = bech32_encode("npub", bytes.fromhex("11" * 32))
+    status, _ = git_fetch(connect, f"/{probe}/verify-probe.git/info/refs?service=git-upload-pack")
+    if status != 401:
+        raise RuntimeError(f"G1: info/refs returned HTTP {status}, expected 401")
+    print("G1 ok: info/refs requires authentication.")
+
+    status, body = git_fetch(connect, "/", headers=NIP11_HEADERS)
+    try:
+        document = json.loads(body)
+    except ValueError:
+        raise RuntimeError("G1: invalid NIP-11 response") from None
+    grasps = document.get("supported_grasps") if isinstance(document, dict) else None
+    if status != 200 or not isinstance(grasps, list) or "GRASP-08" not in grasps:
+        raise RuntimeError("G1: the Git relay must advertise GRASP-08")
+    print("G1 ok: NIP-11 lists GRASP-08.")
+    if any(g in grasps for g in ("GRASP-05", "GRASP-06", "GRASP-03")) or document.get("blossom_servers"):
+        raise RuntimeError("G3: NIP-11 advertises additional services")
+    print("G3 ok: no GRASP-05, GRASP-06, GRASP-03 or Blossom server advertised.")
+
+    status, landing = git_fetch(connect, "/", headers={"Accept": "text/html"})
+    if status != 200 or not landing.strip():
+        raise RuntimeError("G12: the Git landing page is unavailable")
+    status, identities = git_fetch(connect, "/.well-known/nostr.json")
+    if status == 200:
+        try:
+            names = json.loads(identities).get("names")
+        except (ValueError, AttributeError):
+            raise RuntimeError("G12: invalid NIP-05 response") from None
+        if not isinstance(names, dict) or set(names) - {"_"}:
+            raise RuntimeError("G12: expected a NIP-05 names map with at most the root identity")
+    elif status != 404:
+        raise RuntimeError(f"G12: NIP-05 returned HTTP {status}")
+    for label, data in (("landing page", landing), ("NIP-11", body), ("NIP-05", identities)):
+        text = data.decode(errors="replace")
+        if REPOSITORY_TRACES.search(text) or any(name and name.lower() in text.lower() for name in repository_names):
+            raise RuntimeError(f"G12: check the {label} for repository references")
+    print("G12 ok: no matching repository references found.")
+    print("G2 not tested remotely. Check the local loopback binding with doctor.")
+    print("G5 not checked. Review announcements, peers and membership separately as described in docs/git-hosting.md.")
+
+
 def verify(values, tls_dir=None, ca_file=None, connect_ip=None, connect_ipv6=None, relay_path=None,
            managed=False, expected_service_key=None, check_owner=True, roundtrip=False):
     host = values["PUBLIC_HOST"]
@@ -513,15 +662,47 @@ def main():
     profiles.add_argument("--managed", action="store_true", help="verify a direct managed-room node")
     parser.add_argument("--expected-service-key", type=str.lower, metavar="HEX",
                         help="verify a managed node against a saved 64-character hexadecimal serviceKey")
+    parser.add_argument("--git", action="store_true",
+                        help="enable the private git service (ngit-grasp, GRASP-08) in setup, or check it in verify")
+    parser.add_argument("--git-host", help="DNS name members use for the git service")
+    members = parser.add_mutually_exclusive_group()
+    members.add_argument("--git-collaborator", action="append", default=[], metavar="NPUB_OR_HEX",
+                         help="replace the collaborator list, repeating this option for each member")
+    members.add_argument("--git-owners-only", action="store_true", help="clear all saved Git collaborators")
+    parser.add_argument("--git-origin", help="verify this origin instead of https://GIT_HOST, for example http://127.0.0.1:7334")
+    parser.add_argument("--git-repository-name", action="append", default=[],
+                        help="a hosted repository name that must not appear on the public surface; repeatable")
     parser.add_argument("--ca-file", type=Path, help="use this CA bundle when verifying HTTPS and TURNS")
     parser.add_argument("--self-signed", action="store_true")
     parser.add_argument("--skip-dns-check", action="store_true")
     parser.add_argument("--skip-verify", action="store_true")
     parser.add_argument("--non-interactive", action="store_true")
     args = parser.parse_args()
+    editing_members = args.git_collaborator or args.git_owners_only
+    if not args.git and (args.git_host or editing_members or args.git_origin or args.git_repository_name):
+        parser.error("Git options require --git")
+    if args.command == "setup" and (args.git_origin or args.git_repository_name):
+        parser.error("--git-origin and --git-repository-name require verify --git")
     if args.command != "verify" and (args.managed or args.expected_service_key is not None or args.fray_roundtrip):
         parser.error("--managed, --expected-service-key and --fray-roundtrip require verify")
     current = read_env()
+    if args.command == "verify" and args.git:
+        if (args.managed or args.link_home or args.expected_service_key is not None or args.relay_path
+                or args.fray_roundtrip or args.public_host or args.public_ipv6 or args.self_signed):
+            parser.error("run verify --git separately from node or relay checks")
+        if editing_members:
+            parser.error("use setup --git to change members")
+        if args.git_origin and args.git_host:
+            parser.error("choose --git-host or --git-origin")
+        try:
+            if args.git_host:
+                current["GIT_HOST"] = hostname(args.git_host)
+            verify_git(current, origin=args.git_origin, ca_file=args.ca_file,
+                       connect_ip=public_ip(args.public_ip, True) if args.public_ip else None,
+                       repository_names=args.git_repository_name)
+        except (OSError, RuntimeError, ValueError, http.client.HTTPException) as error:
+            parser.exit(1, f"Verification failed: {error}\n")
+        return
     if args.command == "verify":
         if args.expected_service_key is not None and not re.fullmatch(r"[0-9a-f]{64}", args.expected_service_key):
             parser.error("--expected-service-key requires a 64-character hexadecimal serviceKey")
@@ -619,6 +800,23 @@ def main():
         current["FRAY_RELAY"] = "true"
     elif "WINTER_GRID_RELAY" in current and not current.get("FRAY_RELAY"):
         current["FRAY_RELAY"] = current["WINTER_GRID_RELAY"]
+    if args.git or current.get("GIT_NODE") == "true":
+        try:
+            git_host = hostname(args.git_host or current.get("GIT_HOST", ""))
+            if git_host in (host, "turn." + host):
+                raise ValueError("Use a separate Git hostname from the node and TURN hostnames")
+            collaborators = args.git_collaborator
+            if not editing_members:
+                collaborators = [item for item in current.get("GIT_COLLABORATORS", "").split(",") if item]
+            keys, npubs = git_members(owner, collaborators)
+        except ValueError as error:
+            parser.exit(1, f"Setup cannot continue: {error}\n")
+        current.update(GIT_NODE="true", GIT_HOST=git_host, GIT_COLLABORATORS=",".join(keys[len(owner.split(",")):]),
+                       GIT_PRIVATE_MEMBERS=",".join(npubs))
+        print("Private git service members (owner keys plus named collaborators):")
+        for npub in npubs:
+            print(f"  {npub}")
+        print("All members can read every hosted repository. Review the list before inviting collaborators.")
     configure_proxy(current, shared)
     if link_home and not current.get("ROOM_BUNDLE_SHA256"):
         # Managed Spry records its relay range at initialisation.
@@ -635,14 +833,19 @@ def main():
         # Nested CLI steps each acquire the installation lock, including the
         # shared-proxy certificate command that can switch to the root user.
         with node_operation(ENV.parent):
+            if current.get("GIT_NODE") == "true":
+                preflight_git(current)
             write_env(current)
         run("init")
         run("up")
         if not args.self_signed and not link_home:
             run("certify")
-        if not args.skip_verify and not link_home:
-            verify(current)
-    except (subprocess.CalledProcessError, OSError, RuntimeError, ssl.SSLError) as error:
+        if not args.skip_verify:
+            if not link_home:
+                verify(current)
+            if current.get("GIT_NODE") == "true":
+                verify_git(current, ca_file=args.ca_file)
+    except (subprocess.SubprocessError, OSError, RuntimeError, ValueError, http.client.HTTPException) as error:
         print(f"Setup has not completed: {error}", file=sys.stderr)
         print("Configuration and private state are retained. Correct the problem and run setup again.", file=sys.stderr)
         raise SystemExit(1)

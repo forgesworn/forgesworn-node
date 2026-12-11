@@ -22,6 +22,10 @@ Keep each `.tar.enc` and its matching `.tar.enc.meta` together off the node.
 Store a copy of the passphrase separately. Also keep the corresponding
 private `.env` and, for managed rooms, the verified bundle.
 
+With [Git hosting](git-hosting.md) enabled, the snapshot also includes the
+`git-state` volume. Keep the matching local Git image separately. Use the
+same Git profile for rehearsal and restore, even when restoring to a new host.
+
 ## Rehearse extraction without downtime
 
 Run the following from a checkout configured for the same profile. Pass a
