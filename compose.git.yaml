@@ -1,0 +1,71 @@
+# Opt-in overlay for a private ngit-grasp git service (GRASP-08 private mode).
+# Selected by GIT_NODE=true in .env (`setup --git`). It can only run in private
+# mode: the settings that decide that are written here, not read from .env, so
+# an edited .env cannot open the service to strangers. Caddy (or your own
+# TLS proxy) terminates TLS and forwards GIT_HOST to 127.0.0.1:7334; nothing
+# here publishes a port. See docs/git-hosting.md before enabling.
+services:
+  git:
+    # Built locally from a verified ngit-grasp release tag. TODO: pin by digest.
+    # A locally built image has no registry digest; until it is pushed to a
+    # registry you control, keep the image tarball and compare its image ID.
+    image: forgesworn/ngit-grasp:3.2.0-local
+    pull_policy: never
+    # Host networking, like the other services, so the proxy reaches loopback.
+    # The explicit loopback bind below is what keeps port 7334 off every
+    # public interface: the image entrypoint binds 0.0.0.0 when it is unset.
+    network_mode: host
+    logging:
+      driver: local
+      options:
+        max-size: "1m"
+        max-file: "1"
+        compress: "false"
+    restart: unless-stopped
+    read_only: true
+    tmpfs:
+      - /tmp:size=64m,mode=1777
+    # The entrypoint starts as root to create /data subdirectories, then drops
+    # to UID 10001 with gosu, so it needs these three and nothing else.
+    cap_drop: [ALL]
+    cap_add: [CHOWN, SETUID, SETGID]
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 1g
+    pids_limit: 256
+    environment:
+      # Private mode, hard-coded. Do not move these to .env.
+      NGIT_PRIVATE_MODE: "true"
+      NGIT_PRIVATE_MEMBERS: ${GIT_PRIVATE_MEMBERS:?Run setup --git to name the members}
+      NGIT_GRASP06_ENABLE: "false"
+      NGIT_SYNC_PLUS_ENABLED: "false"
+      NGIT_MIRROR_MODE: "off"
+      NGIT_BLOSSOM_ENABLED: "false"
+      # NGIT_BLOSSOM_PROXY_URL and the other Blossom variables stay unset.
+      # NGIT_RELAY_OWNER_NSEC stays unset: the key lives in /data only.
+      NGIT_BIND_ADDRESS: 127.0.0.1:7334
+      NGIT_TRUSTED_PROXY_CIDRS: 127.0.0.1/32
+      NGIT_DOMAIN: ${GIT_HOST:?Run setup --git to name the git host}
+      NGIT_PRIVATE_PUBLIC_ORIGIN: https://${GIT_HOST}
+      NGIT_RELAY_NAME: ${GIT_HOST}
+      NGIT_RELAY_DESCRIPTION: Private service. Members only.
+      NGIT_GIT_HTTP_MAX_BODY_BYTES: "268435456"
+    volumes:
+      - git-state:/data
+    healthcheck:
+      test:
+        - CMD
+        - curl
+        - -fsS
+        - -o
+        - /dev/null
+        - -H
+        - "Accept: application/nostr+json"
+        - http://127.0.0.1:7334/
+      interval: 15s
+      timeout: 6s
+      retries: 10
+      start_period: 20s
+
+volumes:
+  git-state:

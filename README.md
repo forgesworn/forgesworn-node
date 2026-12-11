@@ -132,6 +132,15 @@ node keeps the room state and TLS keys. [Home node setup](docs/link-home.md) ·
 [Room and call capacity](docs/room-capacity.md) ·
 [Five-caller recovery measurements](docs/shipped-call-trial.md)
 
+## Private git service
+
+An operator can opt into a closed git remote for the people working on a project.
+`setup --git --git-host GIT_HOST --git-collaborator NPUB` adds `compose.git.yaml`, which runs
+ngit-grasp in GRASP-08 private mode on `127.0.0.1:7334` behind your own TLS proxy. It can only run
+in private mode, and `verify --git` checks the guards that need no member session. Read
+[the git hosting guide](docs/git-hosting.md) first: it covers the image build, who may be
+admitted, peering, backups and what stays manual.
+
 ## Fray game discovery
 
 An operator can opt into a shared Nostr relay for [Fray](https://github.com/forgesworn/fray)

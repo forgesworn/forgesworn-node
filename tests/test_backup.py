@@ -38,13 +38,15 @@ class RestoreTest(unittest.TestCase):
             self.fail(f"{args} failed\n{result.stdout}")
         return result
 
-    def install(self, managed):
+    def install(self, managed, git=False):
         (self.root / ".env").write_text(
             f"ROOM_BUNDLE_SHA256=fixture\nPUBLIC_HOST={ROOM_HOST}\nPUBLIC_IP={NEW_RELAY_IP}\n" if managed else ""
         )
         if managed:
             self.entries = ("spry", "wildbloom")
             (self.root / "compose.rooms.yaml").write_text("services: {}\n")
+        if git:
+            self.entries = (*self.entries, "git")
         state = self.root / "state"
         (state / "tls").mkdir(parents=True)
         for prefix in ("", "turn-"):
@@ -187,6 +189,35 @@ class RestoreTest(unittest.TestCase):
         self.command(*self.compose, "exec", "-T", "spry", "sh", "-ec", "echo changed >/spry/value")
         self.command(self.cli, "restore")
         self.assert_data(original=True)
+
+    def test_git_volume_is_backed_up_and_restored(self):
+        self.install(managed=False, git=True)
+        self.command(self.cli, "backup")
+        self.command(*self.compose, "exec", "-T", "spry", "sh", "-ec", "echo changed >/git/value")
+        self.command(self.cli, "restore")
+        self.assert_data(original=True)
+
+    def test_managed_git_volume_is_backed_up_and_restored(self):
+        self.install(managed=True, git=True)
+        self.command(self.cli, "backup")
+        self.command(*self.compose, "exec", "-T", "spry", "sh", "-ec", "echo changed >/git/value")
+        self.command(self.cli, "restore")
+        self.assert_data(original=True)
+
+    def test_archive_and_profile_must_agree_about_the_git_volume(self):
+        for node_has_git in (False, True):
+            with self.subTest(node_has_git=node_has_git):
+                self.install(managed=False, git=node_has_git)
+                node_entries = self.entries
+                self.entries = ("spry", "wildbloom", "wok") + (() if node_has_git else ("git",))
+                archive = self.archive()
+                self.entries = node_entries
+                result = self.command(self.cli, "restore", archive, check=False)
+                self.assertNotEqual(result.returncode, 0)
+                self.assert_data(original=True)
+                self.command(*self.compose, "down", "-v")
+                shutil.rmtree(self.root / "state")
+                shutil.rmtree(self.root / "backup", ignore_errors=True)
 
     def test_managed_restore_rebinds_only_the_relay_ip(self):
         self.install(managed=True)

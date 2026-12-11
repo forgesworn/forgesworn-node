@@ -53,7 +53,16 @@ backup_create_locked() {
     backup_password confirm
     spry_volume=$1
     wildbloom_volume=$2
-    wok_volume=${3:-}
+    # Volumes arrive in the order spry, wildbloom, then wok (default profile
+    # only), then git when the git overlay is selected (GIT_ENABLED=1).
+    wok_volume=
+    git_volume=
+    if [ -z "$ROOM_MANIFEST" ]; then
+        wok_volume=${3:-}
+        if [ "${GIT_ENABLED:-0}" = 1 ]; then git_volume=${4:-}; fi
+    elif [ "${GIT_ENABLED:-0}" = 1 ]; then
+        git_volume=${3:-}
+    fi
     mkdir -p "$ROOT/backup"
     work=$(mktemp -d "$ROOT/backup/work.XXXXXX")
     trap '$COMPOSE start; rm -rf "$work"' EXIT
@@ -71,6 +80,10 @@ backup_create_locked() {
     if [ -z "$ROOM_MANIFEST" ]; then
         set -- "$@" -v "$wok_volume:/wok:ro"
         entries="$entries wok"
+    fi
+    if [ -n "$git_volume" ]; then
+        set -- "$@" -v "$git_volume:/git:ro"
+        entries="$entries git"
     fi
     docker run --rm "$@" \
         debian:trixie-slim@sha256:a72b4433de1cf7d6bae0c4cee74d0547f58601a643b3375f070c51600d63b6b2 \

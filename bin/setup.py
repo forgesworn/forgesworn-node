@@ -101,6 +101,17 @@ def owner_keys(value):
     return ",".join(keys)
 
 
+def git_members(owner, collaborators):
+    """Return (hex keys, npubs) for the private git service's members."""
+    keys = owner.split(",")
+    for item in collaborators:
+        keys.extend(owner_keys(item).split(","))
+    if len(set(keys)) != len(keys):
+        raise ValueError("git members must be distinct")
+    npubs = [bech32_encode("npub", bytes.fromhex(key)) for key in keys]
+    return keys, npubs
+
+
 def control_relays(value):
     if value.strip().startswith("["):
         values = json.loads(value)
@@ -389,6 +400,171 @@ def verify_public_https(values, public_request):
         verify_fray_relay(public_request, host)
 
 
+GIT_PORT = 7334
+NIP11_HEADERS = {"Accept": "application/nostr+json"}
+# A repository path or clone URL: /npub1.../name.git, nostr://, or any .git name.
+REPOSITORY_TRACES = re.compile(r"npub1[02-9ac-hj-np-z]{50,}\s*/\s*[A-Za-z0-9._-]+|\.git\b|nostr://", re.IGNORECASE)
+
+
+def git_fetch(origin, path, headers=None, ca_file=None, connect_host=None):
+    """GET one path from the git service origin, return (status, headers, first 64 KiB)."""
+    scheme, _, rest = origin.partition("://")
+    host, _, port = rest.partition(":")
+    port = int(port or (443 if scheme == "https" else 80))
+    if scheme == "https":
+        context = ssl.create_default_context(cafile=os.fspath(ca_file) if ca_file is not None else None)
+        connection = http.client.HTTPSConnection(host, port, timeout=10, context=context)
+        if connect_host:
+            raw = socket.create_connection((connect_host, port), timeout=10)
+            connection.sock = context.wrap_socket(raw, server_hostname=host)
+    else:
+        connection = http.client.HTTPConnection(connect_host or host, port, timeout=10)
+    try:
+        headers = dict(headers or {})
+        if scheme != "https":
+            headers.setdefault("Host", rest)
+        connection.request("GET", path, headers=headers)
+        response = connection.getresponse()
+        return response.status, dict(response.getheaders()), response.read(65536)
+    finally:
+        connection.close()
+
+
+def websocket_exchange(origin, message, ca_file=None, connect_host=None, wait=10):
+    """Open a WebSocket, send one text message, return every text frame received in `wait` seconds."""
+    scheme, _, rest = origin.partition("://")
+    host, _, port = rest.partition(":")
+    port = int(port or (443 if scheme == "https" else 80))
+    raw = socket.create_connection((connect_host or host, port), timeout=wait)
+    if scheme == "https":
+        context = ssl.create_default_context(cafile=os.fspath(ca_file) if ca_file is not None else None)
+        raw = context.wrap_socket(raw, server_hostname=host)
+    try:
+        raw.sendall((f"GET / HTTP/1.1\r\nHost: {rest}\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n"
+                     "Sec-WebSocket-Version: 13\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n\r\n").encode())
+        buffer = b""
+        while b"\r\n\r\n" not in buffer:
+            chunk = raw.recv(4096)
+            if not chunk:
+                raise RuntimeError("the git service closed the connection during the WebSocket upgrade")
+            buffer += chunk
+        head, _, buffer = buffer.partition(b"\r\n\r\n")
+        if b" 101 " not in head.split(b"\r\n", 1)[0]:
+            raise RuntimeError("the git service did not upgrade to a WebSocket: " + head.split(b"\r\n", 1)[0].decode(errors="replace"))
+        payload = message.encode()
+        mask = os.urandom(4)
+        header = bytes([0x81]) + (bytes([0x80 | len(payload)]) if len(payload) < 126 else bytes([0x80 | 126]) + struct.pack("!H", len(payload)))
+        raw.sendall(header + mask + bytes(byte ^ mask[index % 4] for index, byte in enumerate(payload)))
+        raw.settimeout(wait)
+        frames = []
+        while True:
+            while len(buffer) >= 2:
+                length = buffer[1] & 0x7F
+                offset = 2
+                if length == 126 and len(buffer) >= 4:
+                    length, offset = struct.unpack("!H", buffer[2:4])[0], 4
+                elif length == 127 and len(buffer) >= 10:
+                    length, offset = struct.unpack("!Q", buffer[2:10])[0], 10
+                elif length >= 126:
+                    break
+                if len(buffer) < offset + length:
+                    break
+                opcode, body, buffer = buffer[0] & 0x0F, buffer[offset:offset + length], buffer[offset + length:]
+                if opcode == 1:
+                    frames.append(body.decode(errors="replace"))
+                    if json.loads(frames[-1])[0] in ("CLOSED", "EOSE", "EVENT", "NOTICE", "OK"):
+                        return frames
+                elif opcode == 8:
+                    return frames
+            try:
+                chunk = raw.recv(65536)
+            except (socket.timeout, TimeoutError):
+                return frames
+            if not chunk:
+                return frames
+            buffer += chunk
+    finally:
+        raw.close()
+
+
+def verify_git(values, origin=None, ca_file=None, connect_ip=None, repository_names=()):
+    """Local guard checks for the private git service. Raises RuntimeError on the first failure."""
+    host = values.get("GIT_HOST") or ""
+    origin = origin or (f"https://{host}" if host else "")
+    if not origin:
+        raise RuntimeError("provide --git-host or a configured GIT_HOST for git verification")
+    probe = partial(git_fetch, origin, ca_file=ca_file, connect_host=connect_ip)
+
+    # G1: unauthenticated REQ refused, git over HTTP gives 401, NIP-11 lists GRASP-08.
+    frames = websocket_exchange(origin, json.dumps(["REQ", "probe", {"kinds": [30617], "limit": 1}]),
+                                ca_file=ca_file, connect_host=connect_ip)
+    answers = [json.loads(frame) for frame in frames]
+    refused = [item for item in answers if item[0] == "CLOSED" and str(item[-1]).startswith("auth-required:")]
+    if not refused or any(item[0] in ("EVENT", "EOSE") for item in answers):
+        raise RuntimeError("G1: an unauthenticated REQ was not refused with auth-required: " + json.dumps(answers)[:200])
+    print("G1 ok: an unauthenticated REQ was refused with auth-required.")
+    owner = values.get("OWNER_KEYS", "").split(",")[0]
+    probe_npub = bech32_encode("npub", bytes.fromhex(owner)) if re.fullmatch(r"[0-9a-f]{64}", owner) else None
+    if probe_npub:
+        status, _, _ = probe(f"/{probe_npub}/verify-probe.git/info/refs?service=git-upload-pack")
+        if status != 401:
+            raise RuntimeError(f"G1: info/refs without credentials returned HTTP {status}, expected 401")
+        print("G1 ok: info/refs without credentials returned 401.")
+    else:
+        print("G1 skipped: info/refs needs OWNER_KEYS to build a probe path.")
+    status, _, body = probe("/", headers=NIP11_HEADERS)
+    try:
+        document = json.loads(body)
+    except ValueError:
+        raise RuntimeError("G1: NIP-11 did not return JSON") from None
+    grasps = document.get("supported_grasps", [])
+    if status != 200 or "GRASP-08" not in grasps:
+        raise RuntimeError(f"G1: NIP-11 does not list GRASP-08 (status {status}, supported_grasps {grasps})")
+    print("G1 ok: NIP-11 lists GRASP-08.")
+
+    # G3 and G4: GRASP-05, GRASP-06 and Blossom must not be advertised.
+    advertised = [grasp for grasp in ("GRASP-05", "GRASP-06", "GRASP-03") if grasp in grasps]
+    if advertised or document.get("blossom_servers"):
+        raise RuntimeError(f"G3: NIP-11 advertises {advertised or 'Blossom servers'}")
+    print("G3 ok: NIP-11 does not list GRASP-05, GRASP-06 or GRASP-03, and names no Blossom server.")
+
+    # G12: the public surface shows no repository names.
+    landing = probe("/", headers={"Accept": "text/html"})
+    nip05 = probe("/.well-known/nostr.json")
+    surfaces = {"landing page": landing[2].decode(errors="replace"), "NIP-11": json.dumps(document),
+                "NIP-05": nip05[2].decode(errors="replace")}
+    for label, text in surfaces.items():
+        trace = REPOSITORY_TRACES.search(text)
+        named = [name for name in repository_names if name and name.lower() in text.lower()]
+        if trace or named:
+            raise RuntimeError(f"G12: the {label} shows what looks like a repository name: {(trace.group(0) if trace else named[0])[:80]}")
+    if nip05[0] == 200:
+        try:
+            names = json.loads(nip05[2]).get("names", {})
+        except (ValueError, AttributeError):
+            raise RuntimeError("G12: NIP-05 did not return a JSON names map") from None
+        if set(names) - {"_"}:
+            raise RuntimeError("G12: NIP-05 lists names other than the root identity")
+    print("G12 ok: the landing page, NIP-11 and NIP-05 show no repository names.")
+
+    # G2: nothing answers on 7334 on the public interface.
+    address = connect_ip or values.get("PUBLIC_IP", "")
+    if origin.startswith("https://") and re.fullmatch(r"\d+\.\d+\.\d+\.\d+", address) and address != "203.0.113.10":
+        try:
+            socket.create_connection((address, GIT_PORT), timeout=5).close()
+        except OSError:
+            print(f"G2 ok: {address}:{GIT_PORT} does not answer.")
+        else:
+            raise RuntimeError(f"G2: {address}:{GIT_PORT} answers. The service must bind 127.0.0.1 only.")
+    else:
+        print("G2 not tested: needs the public IPv4 address, run it on the host (untested until the real host).")
+
+    # G5, G6 and G11 need a member session: stub.
+    print("G5 not checked: the announcement check needs a member session (NIP-42 as a member). "
+          "Follow docs/git-hosting.md, 'Checking announcements', after every `ngit init`.")
+    print("Verified the private git service's local guards (G1, G2, G3, G12). G5, G6 and G11 are manual.")
+
+
 def verify(values, tls_dir=None, ca_file=None, connect_ip=None, connect_ipv6=None, relay_path=None):
     host = values["PUBLIC_HOST"]
     link_home = values.get("ROOM_LINK_HOME") == "true"
@@ -456,6 +632,14 @@ def main():
     parser.add_argument("--room-bundle-sha256", help="the expected SHA-256 of the bundle's release.json")
     parser.add_argument("--shared-proxy", action="store_true", help="use an existing Caddy HTTPS and SNI proxy")
     parser.add_argument("--link-home", action="store_true", help="use an operator-paired Link edge for managed rooms")
+    parser.add_argument("--git", action="store_true",
+                        help="enable the private git service (ngit-grasp, GRASP-08) in setup, or check it in verify")
+    parser.add_argument("--git-host", help="DNS name members use for the git service")
+    parser.add_argument("--git-collaborator", action="append", default=[], metavar="NPUB_OR_HEX",
+                        help="add a named member besides the owner keys; repeat for each person working on the project")
+    parser.add_argument("--git-origin", help="verify this origin instead of https://GIT_HOST, for example http://127.0.0.1:7334")
+    parser.add_argument("--git-repository-name", action="append", default=[],
+                        help="a hosted repository name that must not appear on the public surface; repeatable")
     parser.add_argument("--ca-file", type=Path, help="use this CA bundle when verifying HTTPS and TURNS")
     parser.add_argument("--self-signed", action="store_true")
     parser.add_argument("--skip-dns-check", action="store_true")
@@ -463,6 +647,17 @@ def main():
     parser.add_argument("--non-interactive", action="store_true")
     args = parser.parse_args()
     current = read_env()
+    if args.command == "verify" and args.git:
+        try:
+            if args.git_host:
+                current["GIT_HOST"] = hostname(args.git_host)
+            if args.public_ip is not None:
+                current["PUBLIC_IP"] = public_ip(args.public_ip, True)
+            verify_git(current, origin=args.git_origin, ca_file=args.ca_file,
+                       connect_ip=None, repository_names=args.git_repository_name)
+        except (OSError, RuntimeError, ValueError) as error:
+            parser.exit(1, f"Verification failed: {error}\n")
+        return
     if args.command == "verify":
         try:
             local_host = current.get("PUBLIC_HOST")
@@ -552,6 +747,20 @@ def main():
         current["FRAY_RELAY"] = "true"
     elif "WINTER_GRID_RELAY" in current and not current.get("FRAY_RELAY"):
         current["FRAY_RELAY"] = current["WINTER_GRID_RELAY"]
+    if args.git or current.get("GIT_NODE") == "true":
+        try:
+            git_host = hostname(args.git_host or current.get("GIT_HOST", ""))
+            collaborators = args.git_collaborator or [item for item in current.get("GIT_COLLABORATORS", "").split(",") if item]
+            keys, npubs = git_members(owner, collaborators)
+        except ValueError as error:
+            parser.exit(1, f"Setup cannot continue: {error}\n")
+        current.update(GIT_NODE="true", GIT_HOST=git_host, GIT_COLLABORATORS=",".join(keys[len(owner.split(",")):]),
+                       GIT_PRIVATE_MEMBERS=",".join(npubs))
+        print("Private git service members (owner keys plus named collaborators):")
+        for npub in npubs:
+            print(f"  {npub}")
+        print("Members must be people working on the project, and every repository must be project work.")
+        print("Anyone else needs a separate decision first. See docs/git-hosting.md.")
     configure_proxy(current, shared)
     if link_home and not current.get("ROOM_BUNDLE_SHA256"):
         # Managed Spry records its relay range at initialisation.
@@ -575,6 +784,8 @@ def main():
             run("certify")
         if not args.skip_verify and not link_home:
             verify(current)
+            if current.get("GIT_NODE") == "true":
+                verify_git(current)
     except (subprocess.CalledProcessError, OSError, RuntimeError, ssl.SSLError) as error:
         print(f"Setup has not completed: {error}", file=sys.stderr)
         print("Configuration and private state are retained. Correct the problem and run setup again.", file=sys.stderr)

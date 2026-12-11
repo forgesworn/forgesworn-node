@@ -7,6 +7,7 @@
 - [Operator setup](https://github.com/forgesworn/forgesworn-node/blob/main/README.md): Deploy the Spry, Wok and Wildbloom services and review the operating boundaries.
 - [Managed rooms behind CGNAT](https://github.com/forgesworn/forgesworn-node/blob/main/docs/link-home.md): Host managed KithMoot rooms on a home Linux node through a paired Link edge on TCP 443.
 - [Private communities](https://github.com/forgesworn/forgesworn-node/blob/main/docs/private-kithmoot-between-nodes.md): Run a node per household and join rooms hosted on friends' nodes.
+- [Private git service](https://github.com/forgesworn/forgesworn-node/blob/main/docs/git-hosting.md): Run a closed ngit-grasp git remote for the people working on a project, with its guards, backups and operating conditions.
 - [Room and call capacity](https://github.com/forgesworn/forgesworn-node/blob/main/docs/room-capacity.md): Size a node's rooms, calls and Link connection budget.
 - [Five-caller recovery measurements](https://github.com/forgesworn/forgesworn-node/blob/main/docs/shipped-call-trial.md): Run the shipped-client call recovery trial on a Link home node and read its results.
 

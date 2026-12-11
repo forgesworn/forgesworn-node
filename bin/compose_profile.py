@@ -24,6 +24,8 @@ def compose_command(root, values):
         overlays.append("compose.link-home.yaml")
     if (values.get("FRAY_RELAY") or values.get("WINTER_GRID_RELAY")) == "true":
         overlays.append("compose.winter-grid.yaml")
+    if values.get("GIT_NODE") == "true":
+        overlays.append("compose.git.yaml")
 
     # With explicit files, Compose no longer loads the local override itself.
     if overlays:
