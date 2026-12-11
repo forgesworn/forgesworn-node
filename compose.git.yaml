@@ -26,9 +26,11 @@ services:
     tmpfs:
       - /tmp:size=64m,mode=1777
     # The entrypoint starts as root to create /data subdirectories, then drops
-    # to UID 10001 with gosu, so it needs these three and nothing else.
+    # to UID 10001 with gosu. Without DAC_OVERRIDE root cannot enter a /data
+    # owned by 10001 with mode 0750, so the first start fails; gosu's drop
+    # discards every capability before ngit-grasp runs.
     cap_drop: [ALL]
-    cap_add: [CHOWN, SETUID, SETGID]
+    cap_add: [CHOWN, DAC_OVERRIDE, SETUID, SETGID]
     security_opt:
       - no-new-privileges:true
     mem_limit: 1g

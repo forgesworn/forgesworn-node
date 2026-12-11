@@ -561,7 +561,7 @@ def verify_git(values, origin=None, ca_file=None, connect_ip=None, repository_na
 
     # G5, G6 and G11 need a member session: stub.
     print("G5 not checked: the announcement check needs a member session (NIP-42 as a member). "
-          "Follow docs/git-hosting.md, 'Checking announcements', after every `ngit init`.")
+          "Follow the G5 and G6 steps under 'Guards' in docs/git-hosting.md after every `ngit init`.")
     print("Verified the private git service's local guards (G1, G2, G3, G12). G5, G6 and G11 are manual.")
 
 
