@@ -19,13 +19,13 @@ from threading import Lock
 import time
 import webbrowser
 
+from compose_profile import read_env
+from link_status import link_status
 from operation_lock import OperationConflict, node_operation
 
 
 ASSETS = Path(__file__).resolve().parents[1] / "admin"
 SERVICES = ("spry", "wildbloom", "gateway")
-# Link names a failed session attempt with a short lowercase word.
-FAIL_REASON = re.compile(r"[a-z][a-z -]{0,31}")
 STATIC = {
     "/": ("index.html", "text/html; charset=utf-8"),
     "/app.js": ("app.js", "text/javascript; charset=utf-8"),
@@ -76,6 +76,10 @@ def optional(probe, *args):
 
 def managed_probe(container, file, link_home=False):
     script = (ASSETS / file).read_text()
+    if file == "link-checks.mjs":
+        # IPv6 terminates at the edge. The managed relay itself stores only its IPv4.
+        public_ipv6 = read_env(ASSETS.parent / ".env").get("PUBLIC_IPV6", "")
+        script = f"configuration.publicIpv6 = {json.dumps(public_ipv6)}\n" + script
     if file in {"network-status.mjs", "link-checks.mjs"}:
         script = (ASSETS / "gateway-transport.mjs").read_text() + """
 const configuration = JSON.parse(await readFile('/data/managed/node.json', 'utf8'))
@@ -86,33 +90,6 @@ const { gatewayRequest, linkTls, directTurnTls } = await gatewayTransport(config
         "--input-type=module", "-", *(["--link-home"] if link_home else []), script=script,
     )
     return json.loads(output)
-
-
-def link_status(path):
-    """Read only live aggregate home counters. A leftover socket cannot answer."""
-    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as client:
-        client.settimeout(1)
-        client.connect(os.fspath(path))
-        with client.makefile("rb") as source:
-            raw = source.read(2049)
-    if len(raw) > 2048:
-        return None
-    data = json.loads(raw)
-    fields = ("activeStreams", "maxStreams", "refusedCapacity", "setupFailures")
-    if (not isinstance(data, dict) or data.get("role") != "home"
-            or type(data.get("peerConnected")) is not bool
-            or any(type(data.get(key)) is not int or data[key] < 0 for key in fields)
-            or not 0 <= data["activeStreams"] <= data["maxStreams"] or data["maxStreams"] == 0):
-        return None
-    status = {key: data[key] for key in ("peerConnected", *fields)}
-    # Adapters older than these two fields omit them.
-    if "connectFailures" in data:
-        failures, reason = data["connectFailures"], data.get("lastConnectFailure")
-        if (type(failures) is not int or failures < 0
-                or not (reason is None or isinstance(reason, str) and FAIL_REASON.fullmatch(reason))):
-            return None
-        status.update(connectFailures=failures, lastConnectFailure=reason)
-    return status
 
 
 def wildbloom_status(container):

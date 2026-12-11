@@ -8,6 +8,7 @@
     "wildbloom": "node wildbloom.mjs"
   },
   "dependencies": {
-    "nostr-tools": "2.23.9"
+    "nostr-tools": "2.23.9",
+    "ws": "8.23.2"
   }
 }

@@ -39,5 +39,9 @@ services:
         compress: "false"
 
   gateway:
+    environment:
+      FRAY_RELAY_FALLBACKS: ${FRAY_RELAY_FALLBACKS:-}
+      NGINX_ENTRYPOINT_LOCAL_RESOLVERS: "1"
     volumes:
+      - ./winter-grid/40-fray-fallbacks.sh:/docker-entrypoint.d/40-fray-fallbacks.sh:ro
       - ./winter-grid/gateway.conf:/etc/nginx/optional/winter-grid/relay.conf:ro

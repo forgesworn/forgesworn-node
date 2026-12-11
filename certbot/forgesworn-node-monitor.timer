@@ -1,0 +1,10 @@
+[Unit]
+Description=Sample local ForgeSworn Node call counters each minute
+
+[Timer]
+OnBootSec=1min
+OnUnitActiveSec=1min
+AccuracySec=3s
+
+[Install]
+WantedBy=timers.target

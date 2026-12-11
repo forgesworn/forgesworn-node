@@ -166,13 +166,16 @@ Twelve devices using full mesh would exceed the adapter's default 128
 connections with media alone.
 Monitor home uplink and downlink, Spry allocations and refusals, and Link
 stream occupancy during active calls. Per-room device counts alone give
-no picture of current media demand.
+no picture of current media demand. Use [local monitoring](monitor.md)
+for sampled allocations, forwarded bytes and the home adapter's stream counters.
 
 ### Choose the Link connection budget
 
 Keep the adapter's 128-connection default for a home node intended to handle
 two simultaneous five-device calls. Guided `setup --link-home` sets
 `SPRY_RELAY_PORTS=49160:49287` on fresh nodes without an explicit range.
+For an existing managed node, [preview a resize](link-home.md#resize-the-spry-relay-range)
+with `./bin/forgesworn-node capacity --ports 49160:49287`.
 The two-room probe passed three times with those settings and the standard
 gateway. Each run held 40 original and 40 replacement Spry allocations,
 plus Wok and HTTPS. A fresh room API

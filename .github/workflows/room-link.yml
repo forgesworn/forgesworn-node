@@ -25,6 +25,10 @@ jobs:
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: '24'
+      - name: Test Fray delivery on loopback
+        run: |
+          npm ci --prefix acceptance --ignore-scripts --no-audit --no-fund
+          node --test acceptance/fray.test.mjs
       - name: Check operator commands
         env:
           FORGESWORN_TEST_DOCKER: '1'

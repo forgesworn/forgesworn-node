@@ -1,30 +1,24 @@
-"""Offline restore transaction for the node's host state and profile volumes."""
+"""Backup, rehearsal and restore transactions for host state and profile volumes."""
 
+from datetime import datetime, timezone
+from graphlib import TopologicalSorter
 from ipaddress import IPv4Address
 import json
 import os
 from pathlib import Path
 import posixpath
-import shlex
 import signal
 import subprocess
 import sys
 import tarfile
 import uuid
 
+from node_files import sync_dir
 from operation_lock import OperationConflict, node_operation
 
 
 IMAGE = "debian:trixie-slim@sha256:a72b4433de1cf7d6bae0c4cee74d0547f58601a643b3375f070c51600d63b6b2"
 MANAGED_CONFIGURATION = "spry/managed/node.json"
-
-
-def sync_dir(directory):
-    fd = os.open(directory, os.O_RDONLY)
-    try:
-        os.fsync(fd)
-    finally:
-        os.close(fd)
 
 
 def validate_archive(path, managed):
@@ -56,10 +50,12 @@ class Restore:
         self.journal = self.work / "transaction.json"
         self.record = {}
 
-    def run(self, *args, capture=False, data=None):
+    def run(self, *args, capture=False, data=None, interactive=False):
         # A surviving Compose or helper client keeps the lock across a killed
         # controller. Recovery can then quiesce a detached Docker helper.
+        # Keep the scheduled passphrase on stdin private to the prompt.
         return subprocess.run(args, cwd=self.root, check=True, text=True,
+                              stdin=None if interactive or data is not None else subprocess.DEVNULL,
                               stdout=subprocess.PIPE if capture else None, input=data,
                               pass_fds=(self.lock,)).stdout
 
@@ -73,6 +69,13 @@ class Restore:
         os.replace(tmp, self.journal)
         self.record = updated
         sync_dir(self.work)
+
+    def begin(self, project, volumes):
+        self.work.mkdir(mode=0o700)
+        sync_dir(self.work.parent)
+        self.record = {"id": "forgesworn-restore-" + uuid.uuid4().hex,
+                       "project": project, "volumes": volumes}
+        self.save("preparing")
 
     def helper(self, mounts, script, *args, capture=False, data=None):
         stdin = ["-i"] if data is not None else []
@@ -118,11 +121,74 @@ class Restore:
     def clean(self):
         self.discard_stage()
         # Remove the journal last. A crash during cleanup resumes this phase.
-        for name in ("bundle.tar", "original.tar", "transaction.tmp"):
+        for name in ("bundle.tar", "original.tar", "archive.enc", "archive.enc.meta", "transaction.tmp"):
             (self.work / name).unlink(missing_ok=True)
         self.journal.unlink(missing_ok=True)
         self.work.rmdir()
         sync_dir(self.work.parent)
+
+    def running_containers(self, config):
+        # Restart exact containers. Compose start can bring up deliberately
+        # stopped dependencies, and up could replace a running image.
+        graph = {name: service.get("depends_on", {}) for name, service in config["services"].items()}
+        selected = {}
+        rows = self.run(*self.compose, "ps", "--all", "--no-trunc", "--orphans=false",
+                        "--format", "{{.ID}} {{.Service}} {{.State}}", capture=True)
+        for row in rows.splitlines():
+            container, name, state = row.split()
+            if state == "running" and name in graph:
+                selected.setdefault(name, []).append(container)
+            elif state not in ("created", "exited", "dead"):
+                raise ValueError(f"Unexpected service {name} in state {state}. Retry once the node is stable.")
+        return [container for name in TopologicalSorter(graph).static_order()
+                for container in selected.get(name, [])]
+
+    def resume_backup(self):
+        if self.record["containers"]:
+            self.run("docker", "start", *self.record["containers"])
+        self.save("resumed")
+
+    def backup(self, config, volumes):
+        # Ask before taking anything offline. Keep the passphrase as bytes
+        # throughout, on private pipes to the prompt and encryption helper.
+        password = subprocess.run(
+            ["sh", "-ec", 'ROOT=$1; . "$ROOT/bin/backup.sh"; backup_password confirm; printf "%s\\n" "$PASSWORD"',
+             "sh", self.root], cwd=self.root, stdout=subprocess.PIPE, check=True, pass_fds=(self.lock,),
+        ).stdout
+        os.umask(0o077)
+        self.begin(config["name"], volumes)
+        try:
+            # Fetch the pinned helper, if necessary, before pausing writers.
+            self.helper([], "true")
+            archive = self.work / "bundle.tar"
+            archive.touch(mode=0o600)
+            entries = ["state", *volumes]
+            self.record["containers"] = self.running_containers(config)
+            self.save("snapshotting")
+            if self.record["containers"]:
+                self.run(*self.compose, "stop")
+            self.helper(["-v", f"{self.work}:/backup", *self.mounts(entries, readonly=True)],
+                        'tar -C /live -cpf /backup/bundle.tar "$@"', *entries)
+            self.resume_backup()
+            encrypted = self.work / "archive.enc"
+            subprocess.run([sys.executable, self.root / "bin/backup-crypto.py", "encrypt", archive, encrypted],
+                           input=password, check=True, cwd=self.root, pass_fds=(self.lock,))
+            stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+            name = f"forgesworn-node-{stamp}.tar.enc"
+            if any((self.work.parent / (name + suffix)).exists() for suffix in ("", ".meta")):
+                name = f"forgesworn-node-{stamp}-{uuid.uuid4().hex}.tar.enc"
+            # Persist the metadata first so restore never sees a partial pair.
+            for suffix in (".meta", ""):
+                staged = encrypted.with_name(encrypted.name + suffix)
+                with staged.open("rb") as stream:
+                    os.fsync(stream.fileno())
+                staged.rename(self.work.parent / (name + suffix))
+                sync_dir(self.work.parent)
+        except BaseException:
+            self.rollback()
+            raise
+        self.clean()
+        print(f"Created backup/{name} and .meta. Keep the passphrase separately.")
 
     def resume_services(self):
         stopped = sorted(set(self.record["services"]) - set(self.record["running"]))
@@ -134,10 +200,14 @@ class Restore:
     def rollback(self):
         self.stop_helper()
         phase = self.record["phase"]
-        if phase in ("stopping", "replacing"):
+        if phase in ("snapshotting", "stopping", "replacing"):
             config, volumes = self.layout()
             if config["name"] != self.record["project"] or volumes != self.record["volumes"]:
                 raise ValueError("Restore the original Compose project and profile before recovery")
+        if phase == "snapshotting":
+            # A failed tar can have exhausted the space needed to resume.
+            (self.work / "bundle.tar").unlink(missing_ok=True)
+            self.resume_backup()
         if phase == "replacing":
             self.run(*self.compose, "down")
             self.discard_stage()  # free the candidate's space before restoring
@@ -176,7 +246,7 @@ class Restore:
         else:
             print("Recovery complete. Original state and service selection retained.")
 
-    def restore(self, source, rebind_relay_ip=False):
+    def restore(self, source, rebind_relay_ip=False, check_only=False):
         backups = self.root / "backup"
         if not source:
             candidates = list(backups.glob("forgesworn-node-*.tar.enc"))
@@ -186,18 +256,19 @@ class Restore:
         config, volumes = self.layout()
         project = config["name"]
         self.require_idle_certificates(project)
-        self.work.mkdir(mode=0o700)
-        sync_dir(backups)
-        self.record = {"id": "forgesworn-restore-" + uuid.uuid4().hex,
-                       "project": project, "volumes": volumes}
-        self.save("preparing")
+        self.begin(project, volumes)
         try:
             archive = self.work / "bundle.tar"
             self.run("sh", "-ec", 'ROOT=$1; . "$ROOT/bin/backup.sh"; backup_password; backup_verify "$2" "$3"',
-                     "sh", self.root, source, archive)
+                     "sh", self.root, source, archive, interactive=True)
             validate_archive(archive, self.managed)
             self.stage_archive(archive)
             archive.unlink()
+            if check_only:
+                self.clean()
+                print(f"Backup authentication and isolated staging passed for {source}. "
+                      "Live data and services were left untouched.")
+                return
             if rebind_relay_ip:
                 environment = config["services"]["spry"]["environment"]
                 self.rebind_staged_relay_ip(environment)
@@ -233,7 +304,8 @@ class Restore:
             self.run(*self.compose, "up", "-d", "--wait")
             self.save("accepted")
         except BaseException:
-            print("Restore interrupted or failed. Recovering original state.", file=sys.stderr)
+            print("Backup check failed. Removing staging." if check_only else
+                  "Restore interrupted or failed. Recovering original state.", file=sys.stderr)
             self.rollback()
             raise
         self.clean()
@@ -329,12 +401,11 @@ def main():
                 raise ValueError("Missing backup source volume(s): " + ", ".join(sorted(missing)))
             if not (root / "state").is_dir():
                 raise ValueError("Missing backup source directory: state")
-            os.set_inheritable(lock, True)
-            os.execlp("sh", "sh", "-ec", 'ROOT=$1; ROOM_MANIFEST=$2; COMPOSE=$3; '
-                          'shift 3; . "$ROOT/bin/backup.sh"; backup_create_locked "$@"',
-                          "sh", str(root), manifest, shlex.join(compose), *volumes.values())
+            operation.backup(config, volumes)
+        elif command in ("restore", "restore-rebind-relay-ip", "backup-check"):
+            operation.restore(source, rebind_relay_ip=rebind_relay_ip, check_only=command == "backup-check")
         else:
-            operation.restore(source, rebind_relay_ip=rebind_relay_ip)
+            raise ValueError("Unknown backup operation")
 
 
 if __name__ == "__main__":

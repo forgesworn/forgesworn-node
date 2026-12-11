@@ -7,9 +7,13 @@ if [ "${1:-}" = install-tls ]; then
     exec python3 -B "$ROOT/bin/install-tls.py" "$@"
 fi
 cd "$ROOT"
+if [ "${1:-}" = doctor ]; then
+    shift
+    exec python3 -B "$ROOT/bin/doctor.py" "$@"
+fi
 if [ -d backup/.restore ] && [ "${1:-}" != status ] && [ "${1:-}" != verify ] &&
    { [ "${1:-}" != restore ] || [ "${2:-}" != --recover ]; }; then
-    echo 'Interrupted restore. Run ./bin/forgesworn-node restore --recover first.' >&2
+    echo 'Backup or restore in progress or interrupted. Run ./bin/forgesworn-node restore --recover first.' >&2
     exit 1
 fi
 
@@ -71,6 +75,11 @@ require_webroot_certificates() {
 }
 
 case "${1:-}" in
+    capacity|upgrade|monitor)
+        command=$1
+        shift
+        exec python3 -B "$ROOT/bin/$command.py" "$@"
+        ;;
     setup|verify)
         command=$1
         shift
@@ -131,6 +140,7 @@ case "${1:-}" in
         ;;
     up)
         need_state
+        python3 -B "$ROOT/bin/upgrade.py" --check-up
         $COMPOSE up -d --wait
         ;;
     down)
@@ -208,6 +218,12 @@ case "${1:-}" in
             restart_for_certificates state/tls $COMPOSE
         fi
         ;;
+    backup-check)
+        need_config
+        shift
+        . "$ROOT/bin/backup.sh"
+        backup_check "$@"
+        ;;
     backup)
         need_config
         . "$ROOT/bin/backup.sh"
@@ -220,7 +236,7 @@ case "${1:-}" in
         backup_restore "$@"
         ;;
     *)
-        echo "Usage: $0 {setup|verify|init|up|down|status|admin|pair|restart|certify|sync-certs|renew|install-tls|backup|restore}" >&2
+        echo "Usage: $0 {setup|verify|doctor|monitor|upgrade|capacity|init|up|down|status|admin|pair|restart|certify|sync-certs|renew|install-tls|backup|backup-check|restore}" >&2
         exit 2
         ;;
 esac

@@ -13,6 +13,7 @@ import tempfile
 from compose_profile import compose_command
 from operation_lock import LINK_TLS_JOURNAL, node_operation
 from setup import ROOT, hostname, read_env
+from tls_check import handshake
 
 
 PAIRS = {"spry": ("turn-fullchain.pem", "turn-privkey.pem"),
@@ -105,28 +106,7 @@ def check_pair(chain, key, host):
     client_context = ssl.create_default_context()
     client_context.hostname_checks_common_name = False
     for name in (host, "turn." + host):
-        client_input, client_output = ssl.MemoryBIO(), ssl.MemoryBIO()
-        server_input, server_output = ssl.MemoryBIO(), ssl.MemoryBIO()
-        client = client_context.wrap_bio(client_input, client_output, server_hostname=name)
-        server = server_context.wrap_bio(server_input, server_output, server_side=True)
-        client_ready = server_ready = False
-        for _ in range(8):
-            try:
-                client.do_handshake()
-                client_ready = True
-            except ssl.SSLWantReadError:
-                pass
-            server_input.write(client_output.read())
-            try:
-                server.do_handshake()
-                server_ready = True
-            except ssl.SSLWantReadError:
-                pass
-            client_input.write(server_output.read())
-            if client_ready and server_ready:
-                break
-        else:
-            raise RuntimeError(f"TLS validation did not complete for {name}")
+        handshake(client_context, server_context, name)
 
 
 def sync_directory(directory):

@@ -5,6 +5,7 @@ import os
 from pathlib import Path
 import shutil
 import subprocess
+import sys
 import tarfile
 import tempfile
 import unittest
@@ -16,6 +17,23 @@ IMAGE = "debian:trixie-slim@sha256:a72b4433de1cf7d6bae0c4cee74d0547f58601a643b33
 ROOM_HOST = "rooms.example.org"
 OLD_RELAY_IP = "192.0.1.243"
 NEW_RELAY_IP = "192.0.1.246"
+
+
+@unittest.skipUnless(sys.platform.startswith("linux") and shutil.which("systemd-analyze"),
+                     "requires systemd-analyze on Linux")
+class ScheduledBackupTest(unittest.TestCase):
+    def test_systemd_units(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            units = []
+            for extension in ("service", "timer"):
+                file = Path(tmp) / f"forgesworn-node-backup.{extension}"
+                template = (SOURCE / "certbot" / file.name).read_text()
+                if extension == "service":
+                    self.assertIn("StandardInput=file:/etc/forgesworn-node/backup-passphrase", template)
+                    self.assertIn("ExecStart=/opt/forgesworn-node/bin/forgesworn-node backup", template)
+                file.write_text(template.replace("/opt/forgesworn-node", str(SOURCE)))
+                units.append(file)
+            subprocess.run(["systemd-analyze", "verify", *units], check=True, timeout=20)
 
 
 @unittest.skipUnless(os.environ.get("FORGESWORN_TEST_DOCKER") == "1", "disposable Docker fixtures")
@@ -38,7 +56,7 @@ class RestoreTest(unittest.TestCase):
             self.fail(f"{args} failed\n{result.stdout}")
         return result
 
-    def install(self, managed):
+    def install(self, managed, with_dependency=False):
         (self.root / ".env").write_text(
             f"ROOM_BUNDLE_SHA256=fixture\nPUBLIC_HOST={ROOM_HOST}\nPUBLIC_IP={NEW_RELAY_IP}\n" if managed else ""
         )
@@ -56,8 +74,11 @@ class RestoreTest(unittest.TestCase):
         (state / ".original").touch()
         mounts = "".join(f"      - {entry}-state:/{entry}\n" for entry in self.entries)
         volumes = "".join(f"  {entry}-state: {{}}\n" for entry in self.entries)
+        dependency = (f"  other:\n    image: {IMAGE}\n    network_mode: none\n"
+                      "    command: [sleep, infinity]\n" if with_dependency else "")
+        depends = "    depends_on: [other]\n" if with_dependency else ""
         (self.root / "compose.yaml").write_text(
-            f"name: {self.project}\nservices:\n  spry:\n    image: {IMAGE}\n"
+            f"name: {self.project}\nservices:\n{dependency}  spry:\n{depends}    image: {IMAGE}\n"
             "    network_mode: none\n    command: [sleep, infinity]\n"
             "    environment:\n      PUBLIC_HOST: ${PUBLIC_HOST:-}\n      PUBLIC_IP: ${PUBLIC_IP:-}\n"
             "    healthcheck:\n      test: [CMD-SHELL, 'test -s /identity && ! test -f /spry/fail']\n"
@@ -186,6 +207,78 @@ class RestoreTest(unittest.TestCase):
         self.assert_data(original=True)
         self.command(*self.compose, "exec", "-T", "spry", "sh", "-ec", "echo changed >/spry/value")
         self.command(self.cli, "restore")
+        self.assert_data(original=True)
+
+    def test_backup_preserves_a_fully_stopped_project(self):
+        self.install(managed=False)
+        self.command(*self.compose, "stop")
+        self.command(self.cli, "backup")
+        self.assertFalse(self.command(*self.compose, "ps", "--status", "running", "-q").stdout.strip())
+        self.assertEqual(len(list((self.root / "backup").glob("*.tar.enc"))), 1)
+
+    def test_backup_resumes_only_previous_writers_before_encryption(self):
+        self.install(managed=True, with_dependency=True)
+        self.command(*self.compose, "stop", "other")
+        # Record the actual running service names as encryption begins.
+        shim = self.root / "shim"
+        shim.mkdir()
+        wrapper = shim / "openssl"
+        wrapper.write_text('#!/bin/sh\ndocker compose --env-file .env ps --status running --services > services\n'
+                           f'exec "{shutil.which("openssl")}" "$@"\n')
+        wrapper.chmod(0o755)
+        env = {k: v for k, v in self.env.items() if k != "FORGESWORN_BACKUP_PASSWORD"}
+        env["PATH"] = f"{shim}:{env['PATH']}"
+        subprocess.run([self.cli, "backup"], input="fixture\n", text=True, check=True,
+                       cwd=self.root, env=env, timeout=120, capture_output=True)
+        self.assertEqual((self.root / "services").read_text().split(), ["spry"])
+        self.assertEqual(self.command(*self.compose, "ps", "--status", "running", "--services").stdout.split(),
+                         ["spry"])
+        self.assert_data(original=True)
+        self.assertIn("staging", self.command(self.cli, "backup-check").stdout)
+
+    def test_snapshot_failure_and_interruption_recover_the_running_selection(self):
+        self.install(managed=False, with_dependency=True)
+        self.command(*self.compose, "stop", "other")
+        shim = self.root / "shim"
+        shim.mkdir()
+        wrapper = shim / "docker"
+        for interrupt in (False, True):
+            failure = 'kill -KILL "$PPID"; ' if interrupt else ''
+            wrapper.write_text('#!/bin/sh\ncase "$*" in *"tar -C /live -cpf /backup/bundle.tar"*) '
+                               + failure + 'exit 1;; esac\n' + f'exec "{shutil.which("docker")}" "$@"\n')
+            wrapper.chmod(0o755)
+            result = self.command(self.cli, "backup", check=False,
+                                  env=dict(self.env, PATH=f"{shim}:{self.env['PATH']}"))
+            self.assertNotEqual(result.returncode, 0)
+            if interrupt:
+                self.assertTrue((self.root / "backup/.restore/transaction.json").exists(), result.stdout)
+                self.command(self.cli, "restore", "--recover")
+            self.assertEqual(self.command(*self.compose, "ps", "--status", "running", "--services").stdout.split(),
+                             ["spry"])
+            self.assert_data(original=True)
+            self.assertFalse(list((self.root / "backup").glob("*.tar.enc*")))
+
+    def test_backup_check_rehearses_staging_without_touching_live_services(self):
+        self.install(managed=False)
+        archive = self.archive()
+        ident = self.command(*self.compose, "ps", "-q", "spry").stdout.strip()
+
+        def started():
+            return self.command("docker", "inspect", "--format", "{{.State.StartedAt}}", ident).stdout
+
+        before = started()
+        self.assertIn("staging", self.command(self.cli, "backup-check", archive).stdout)
+        refused = self.command(self.cli, "backup-check", archive, check=False,
+                               env=dict(self.env, FORGESWORN_BACKUP_PASSWORD="incorrect"))
+        self.assertNotEqual(refused.returncode, 0)
+        self.assertIn("authentication failed", refused.stdout)
+        # A correctly authenticated archive with a missing required file
+        # must still fail the rehearsal.
+        (self.root / "state/wokd.toml").unlink()
+        incomplete = self.archive()
+        (self.root / "state/wokd.toml").write_text("original")
+        self.assertNotEqual(self.command(self.cli, "backup-check", incomplete, check=False).returncode, 0)
+        self.assertEqual(started(), before)
         self.assert_data(original=True)
 
     def test_managed_restore_rebinds_only_the_relay_ip(self):

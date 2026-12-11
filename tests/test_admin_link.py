@@ -14,6 +14,7 @@ import tempfile
 import threading
 import sys
 import unittest
+from unittest import mock
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -183,13 +184,24 @@ class GatewayProbeTest(unittest.TestCase):
             cls.addClassCleanup(thread.join)
             cls.addClassCleanup(server.shutdown)
 
-    def probe(self, name, link, profile=None):
+    def probe(self, name, link, profile=None, dns=None, ipv6=None):
         self.gateway.profile = profile or PROFILE
         self.gateway.require_proxy = link
         config = {"host": HOST, "certificate": str(self.cert), "deskPort": self.backend.server_port,
                   "relayIp": "127.0.0.1", "turnPorts": {"udpTcp": self.turn_tcp.server_address[1],
                                                        "tls": self.turn_tls.server_address[1]}}
-        script = (ROOT / "admin/gateway-transport.mjs").read_text() + f"""
+        if ipv6:
+            config["publicIpv6"] = ipv6
+        script = ""
+        if dns is not None:
+            script = f"""
+import resolver from 'node:dns/promises'
+import {{ syncBuiltinESMExports }} from 'node:module'
+const records = {json.dumps(dns)}
+resolver.lookup = async host => records[host]
+syncBuiltinESMExports()
+"""
+        script += (ROOT / "admin/gateway-transport.mjs").read_text() + f"""
 const configuration = {json.dumps(config)}
 const {{ gatewayRequest, linkTls, directTurnTls }} = await gatewayTransport(configuration, {json.dumps(link)}, {self.gateway.server_address[1]})
 """ + (ROOT / "admin" / name).read_text()
@@ -220,3 +232,31 @@ const {{ gatewayRequest, linkTls, directTurnTls }} = await gatewayTransport(conf
     def test_identity_must_match_the_local_node(self):
         checks = self.probe("link-checks.mjs", True, {**PROFILE, "serviceKey": "cd" * 32})["checks"]
         self.assertFalse(next(check["ok"] for check in checks if check["name"] == "link-HTTPS-profile-and-identity"))
+
+    def test_room_aaaa_is_checked_separately_from_both_a_records_and_ipv4_only_turn(self):
+        edge = {"address": "127.0.0.1", "family": 4}
+        stale = {"address": "192.0.2.1", "family": 4}
+        aaaa = {"address": "2001:db8::2", "family": 6}
+        for room, turn, configured, v4_ok, v6_ok in (
+            ([edge, aaaa], [edge], None, True, None),
+            ([aaaa, edge], [edge], "2001:db8:0:0::2", True, True),
+            ([edge, aaaa], [edge], "2001:db8::3", True, False),
+            ([edge], [edge], "2001:db8::2", True, False),
+            ([aaaa], [edge], "2001:db8::2", False, True),
+            ([edge, stale, aaaa], [edge], None, False, None),
+            ([edge, aaaa], [stale], None, False, None),
+            ([edge, aaaa], [edge, aaaa], None, False, None),
+        ):
+            with self.subTest(room=room, turn=turn, configured=configured):
+                report = self.probe("link-checks.mjs", True, dns={HOST: room, "turn." + HOST: turn}, ipv6=configured)
+                checks = {item["name"]: item["ok"] for item in report["checks"]}
+                self.assertIs(checks["local-DNS"], v4_ok)
+                self.assertIs(checks.get("local-DNS-IPv6"), v6_ok)
+
+    def test_probe_receives_the_optional_frontend_ipv6_only(self):
+        with mock.patch.object(admin, "read_env", return_value={"PUBLIC_IPV6": "2001:db8::2", "OTHER": "unrelated"}), \
+             mock.patch.object(admin, "command", return_value="{}") as command:
+            admin.managed_probe("container", "link-checks.mjs", True)
+        script = command.call_args.kwargs["script"]
+        self.assertIn("2001:db8::2", script)
+        self.assertNotIn("unrelated", script)

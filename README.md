@@ -27,7 +27,7 @@ losing a host or provider.
   required when clients use TCP or TLS.
 - An owner Nostr public key and the Nostr relays the owner deliberately uses.
 - OpenSSL for the local bootstrap certificate.
-- Python 3, which the `setup`, `verify` and `init` commands run on the host.
+- Python 3.10 or later on the host for the operator commands.
 
 ## Set up
 
@@ -69,6 +69,7 @@ system's trusted CA store. For a private CA, pass `verify --ca-file /path/to/roo
 Local self-signed fixtures can use `verify --self-signed`. The TLS/443 probe
 requests a STUN Binding response using the TURN hostname. Prove media relay
 with an authenticated call from a separate network.
+[Verification, managed identity and recovery](docs/verification.md)
 
 ### Dual-stack public gateway
 
@@ -150,12 +151,12 @@ TLS. The pinned `nostr-rs-relay` image is Linux x86-64. On native ARM64, set
 `frayRelayImage` on NixOS. The existing `/winter-grid/relay` URL reaches the
 same relay. RC11 configuration keys and `--winter-grid` are also accepted.
 
-After upgrading a Compose node that already has the relay enabled, run `up`
-with the new source, then reload the running relay and gateway so they use
-the updated event list and routes.
+After [upgrading an existing Compose node](#upgrade-a-compose-installation)
+with the relay enabled, reload the running relay and gateway to pick up
+changes to mounted event lists and routes.
 
 ```sh
-docker compose --env-file .env -f compose.yaml -f compose.winter-grid.yaml restart winter-grid-relay gateway
+$(python3 -B bin/compose_profile.py) restart winter-grid-relay gateway
 ```
 
 Its SQLite database uses a memory-backed directory cleared on restart.
@@ -173,15 +174,47 @@ gameplay from a player's network and measure latency in a full match.
 From another network, run
 `./bin/forgesworn-node verify --fray-relay --public-host NODE_HOST`. Include
 `--public-ipv6 ADDRESS` to test the WebSocket over IPv6 directly. This checks
-the TLS and WebSocket handshake. To check the UDP path, join a match from the
+the TLS and WebSocket handshake. The optional
+[`--fray-roundtrip` check](docs/verification.md#fray-discovery-and-signalling)
+also exchanges a signed listing, an encrypted offer and a refusal between
+two test clients. To check the UDP path, join a match from the
 player's network and confirm the selected address, latency, jitter and loss.
 
 To disable the relay, stop the Compose service before setting
 `FRAY_RELAY=false`, then run `./bin/forgesworn-node up`.
 
 ```sh
-docker compose --env-file .env -f compose.yaml -f compose.winter-grid.yaml stop winter-grid-relay
+$(python3 -B bin/compose_profile.py) stop winter-grid-relay
 ```
+
+### Optional Fray fallback relays
+
+The gateway uses only its local relay by default. To keep discovery and join
+negotiation available during a local relay outage, choose up to four trusted
+Fray relays whose operators agree to handle your traffic. Set the following
+in `.env` and run `./bin/forgesworn-node up` between sessions.
+
+```dotenv
+FRAY_RELAY=true
+FRAY_RELAY_FALLBACKS=wss://first.example.org/fray/relay,wss://second.example.org/
+```
+
+Use distinct external WSS URLs with lowercase DNS names and an explicit
+path. Omit spaces, credentials, queries and fragments. Avoid routes back
+to your own node. On NixOS, set `frayRelayFallbacks` to a list of URLs.
+Clear the setting and run `up` to return to local-only operation.
+
+For new WebSocket connections, the gateway tries the local relay first.
+On HTTP 502, 503 or 504 during the handshake it tries the listed relays
+in order. Each connection stays on one relay. Listings are ephemeral and
+are never copied between relays. Hosts and players may need to reconnect
+and announce again when availability changes. The gateway itself must
+remain reachable. This setting leaves Wok, TURN and gameplay unchanged.
+
+The fallback receives the gateway's IP, public listings and event metadata.
+Legacy offers can reveal player addresses. The gateway omits client IP
+headers, authorisation, cookies and query strings on the upstream handshake.
+Tell players which other operators may receive their events.
 
 ### The Winter Grid Quick Play
 
@@ -270,6 +303,20 @@ anonymous public-credential path. `SPRY_PUBLIC` remains off.
 
 ## Operate
 
+Run commands from the installation directory with `./bin/forgesworn-node`.
+
+| Task | Command |
+| --- | --- |
+| [Check local settings, images, storage and certificates](docs/doctor.md) | `doctor` or `doctor --json` |
+| [Test the public route and confirm a managed identity](docs/verification.md) | `verify` or `verify --expected-service-key HEX` |
+| [Record a local sample or view the last 24 hours](docs/monitor.md) | `monitor` or `monitor --history` |
+| [Review image updates](#upgrade-a-compose-installation) | `upgrade` |
+| [Preview a managed relay resize](docs/link-home.md#resize-the-spry-relay-range) | `capacity --ports 49160:49287` |
+| [Rehearse backup extraction without stopping the node](docs/backups.md) | `backup-check` |
+
+The optional monitoring and backup timers are off by default. Monitoring
+records aggregate samples locally. It can miss short peaks and outages.
+
 For a managed-room node, run `./bin/forgesworn-node admin` from the node
 operator's terminal and open the printed link. The dashboard listens on
 `127.0.0.1:8788`. For a remote Linux node, forward the same port with
@@ -339,11 +386,6 @@ Matching files leave active allocations running on all three profiles. If a
 restart fails, rerun the certificate command for your profile to finish it.
 [Optional installation timer for Link home](docs/link-home.md#schedule-link-home-certificate-installation)
 
-The default Spry image is pinned to the 0.5.1 prerelease. To adopt this default on an
-existing installation, copy `SPRY_IMAGE` from `.env.example` into `.env` and run
-`./bin/forgesworn-node up` to recreate the service. Schedule the upgrade between
-calls.
-
 `state/` contains the TURN root secret, private TLS material and ACME state,
 plus the non-secret generated Wok configuration. Pairing state is in
 `spry-state`, Wok events and grant authority in `wok-state`, and encrypted
@@ -355,6 +397,37 @@ state directories are mode 0700. Secret and private-key files beneath them are
 mode 0644 so Docker's bind-mounted secrets remain readable by that uid; do not
 broaden the containing directory permissions. Host networking reduces
 network-namespace isolation; the host firewall remains an exposure boundary.
+
+### Upgrade a Compose installation
+
+Keep a [checked backup](docs/backups.md) and a private copy of the matching
+`.env`. Update the installation source to the release you intend to run.
+Review the plan before applying it between calls. On NixOS, update the
+module and its image settings through your system configuration instead.
+
+```sh
+./bin/forgesworn-node upgrade
+./bin/forgesworn-node upgrade --apply
+./bin/forgesworn-node doctor
+./bin/forgesworn-node verify
+```
+
+The preview compares recognised earlier Spry, Wok and Wildbloom defaults
+in `.env` with this checkout. Custom pins stay in place. Managed nodes use
+their own bundle for Spry and Wok, so only Wildbloom qualifies there.
+Older standalone Wok images lack the required health probe. Resolve
+conflicting shell or Compose overrides before applying an update.
+
+`--apply` checks Compose, fetches missing images, checks for local bundles
+and verifies that standalone Wok advertises the required probe. When pins
+change, it saves the previous settings in `backup/pre-upgrade.env` and
+atomically replaces `.env`. It asks Compose to apply the current configuration
+to running services only. This can also apply pending local changes and
+disconnect clients. A stopped installation stays stopped until you run `up`.
+
+If startup fails, inspect `status` and `doctor` before retrying. Some services
+may already have updated their data. The command leaves the selected versions
+in place so you can check compatibility before any downgrade.
 
 ### Use another certificate authority on the dedicated gateway
 
@@ -397,11 +470,16 @@ This is metadata minimisation, not a claim of no metadata or no applicable law.
 
 ```sh
 ./bin/forgesworn-node backup
+./bin/forgesworn-node backup-check [backup/forgesworn-node-YYYYMMDDTHHMMSSZ.tar.enc]
 ./bin/forgesworn-node restore [backup/forgesworn-node-YYYYMMDDTHHMMSSZ.tar.enc]
 ```
 
-Backup stops the writers, archives `state/` and the selected profile's data
-volumes, then encrypts and authenticates the result with an operator passphrase.
+Backup stops the writers and archives `state/` and the selected profile's data
+volumes. It restarts only previously running containers before encrypting and
+authenticating the snapshot. Schedule this interruption between calls.
+`backup-check` authenticates and extracts into isolated storage while the
+node stays online. [Recovery rehearsals and scheduled backups](docs/backups.md)
+
 At a terminal the passphrase is hidden and `backup` asks for it twice. It reaches
 OpenSSL through a pipe, so neither the passphrase nor the keys derived from it
 appear on a command line. Keep the encrypted archive, its `.meta` file and a
@@ -450,14 +528,20 @@ TLS files, room data and grants from the archive. It checks service health
 before accepting the replacement. It refuses a different hostname or a running
 destination node configured for a different host or IP.
 
-Before changing DNS, run `./bin/forgesworn-node verify --public-ip 192.0.2.25`
-from the replacement installation or from a verifier configured for the same
-room profile. Substitute the replacement's actual IPv4 address. The public
-probes connect directly to that address and still require valid certificates
+Before changing DNS, compare the replacement with the public `serviceKey`
+recorded from the original managed node. Use the original hostname, the
+replacement's IPv4 and your independently saved key.
+
+```sh
+./bin/forgesworn-node verify --managed --public-host "$ROOM_HOST" \
+    --public-ip "$NEW_IPV4" --expected-service-key "$SAVED_SERVICE_KEY"
+```
+
+The probes connect directly to that address and still require valid certificates
 for `PUBLIC_HOST` and `turn.PUBLIC_HOST`.
 
-Then point both DNS records at the replacement. Run `verify` without the
-address override and check room history and a new call from an external client.
+Then point both DNS records at the replacement. Repeat the same check
+without `--public-ip` and check room history and a new call from an external client.
 Use the ordinary restore command when retaining the existing relay IP.
 
 ### Recover the same room hostnames with another DNS operator
