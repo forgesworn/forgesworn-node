@@ -10,7 +10,7 @@ import sys
 import time
 
 from compose_profile import compose_command, read_env
-from link_status import link_status
+from link_status import link_generation, link_status
 from node_files import publish
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -89,12 +89,12 @@ def collect(values):
         path = Path(os.environ.get("ROOM_LINK_STATUS_SOCKET", LINK_SOCKET))
         row["link"] = None
         try:
-            changed = path.stat().st_ctime_ns
+            changed = link_generation(path)
             status = link_status(path)
-            if status and changed == path.stat().st_ctime_ns:
+            if status and changed == link_generation(path):
                 row["link"] = {k: status[k] for k in ("peerConnected", "activeStreams", "maxStreams", "refusedCapacity")}
                 row["link"]["started"] = changed
-        except (OSError, ValueError):
+        except (OSError, ValueError, subprocess.SubprocessError):
             pass
     return row
 

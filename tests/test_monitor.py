@@ -12,6 +12,7 @@ from unittest.mock import patch
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "bin"))
 import monitor
+import link_status
 
 
 def sample(at, allocations=2, forwarded=0, connected=True, refused=0, relay_start=5, link_start=6):
@@ -66,6 +67,29 @@ class CallHealthTest(unittest.TestCase):
         self.assertEqual(report["gaps"], 1)
         self.assertEqual(report["peakBytesPerSecond"], 2)
         self.assertIsNone(report["observedDisconnects"])
+
+    def test_container_status_is_private_and_restart_during_sampling_discards_the_sample(self):
+        values = {"ROOM_LINK_HOME": "true", "ROOM_BUNDLE_SHA256": "ab"*32}
+        first = b"2026-12-10T14:34:56.123Z\n"
+        second = b"2026-12-10T14:36:56.456Z\n"
+        payload = json.dumps(dict(sample(0)["link"], role="home", setupFailures=0, extra="private")).encode()
+        with patch.dict(os.environ, ROOM_LINK_STATUS_CONTAINER="my-home-1", ROOM_LINK_STATUS_SOCKET="/run/link/live"), \
+             patch.object(monitor, "relay_status", return_value=sample(0)["relay"]), \
+             patch.object(link_status, "docker", side_effect=[first, payload, first, first, payload, second,
+                                                             subprocess.TimeoutExpired("docker", 3)]) as run:
+            entry = monitor.collect(values)["link"]
+            self.assertTrue(entry["peerConnected"])
+            self.assertNotIn("private", json.dumps(entry))
+            self.assertNotIn("my-home-1", json.dumps(entry))
+            self.assertEqual(entry["started"], first.decode().strip())
+            self.assertEqual(run.call_args_list[1].args, ("exec", "my-home-1", "forgesworn-room-link",
+                                                         "status", "--status-socket", "/run/link/live"))
+            self.assertIsNone(monitor.collect(values)["link"])
+            self.assertIsNone(monitor.collect(values)["link"])
+            os.environ["ROOM_LINK_STATUS_CONTAINER"] = "--invalid"
+            with self.assertRaises(ValueError):
+                link_status.link_status("/run/link/live")
+            self.assertEqual(run.call_count, 7)
 
     def test_invalid_counters_are_unavailable(self):
         values = {"ROOM_BUNDLE_SHA256": "ab" * 32}

@@ -27,7 +27,7 @@ The report omits raw service replies, environment values and certificate keys.
 | HTTPS and TURN certificates | Check the installed leaf dates, DNS subject alternative names and matching keys locally. A certificate with less than seven days left raises a warning. Public trust and the certificate actually served require `verify`. |
 | Storage | Read available space on the installation filesystem and inside the Spry and Wildbloom data mounts. Check the saved minimum free space on managed nodes. Ensure the backup destination separately has space for the planned archive. |
 | Spry | Check readiness, allocation capacity and current usage when available. Standalone nodes without live allocation counts show the configured limit. On Link home, compare ranges under 128 ports with the tested two-room configuration. Use [capacity](link-home.md#resize-the-spry-relay-range) to preview changes. |
-| Link home | Check the home adapter's live status socket and stream capacity. Set `ROOM_LINK_STATUS_SOCKET` to the socket path for a non-standard installation. A disconnected edge or unavailable counter requires investigation. |
+| Link home | Check the home adapter's live status socket and stream capacity. Set `ROOM_LINK_STATUS_SOCKET` for a custom path or [`ROOM_LINK_STATUS_CONTAINER`](monitor.md) for a containerised adapter. A disconnected edge or unavailable counter requires investigation. |
 
 Follow up with the appropriate [public checks](verification.md) and a
 call from another network. Local readiness alone cannot confirm a working

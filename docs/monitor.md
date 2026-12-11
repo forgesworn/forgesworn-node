@@ -5,6 +5,14 @@ status inside the selected Compose service. Link home also reads the home
 adapter socket at `/run/forgesworn-room-link-home/status.sock`. Set
 `ROOM_LINK_STATUS_SOCKET` to use another local path.
 
+If the home adapter runs as the main process of a Docker container, export
+`ROOM_LINK_STATUS_CONTAINER` with its container name when running `monitor`,
+`doctor` or `admin`. The CLI then runs `forgesworn-room-link status` inside
+that container. Keep the binary on its PATH and the status socket in a private
+directory inside the container. Use the in-container path for
+`ROOM_LINK_STATUS_SOCKET`. This requires Docker access and no published port.
+The container start time distinguishes counter resets across restarts.
+
 ```sh
 ./bin/forgesworn-node monitor
 ./bin/forgesworn-node monitor --history
