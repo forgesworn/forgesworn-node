@@ -289,10 +289,12 @@ class ValidationTest(unittest.TestCase):
                 verify.assert_called_once_with({
                     "PUBLIC_HOST": host, "ROOM_LINK_HOME": "true", "ROOM_BUNDLE_SHA256": digest,
                     "SPRY_RELAY_PORTS": setting,
-                }, ca_file=None, connect_ip=None, connect_ipv6=None, relay_path=None)
+                }, ca_file=None, connect_ip=None, connect_ipv6=None, relay_path=None, managed=False,
+                    expected_service_key=None, check_owner=True, roundtrip=False)
                 self.assertEqual(env.read_text(), original)
                 if warning:
                     self.assertIn(warning, stderr.getvalue())
+                    self.assertIn("capacity --ports 49160:49287", stderr.getvalue())
                     self.assertIn("between calls", stderr.getvalue())
                 else:
                     self.assertEqual(stderr.getvalue(), "")
@@ -411,7 +413,9 @@ class ValidationTest(unittest.TestCase):
                     responses["/healthz"] = 200
 
                 def response(_host, _port, path, **kwargs):
-                    return 200 if "expected_json" in kwargs else responses.get(path, 404)
+                    if "expected_json" in kwargs:
+                        return {**kwargs["expected_json"], "serviceKey": "ab" * 32}
+                    return responses.get(path, 404)
 
                 with mock.patch.object(setup, "request", side_effect=response) as request, \
                      mock.patch.object(setup, "verify_turn_tls") as turn, \
@@ -425,12 +429,14 @@ class ValidationTest(unittest.TestCase):
     def test_remote_verify_does_not_use_the_local_fixture_certificates(self):
         with tempfile.TemporaryDirectory() as directory:
             env = Path(directory) / ".env"
-            env.write_text("PUBLIC_HOST=local.example.org\nSPRY_LOCAL_TEST=true\nPUBLIC_IPV6=::1\n")
+            env.write_text("PUBLIC_HOST=local.example.org\nSPRY_LOCAL_TEST=true\nPUBLIC_IPV6=::1\n"
+                           "ROOM_LINK_HOME=true\nROOM_BUNDLE_SHA256=ab\nWINTER_GRID_RELAY=true\n")
             argv = ["setup.py", "verify", "--public-host", "remote.example.org"]
             with mock.patch.object(sys, "argv", argv), \
                  mock.patch.object(setup, "ENV", env), mock.patch.object(setup, "verify") as verify:
                 setup.main()
             self.assertEqual(verify.call_args.args[0], {"PUBLIC_HOST": "remote.example.org"})
+            self.assertFalse(verify.call_args.kwargs["check_owner"])
 
     def test_verify_can_check_the_same_hostnames_at_a_replacement_address(self):
         host, target = "node.example.org", "192.0.2.25"
@@ -440,6 +446,8 @@ class ValidationTest(unittest.TestCase):
                     "/node/v1/claim": 401, "/events": 101}
 
         def response(_host, _port, path, *_args, **_kwargs):
+            if "expected_json" in _kwargs:
+                return {**_kwargs["expected_json"], "serviceKey": "ab" * 32}
             return statuses.get(path, 404)
 
         with tempfile.TemporaryDirectory() as directory:
@@ -485,7 +493,7 @@ class ValidationTest(unittest.TestCase):
                     setup.main()
 
                 request.assert_called_once_with(host, 443, path, ca_file=None,
-                                                connect_host=address, headers=setup.WEBSOCKET_HEADERS)
+                                                connect_host=address, websocket=True)
                 turn.assert_not_called()
                 self.assertIn(address, stdout.getvalue())
 

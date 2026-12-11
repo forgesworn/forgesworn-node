@@ -4,12 +4,25 @@ let
   cfg = config.services.forgesworn-node;
   bundle = pkgs.runCommand "forgesworn-node-bundle" { } ''
     mkdir -p $out/bin $out/certbot $out/gateway $out/nix $out/tests $out/winter-grid
+    mkdir -p $out/docs $out/acceptance
     cp ${../.env.example} $out/.env.example
     cp ${../.gitignore} $out/.gitignore
     cp ${../LICENSE} $out/LICENSE
     cp ${../README.md} $out/README.md
     cp ${../compose.yaml} $out/compose.yaml
     cp ${../compose.winter-grid.yaml} $out/compose.winter-grid.yaml
+    cp ${../acceptance/package.json} $out/acceptance/package.json
+    cp ${../acceptance/package-lock.json} $out/acceptance/package-lock.json
+    cp ${../acceptance/fray.mjs} $out/acceptance/fray.mjs
+    cp ${../docs/backups.md} $out/docs/backups.md
+    cp ${../docs/doctor.md} $out/docs/doctor.md
+    cp ${../docs/fray-playtest.md} $out/docs/fray-playtest.md
+    cp ${../docs/monitor.md} $out/docs/monitor.md
+    cp ${../docs/verification.md} $out/docs/verification.md
+    cp ${../docs/link-home.md} $out/docs/link-home.md
+    cp ${../docs/room-capacity.md} $out/docs/room-capacity.md
+    cp ${../docs/shipped-call-trial.md} $out/docs/shipped-call-trial.md
+    cp ${../docs/private-kithmoot-between-nodes.md} $out/docs/private-kithmoot-between-nodes.md
     cp -r ${../bin}/. $out/bin/
     cp -r ${../certbot}/. $out/certbot/
     cp -r ${../gateway}/. $out/gateway/
@@ -33,6 +46,7 @@ let
     WILDBLOOM_IMAGE=${cfg.wildbloomImage}
     SPRY_LOCAL_TEST=false
     FRAY_RELAY=${lib.boolToString cfg.frayRelay}
+    FRAY_RELAY_FALLBACKS=${lib.concatStringsSep "," cfg.frayRelayFallbacks}
     FRAY_RELAY_IMAGE=${cfg.frayRelayImage}
     MAX_ALLOCATIONS=${toString cfg.maxAllocations}
     MAX_ALLOCATIONS_PER_USER=${toString cfg.maxAllocationsPerUser}
@@ -69,6 +83,11 @@ in
       description = "Optional public IPv6 address for the dedicated HTTPS and WebSocket gateway.";
     };
     frayRelay = lib.mkEnableOption "the ephemeral Fray game discovery and rendezvous relay";
+    frayRelayFallbacks = lib.mkOption {
+      type = lib.types.listOf (lib.types.strMatching "wss://[a-z0-9.-]+(:[0-9]+)?/[A-Za-z0-9_./-]*");
+      default = [ ];
+      description = "Optional ordered WSS endpoints for Fray discovery and join negotiation during local relay outages.";
+    };
     frayRelayImage = lib.mkOption {
       type = lib.types.str;
       default = "";
@@ -138,6 +157,8 @@ in
     assertions = [
       { assertion = cfg.ownerKeys != [ ]; message = "At least one owner Nostr public key is required."; }
       { assertion = cfg.controlRelays != [ ]; message = "Choose at least one WSS control relay."; }
+      { assertion = builtins.length cfg.frayRelayFallbacks <= 4 && lib.unique cfg.frayRelayFallbacks == cfg.frayRelayFallbacks;
+        message = "Choose at most four distinct Fray fallback relays."; }
       { assertion = cfg.acmeEmail != ""; message = "An ACME contact email is required."; }
       { assertion = builtins.match ".*[[:space:]].*" cfg.publicHost == null; message = "publicHost must be a DNS hostname."; }
     ];
@@ -158,7 +179,7 @@ in
       wantedBy = [ "multi-user.target" ];
       wants = [ "network-online.target" ];
       after = [ "network-online.target" "docker.service" ];
-      path = [ pkgs.docker-compose pkgs.openssl pkgs.python3 pkgs.coreutils pkgs.gnutar ];
+      path = [ pkgs.docker-compose pkgs.openssl pkgs.python3 pkgs.coreutils pkgs.gnutar pkgs.gnugrep ];
       preStart = ''
         mkdir -p ${cfg.stateDir}/bundle
         cp -r ${bundle}/. ${cfg.stateDir}/bundle/

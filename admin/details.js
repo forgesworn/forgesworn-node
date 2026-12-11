@@ -11,7 +11,7 @@ export function fields({ count, bytes, lease }) {
       title: 'Room manager',
       description: 'KithMoot room lifecycle, device access and supervisor state.',
       container: 'spry',
-      checks: ['local-supervisor', 'storage-reserve', 'local-DNS'],
+      checks: ['local-supervisor', 'storage-reserve', 'local-DNS', 'local-DNS-IPv6'],
       groups: [
         ['Rooms and access', [
           ['Owner pairing', m => m.paired === true ? 'Paired' : m.paired === false ? 'Unpaired' : null],
@@ -103,7 +103,7 @@ export function fields({ count, bytes, lease }) {
       title: 'Gateway',
       description: 'HTTPS, WebSocket and TURN-over-TLS routing.',
       container: 'gateway',
-      checks: ['HTTPS-profile-and-identity', 'WSS-authentication-challenge', 'STUN-TLS-443', 'local-DNS',
+      checks: ['HTTPS-profile-and-identity', 'WSS-authentication-challenge', 'STUN-TLS-443', 'local-DNS', 'local-DNS-IPv6',
         'link-HTTPS-profile-and-identity', 'link-WSS-upgrade', 'link-STUN-TLS'],
       groups: [
         ['Installed HTTPS certificate', [
@@ -129,7 +129,8 @@ export function checkLabel(name) {
     'link-STUN-TLS': 'Loopback Link gateway returns a TURN/TLS STUN binding reply',
     'local-supervisor': 'Local supervisor readiness',
     'storage-reserve': 'Required free disk space',
-    'local-DNS': 'DNS resolves to configured node address',
+    'local-DNS': 'Local DNS matches the configured IPv4 for the room and TURN',
+    'local-DNS-IPv6': 'Local DNS includes the configured room frontend IPv6',
     'HTTPS-profile-and-identity': 'HTTPS serves the expected node profile and identity',
     'WSS-authentication-challenge': 'Secure WebSocket presents an authentication challenge',
   }

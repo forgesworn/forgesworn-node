@@ -23,6 +23,12 @@ Node's actual values. The hostname is used for certificate verification.
 ```
 
 Run the first command for an IPv4 Node and both commands for a dual-stack Node.
+On a relay you have permission to test, use the
+[two-client delivery check](verification.md#fray-discovery-and-signalling)
+to exercise a public listing and encrypted join negotiation before a match.
+For [configured fallbacks](../README.md#optional-fray-fallback-relays),
+repeat the check during a planned local relay outage on a test node.
+
 Then join a room from the player's usual machine and network. For a transport
 smoke test, [start a Fray Starter room] and use the same Fray revision on
 both ends. Use a revision that includes [JSON match reporting]. Run the join

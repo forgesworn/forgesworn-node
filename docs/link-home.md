@@ -124,7 +124,7 @@ on the edge. If HTTPS already listens there, use the
    Run these commands from a fresh download directory as your normal user.
 
    ```sh
-   VERSION=v0.1.0-rc.14
+   VERSION=v0.1.0-rc.15
    package="forgesworn-room-link-linux-$(uname -m)"
    base="https://github.com/forgesworn/forgesworn-node/releases/download/$VERSION"
    curl -fLO "$base/$package.tar.gz"
@@ -402,8 +402,10 @@ the socket restored both pilot names through the same read-only mount.
 ```
 
 Run this on a separate client machine using the room's normal DNS names.
-The home machine routes the edge IPv4 to loopback. The check covers public
-room identity, the Wok WebSocket, TURN/TLS with
+The home machine routes the edge IPv4 to loopback. For a recovery check,
+add [`--expected-service-key "$SAVED_SERVICE_KEY"`](verification.md#managed-room-recovery)
+to compare the served identity with your original record. An unpinned
+check prints the observed public key. The check also covers the Wok WebSocket, TURN/TLS with
 certificate verification and refusal of private routes. When run from the
 matching Link home installation with its managed container running, `verify`
 also warns if the stored Spry relay range is below the tested 128-port
@@ -503,60 +505,47 @@ managed node reported zero rooms after closure.
 
 ## Resize the Spry relay range
 
-Choose the range for your planned calls. The tested two-room profile uses
-`49160:49287` (128 ports). The managed bundle stores the range in
-`/data/managed/node.json` inside its `spry-state` volume. Compose needs the
-same range in `.env` at startup. Change both between calls, since bringing the
-node down disconnects active clients.
+The managed node stores its UDP range in the Spry volume and in `.env`.
+Use `capacity` from the installation directory while managed rooms are
+healthy. The first command shows the installed range. The second previews
+the 128-port range used by the [two-room trial](room-capacity.md).
 
-1. On the home machine, from the existing installation directory, run
-   `./bin/forgesworn-node backup`. Set `BACKUP` to the archive path it prints.
-   Keep the archive, its `.meta` and the matching private `.env` copy.
+```sh
+./bin/forgesworn-node capacity
+./bin/forgesworn-node capacity --ports 49160:49287
+```
 
-   ```sh
-   install -m 0600 .env "$BACKUP.env"
-   ./bin/forgesworn-node down
-   ```
+Choose 1–512 consecutive free UDP ports between 1024 and 65535. Avoid the
+managed service listeners. Link home keeps relay traffic on home loopback.
+Keep those UDP ports private on the edge. On a direct managed node, allow
+the new UDP range on the host and provider firewalls before applying it.
 
-2. Change `SPRY_RELAY_PORTS` in `.env` to the chosen `first:last` range. Use
-   free UDP ports on the home host that do not overlap the node's listeners.
-   The relay packets stay on home loopback for this profile, so keep these
-   UDP ports private on the edge. In the same Compose project, run the
-   managed image once with its normal user and entrypoint bypassed. The
-   script updates only the stored relay range, leaving room and pairing
-   state in the existing volume.
+Schedule a maintenance window between calls. Take an encrypted backup
+and keep the corresponding private `.env` copy separately. Unset any
+`SPRY_RELAY_PORTS` override in the operator shell. Apply the planned range
+with the following command.
 
-   ```sh
-   unset ROOM_BUNDLE_SHA256 SPRY_RELAY_PORTS
-   docker compose --env-file .env -f compose.yaml -f compose.rooms.yaml \
-     -f compose.link-home.yaml run --rm --no-deps -T \
-     --entrypoint /opt/kithmoot-node/runtime/bin/node spry --input-type=module - <<'NODE'
-   import { readFileSync, renameSync, writeFileSync } from 'node:fs'
-   const path = '/data/managed/node.json'
-   const configuration = JSON.parse(readFileSync(path, 'utf8'))
-   const range = /^([0-9]{4,5}):([0-9]{4,5})$/.exec(process.env.SPRY_RELAY_PORTS)
-   if (!range || configuration.host !== process.env.PUBLIC_HOST) throw Error('Check the range and node hostname')
-   const first = Number(range[1]), last = Number(range[2]), count = last - first + 1
-   const listeners = [configuration.deskPort, configuration.spryPort, configuration.shelterPort,
-     configuration.turnPorts.udpTcp, configuration.turnPorts.tls]
-   if (first < 1024 || last > 65535 || count < 1 || count > 512 ||
-       listeners.some(port => first <= port && port <= last)) throw Error('Choose a valid unused relay range')
-   const updated = { ...configuration, relayPortFirst: first, relayPortCount: count }
-   const temporary = `${path}.relay-resize`
-   writeFileSync(temporary, JSON.stringify(updated, null, 2) + '\n', { mode: 0o600, flag: 'wx' })
-   renameSync(temporary, path)
-   NODE
-   ```
+```sh
+./bin/forgesworn-node capacity --ports 49160:49287 --apply
+```
 
-3. Run `./bin/forgesworn-node up` and check the allocation range in the
-   local dashboard. Verify from a separate network and place a test call in
-   an existing room. If you need to roll back, restore the saved `.env`
-   first and then restore its matching archive.
+The command checks for matching settings, zero active TURN allocations and
+available sockets just before stopping the room service. Keep new callers
+off the node during the change. The restart disconnects chat and any calls
+that start after the check. The command updates both settings and waits for
+managed rooms, Spry and Wok to restart together. It leaves the other
+services running. Repeating the same change skips the restart.
 
-   ```sh
-   install -m 0600 "$BACKUP.env" .env
-   ./bin/forgesworn-node restore "$BACKUP"
-   ```
+On failure the command attempts to restore the previous range. If it was
+interrupted, keep the original installation, Docker volumes and private
+`backup/.capacity.json` journal together. Resolve any reported Docker or disk
+issues and run `./bin/forgesworn-node capacity --recover` between calls to
+return to the previous range. Recovery can be retried.
+
+Afterwards, check `capacity` again and run [verification from another
+network](#verify-from-a-separate-network). Place a call in an existing room.
+On direct managed nodes, retire unused firewall openings after verification.
+Keep fresh matching backup and configuration copies after the change.
 
 ## Certificate maintenance check
 

@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 import argparse
+import base64
 from functools import partial
+import hashlib
 import http.client
 import ipaddress
 import json
@@ -25,10 +27,7 @@ COMMAND = ROOT / "bin" / "forgesworn-node"
 BECH32 = "qpzry9x8gf2tvdw0s3jn54khce6mua7l"
 LINK_HOME_RELAY_PORT_FIRST = 49160
 LINK_HOME_RELAY_PORT_COUNT = 128
-WEBSOCKET_HEADERS = {
-    "Upgrade": "websocket", "Connection": "Upgrade", "Sec-WebSocket-Version": "13",
-    "Sec-WebSocket-Key": "dGhlIHNhbXBsZSBub25jZQ==",
-}
+WEBSOCKET_GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
 
 
 def bech32_decode(value):
@@ -265,19 +264,40 @@ def check_link_home(address):
     ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER).load_cert_chain(tls / "fullchain.pem", tls / "privkey.pem")
 
 
+def check_upgrade(response, path, nonce):
+    expected = base64.b64encode(hashlib.sha1((nonce + WEBSOCKET_GUID).encode()).digest()).decode()
+    tokens = {token.strip().lower() for token in response.getheader("Connection", "").split(",")}
+    if (response.version != 11 or "upgrade" not in tokens
+            or response.getheader("Upgrade", "").strip().lower() != "websocket"
+            or response.getheader("Sec-WebSocket-Accept", "").strip() != expected
+            or response.getheader("Sec-WebSocket-Protocol") is not None
+            or response.getheader("Sec-WebSocket-Extensions") is not None):
+        raise RuntimeError(f"{path} returned an invalid WebSocket handshake")
+
+
 def request(host, port, path, ca_file, method="GET", body=None, headers=None,
-            connect_host=None, expected_json=None):
+            connect_host=None, expected_json=None, websocket=False):
     context = ssl.create_default_context(cafile=os.fspath(ca_file) if ca_file is not None else None)
-    connection = http.client.HTTPSConnection(host, port, timeout=10, context=context)
+    # A Fray gateway can try up to four fallback hosts before upgrading.
+    timeout = 35 if websocket and path in ("/fray/relay", "/winter-grid/relay") else 10
+    connection = http.client.HTTPSConnection(host, port, timeout=timeout, context=context)
     headers = {"Content-Type": "application/json"} if body is not None else (headers or {})
+    if websocket:
+        nonce = base64.b64encode(os.urandom(16)).decode()
+        headers = {"Upgrade": "websocket", "Connection": "Upgrade", "Sec-WebSocket-Version": "13",
+                   "Sec-WebSocket-Key": nonce}
     try:
         if connect_host:
-            with socket.create_connection((connect_host, port), timeout=10) as raw:
+            with socket.create_connection((connect_host, port), timeout=timeout) as raw:
                 connection.sock = context.wrap_socket(raw, server_hostname=host)
         connection.request(method, path, body=body, headers=headers)
         response = connection.getresponse()
-        data = response.read(1024)
+        if websocket and response.status == 101:
+            check_upgrade(response, path, nonce)
         if expected_json is not None:
+            data = response.read(8193)
+            if len(data) > 8192:
+                raise RuntimeError(f"{path} returned oversized JSON")
             try:
                 value = json.loads(data)
             except ValueError:
@@ -286,6 +306,7 @@ def request(host, port, path, ca_file, method="GET", body=None, headers=None,
                 value.get(key) != expected for key, expected in expected_json.items()
             ):
                 raise RuntimeError(f"{path} did not return the expected room profile or readiness")
+            return value
         return response.status
     finally:
         connection.close()
@@ -335,22 +356,35 @@ def warn_link_home_relay_capacity(host, values):
             and 1024 <= first <= 65536 - count):
         print(f"Warning: the saved Link home configuration has {count} Spry relay ports ({first}:{first + count - 1}). "
               f"The tested two-room profile uses {LINK_HOME_RELAY_PORT_COUNT} ports. "
-              "Size the range for your planned calls. If you resize it, update the persisted managed "
-              "configuration and .env together between calls. See docs/link-home.md#resize-the-spry-relay-range.",
+              "Preview that range with ./bin/forgesworn-node capacity --ports 49160:49287. "
+              "Apply changes between calls. See docs/link-home.md#resize-the-spry-relay-range.",
               file=sys.stderr)
 
 
 def verify_fray_relay(public_request, host, path="/fray/relay"):
-    status = public_request(path, headers=WEBSOCKET_HEADERS)
+    status = public_request(path, websocket=True)
     if status != 101:
         raise RuntimeError(f"wss://{host}{path} returned HTTP {status}, expected a WebSocket upgrade")
     print(f"Verified Fray relay WebSocket upgrade at wss://{host}{path}.")
 
 
-def verify_public_https(values, public_request):
+def fray_roundtrip(host, ca_file, address):
+    command = ["node", str(ROOT / "acceptance/fray.mjs"), "--url", f"wss://{host}/fray/relay"]
+    if ca_file:
+        command.extend(["--ca-file", str(ca_file)])
+    if address:
+        command.extend(["--connect-ip", address])
+    try:
+        subprocess.run(command, check=True, timeout=45)
+    except (OSError, subprocess.SubprocessError) as error:
+        raise RuntimeError("Fray round trip failed. Check the relay and install the test dependencies "
+                           "with Node 24 and npm ci --prefix acceptance.") from error
+
+
+def verify_public_https(values, public_request, managed, expected_service_key):
     host = values["PUBLIC_HOST"]
     link_home = values.get("ROOM_LINK_HOME") == "true"
-    managed = link_home or bool(values.get("ROOM_BUNDLE_SHA256"))
+    service_key = None
     for path in ("/", "/v1/status", "/v1/public/credentials", "/v1/owner/stats"):
         if public_request(path) != 404:
             raise RuntimeError(f"public gateway did not hide {path}")
@@ -363,10 +397,15 @@ def verify_public_https(values, public_request):
     if public_request("/" + "0" * 64) != 404:
         raise RuntimeError("an unknown blob was not refused")
     if managed:
-        public_request("/node/v1/info", expected_json={
+        profile = public_request("/node/v1/info", expected_json={
             "profile": "kithmoot-node/1", "origin": f"https://{host}",
             "relay": f"wss://{host}/events", "calls": "relay-only", "files": "off",
         })
+        service_key = profile.get("serviceKey")
+        if not isinstance(service_key, str) or not re.fullmatch(r"[0-9a-f]{64}", service_key):
+            raise RuntimeError("/node/v1/info did not return a valid serviceKey")
+        if expected_service_key and service_key != expected_service_key:
+            raise RuntimeError("The managed serviceKey does not match the expected node identity")
         if link_home:
             if public_request("/node/v1/status") != 403:
                 raise RuntimeError("Link edge exposed unsigned room status")
@@ -376,7 +415,7 @@ def verify_public_https(values, public_request):
             raise RuntimeError("unsigned room pairing was not refused")
         if public_request("/v1/pairings/claim", method="POST", body="{}") != 404:
             raise RuntimeError("legacy pairing is publicly reachable in managed rooms")
-        if public_request("/events", headers=WEBSOCKET_HEADERS) != 101:
+        if public_request("/events", websocket=True) != 101:
             raise RuntimeError("managed Wok WebSocket is unavailable")
     else:
         if public_request("/v1/pairings/claim", method="POST", body="{}") != 401:
@@ -387,12 +426,14 @@ def verify_public_https(values, public_request):
             raise RuntimeError("authenticated Wok relay information is unavailable")
     if (values.get("FRAY_RELAY") or values.get("WINTER_GRID_RELAY")) == "true":
         verify_fray_relay(public_request, host)
+    return service_key
 
 
-def verify(values, tls_dir=None, ca_file=None, connect_ip=None, connect_ipv6=None, relay_path=None):
+def verify(values, tls_dir=None, ca_file=None, connect_ip=None, connect_ipv6=None, relay_path=None,
+           managed=False, expected_service_key=None, check_owner=True, roundtrip=False):
     host = values["PUBLIC_HOST"]
     link_home = values.get("ROOM_LINK_HOME") == "true"
-    managed = link_home or bool(values.get("ROOM_BUNDLE_SHA256"))
+    managed = managed or link_home or bool(expected_service_key or values.get("ROOM_BUNDLE_SHA256"))
     local_test = values.get("SPRY_LOCAL_TEST") == "true"
     turn_ca_file = ca_file
     if ca_file is None and (tls_dir is not None or local_test):
@@ -402,11 +443,20 @@ def verify(values, tls_dir=None, ca_file=None, connect_ip=None, connect_ipv6=Non
     public_request = partial(request, host, 443, ca_file=ca_file)
     if relay_path:
         verify_fray_relay(partial(public_request, connect_host=connect_ipv6 or connect_ip), host, relay_path)
+        if roundtrip:
+            fray_roundtrip(host, ca_file, connect_ipv6 or connect_ip)
         if connect_ipv6 or connect_ip:
             print(f"Connected directly to {connect_ipv6 or connect_ip}.")
         return
+
+    def check_https(address, expected):
+        observed = verify_public_https(values, partial(public_request, connect_host=address), managed, expected)
+        if observed:
+            print(f"Managed serviceKey {observed} ({'matched' if expected else 'observed, unpinned'}).")
+        return observed
+
     if connect_ipv6:
-        verify_public_https(values, partial(public_request, connect_host=connect_ipv6))
+        check_https(connect_ipv6, expected_service_key)
         print(f"Verified public HTTPS directly at IPv6 {connect_ipv6}.")
         return
     address_v4 = connect_ip
@@ -418,8 +468,8 @@ def verify(values, tls_dir=None, ca_file=None, connect_ip=None, connect_ipv6=Non
             check_ipv6_dns(host, address_v6)
             if address_v4:
                 check_dns(host, address_v4)
-    verify_public_https(values, partial(public_request, connect_host=address_v4))
-    if not managed:
+    observed_key = check_https(address_v4, expected_service_key)
+    if not managed and check_owner:
         admin_bind = values.get("ADMIN_BIND", "127.0.0.1")
         if request(host, 8443, "/", ca_file, connect_host=admin_bind) != 200:
             raise RuntimeError("private owner UI did not answer")
@@ -429,11 +479,12 @@ def verify(values, tls_dir=None, ca_file=None, connect_ip=None, connect_ipv6=Non
     elif managed:
         print("Verified managed room readiness, restricted public API, Wok WebSocket, Wildbloom health and trusted TURNS on 443.")
     else:
-        print("Verified public API restrictions, Wok relay information, Wildbloom health, private owner UI and trusted TURNS on 443.")
+        owner = "private owner UI, " if check_owner else ""
+        print(f"Verified public API restrictions, Wok relay information, Wildbloom health, {owner}and trusted TURNS on 443.")
     if connect_ip:
         print(f"Checked public HTTPS and TURNS directly at {connect_ip}. Run verify again after updating DNS.")
     elif address_v6:
-        verify_public_https(values, partial(public_request, connect_host=address_v6))
+        check_https(address_v6, observed_key)
         print(f"Verified public HTTPS directly at IPv6 {address_v6}.")
 
 
@@ -448,6 +499,8 @@ def main():
                              help="enable the Fray relay in setup or check just its WebSocket in verify")
     relay_flags.add_argument("--winter-grid", action="store_const", dest="relay_path", const="/winter-grid/relay",
                              help="enable the Fray relay or check the legacy Winter Grid WebSocket")
+    parser.add_argument("--fray-roundtrip", action="store_true",
+                        help="verify discovery and delivery using test events on --fray-relay --public-host HOST")
     parser.add_argument("--owner-key")
     parser.add_argument("--control-relays")
     parser.add_argument("--acme-email")
@@ -455,15 +508,27 @@ def main():
                         help="build the managed room service from a verified Linux KithMoot node bundle")
     parser.add_argument("--room-bundle-sha256", help="the expected SHA-256 of the bundle's release.json")
     parser.add_argument("--shared-proxy", action="store_true", help="use an existing Caddy HTTPS and SNI proxy")
-    parser.add_argument("--link-home", action="store_true", help="use an operator-paired Link edge for managed rooms")
+    profiles = parser.add_mutually_exclusive_group()
+    profiles.add_argument("--link-home", action="store_true", help="use an operator-paired Link edge for managed rooms")
+    profiles.add_argument("--managed", action="store_true", help="verify a direct managed-room node")
+    parser.add_argument("--expected-service-key", type=str.lower, metavar="HEX",
+                        help="verify a managed node against a saved 64-character hexadecimal serviceKey")
     parser.add_argument("--ca-file", type=Path, help="use this CA bundle when verifying HTTPS and TURNS")
     parser.add_argument("--self-signed", action="store_true")
     parser.add_argument("--skip-dns-check", action="store_true")
     parser.add_argument("--skip-verify", action="store_true")
     parser.add_argument("--non-interactive", action="store_true")
     args = parser.parse_args()
+    if args.command != "verify" and (args.managed or args.expected_service_key is not None or args.fray_roundtrip):
+        parser.error("--managed, --expected-service-key and --fray-roundtrip require verify")
     current = read_env()
     if args.command == "verify":
+        if args.expected_service_key is not None and not re.fullmatch(r"[0-9a-f]{64}", args.expected_service_key):
+            parser.error("--expected-service-key requires a 64-character hexadecimal serviceKey")
+        if args.relay_path and (args.managed or args.link_home or args.expected_service_key):
+            parser.error("choose either relay-only or managed-room verification")
+        if args.fray_roundtrip and (args.relay_path != "/fray/relay" or not args.public_host):
+            parser.error("--fray-roundtrip requires --fray-relay and an explicit --public-host")
         try:
             local_host = current.get("PUBLIC_HOST")
             host = hostname(args.public_host) if args.public_host else local_host
@@ -479,21 +544,23 @@ def main():
                 connect_ipv6 = public_ipv6(args.public_ipv6, True) if args.public_ipv6 is not None else None
             except ValueError:
                 parser.error("--public-ipv6 requires an unscoped IPv6 address")
-            if (not args.relay_path and not connect_ipv6
+            if (not args.relay_path and not args.managed and not connect_ipv6
                     and host == local_host and current.get("ROOM_LINK_HOME") == "true"
                     and current.get("ROOM_BUNDLE_SHA256")):
                 warn_link_home_relay_capacity(host, current)
-            current["PUBLIC_HOST"] = host
             if host != local_host:
-                current.pop("SPRY_LOCAL_TEST", None)
-                current.pop("PUBLIC_IPV6", None)
+                current = {}
+            current["PUBLIC_HOST"] = host
             if args.self_signed:
                 current["SPRY_LOCAL_TEST"] = "true"
             if args.link_home:
                 current["ROOM_LINK_HOME"] = "true"
+            if args.managed:
+                current.pop("ROOM_LINK_HOME", None)
             verify(current, ca_file=args.ca_file, connect_ip=connect_ip, connect_ipv6=connect_ipv6,
-                   relay_path=args.relay_path)
-        except (OSError, RuntimeError, ValueError) as error:
+                   relay_path=args.relay_path, managed=args.managed, expected_service_key=args.expected_service_key,
+                   check_owner=host == local_host and not connect_ip, roundtrip=args.fray_roundtrip)
+        except (OSError, RuntimeError, ValueError, http.client.HTTPException) as error:
             parser.exit(1, f"Verification failed: {error}\n")
         return
     try:

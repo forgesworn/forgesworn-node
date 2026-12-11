@@ -105,9 +105,20 @@ async function localJson(path, port) {
   return response.ok && response.json()
 }
 
+// The edge can serve HTTPS over IPv6. TURN still needs the dedicated IPv4 route.
+const roomRecords = lookup(configuration.host, { all: true }).catch(() => [])
 async function localDns() {
-  const records = await Promise.all([configuration.host, `turn.${configuration.host}`].map(host => lookup(host, { all: true })))
-  return records.every(rows => rows.length && rows.every(row => row.family === 4 && row.address === configuration.relayIp))
+  const turn = await lookup(`turn.${configuration.host}`, { all: true })
+  const room = (await roomRecords).filter(row => row.family === 4)
+  return [room, turn].every(rows => rows.length > 0 &&
+    rows.every(row => row.family === 4 && row.address === configuration.relayIp))
+}
+
+async function localDnsV6() {
+  // Canonicalise both sides, including expanded zero groups.
+  const normal = ip => new URL(`https://[${ip}]/`).hostname
+  const expected = normal(configuration.publicIpv6)
+  return (await roomRecords).some(row => row.family === 6 && normal(row.address) === expected)
 }
 
 async function storageReserve() {
@@ -119,6 +130,7 @@ const { udpTcp, tls } = configuration.turnPorts
 const probes = [
   ['local-supervisor', async () => (await localJson('/node/v1/status', configuration.deskPort))?.ready === true],
   ['local-DNS', localDns],
+  ...(configuration.publicIpv6 ? [['local-DNS-IPv6', localDnsV6]] : []),
   ['storage-reserve', storageReserve],
   [`STUN-UDP-${udpTcp}`, () => udpBinding(configuration.relayIp, udpTcp)],
   [`STUN-TCP-${udpTcp}`, () => streamBinding(signal => connectTcp({ host: configuration.relayIp, port: udpTcp, signal }))],
