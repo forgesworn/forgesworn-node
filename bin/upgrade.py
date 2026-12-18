@@ -21,6 +21,7 @@ OLD_DEFAULTS = {
         "998e09da50a887319cd8992b0bd70c7ae9a42abbaca350ea1eae9e41c9866430",
         "b5f004b0b796c8fc9937cc71e46f5279b3cf2178d25db1be844d6fb6fda864a2",
         "ee85fe0a70eb28a1cbb2b5d06f1aa93357ea2baa0690d664bb0a02850c4c68c1",
+        "0098757197b5ff404e415f4e7acaa0c4b09cf73c153d8384ca9d636bee75c5f0",
     )},
     "WILDBLOOM_IMAGE": {"ghcr.io/forgesworn/wildbloom-node:0.3.5-b9a7cf4-2"},
 }
