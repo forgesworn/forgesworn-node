@@ -133,7 +133,7 @@ in
     };
     wokImage = lib.mkOption {
       type = lib.types.str;
-      default = "ghcr.io/forgesworn/wok@sha256:524f7ec7f8dd30d5d508b747a75036f28a1f19deb22186a25821e477df1e220a";
+      default = "ghcr.io/forgesworn/wok@sha256:28b4374d372f0c6114da1d32ba03aadb15442b9473b19935727f55e3993cfed0";
       description = "Wok image name.";
     };
     wildbloomImage = lib.mkOption {

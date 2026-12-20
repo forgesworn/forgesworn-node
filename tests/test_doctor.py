@@ -14,7 +14,7 @@ from unittest.mock import patch
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "bin"))
 import doctor
-from upgrade import OLD_DEFAULTS
+from upgrade import WOK_WITHOUT_PROBE
 
 MARKER = "private-value-must-stay-local"
 HOST = "rooms.example.test"
@@ -126,7 +126,9 @@ class DoctorTest(unittest.TestCase):
 
     def test_healthy_standalone_and_incompatible_wok(self):
         self.assertEqual(self.check(True)["relay"]["detail"], "32 allocation slots.")
-        self.services["wok"]["image"] = next(iter(OLD_DEFAULTS["WOK_IMAGE"]))
+        self.services["wok"]["image"] = "ghcr.io/forgesworn/wok@sha256:524f7ec7f8dd30d5d508b747a75036f28a1f19deb22186a25821e477df1e220a"
+        self.assertEqual(self.check(True)["images"]["status"], "warning")
+        self.services["wok"]["image"] = WOK_WITHOUT_PROBE
         self.assertEqual(self.check(False)["images"]["status"], "failed")
 
     def test_gateway_config_escapes_the_literal_dollar_in_its_filter(self):

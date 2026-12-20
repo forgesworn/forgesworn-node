@@ -11,9 +11,10 @@ from unittest.mock import patch
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'bin'))
 from compose_profile import read_env
-from upgrade import OLD_DEFAULTS, check_fallbacks, check_up, image_changes, update_lines, upgrade
+from upgrade import (OLD_DEFAULTS, WOK_WITHOUT_PROBE, check_fallbacks, check_up,
+                     image_changes, update_lines, upgrade)
 
-OLD_WOK = next(iter(OLD_DEFAULTS["WOK_IMAGE"]))
+OLD_WOK = WOK_WITHOUT_PROBE
 DEFAULTS = read_env(ROOT / ".env.example")
 
 
@@ -42,6 +43,15 @@ class UpgradeTest(unittest.TestCase):
                 check_up(self.root)
             self.path.write_text(f"WOK_IMAGE={OLD_WOK}\nROOM_BUNDLE_SHA256={'a' * 64}\n")
             check_up(self.root)
+
+    def test_probe_capable_pin_can_start_and_upgrades_only_on_standalone(self):
+        previous = "ghcr.io/forgesworn/wok@sha256:524f7ec7f8dd30d5d508b747a75036f28a1f19deb22186a25821e477df1e220a"
+        self.path.write_text(f"WOK_IMAGE={previous}\n")
+        with patch.dict(os.environ, {}, clear=True):
+            check_up(self.root)
+        saved = read_env(self.path)
+        self.assertEqual(image_changes(saved, DEFAULTS), {"WOK_IMAGE": DEFAULTS["WOK_IMAGE"]})
+        self.assertEqual(image_changes(dict(saved, ROOM_BUNDLE_SHA256="a" * 64), DEFAULTS), {})
 
     def test_fallback_validation_before_gateway_replacement(self):
         gateway = {"PUBLIC_HOST": "room.test", "FRAY_RELAY_FALLBACKS": "wss://other.test/fray/relay"}
