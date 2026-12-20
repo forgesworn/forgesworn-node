@@ -16,7 +16,7 @@ from managed_profile import configuration_drift
 from monitor import LINK_SOCKET, relay_status
 from operation_lock import CAPACITY_JOURNAL, LINK_TLS_JOURNAL
 from tls_check import handshake
-from upgrade import image_changes
+from upgrade import WOK_WITHOUT_PROBE, image_changes
 
 ROOT = Path(__file__).resolve().parents[1]
 UNAVAILABLE = (OSError, subprocess.SubprocessError, TypeError, ValueError, KeyError, IndexError, AttributeError)
@@ -127,7 +127,7 @@ def diagnose():
     defaults = read_env(ROOT / ".env.example")
     selected = {**values, **{k.upper() + "_IMAGE": v["image"] for k, v in services.items() if "image" in v}}
     changes = image_changes(selected, defaults)
-    if "WOK_IMAGE" in changes:
+    if "WOK_IMAGE" in changes and selected["WOK_IMAGE"] == WOK_WITHOUT_PROBE:
         add("images", "failed", "The selected Wok image lacks the required health probe.",
             "Run upgrade and review any image override before applying changes.")
     elif changes:

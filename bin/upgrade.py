@@ -13,8 +13,14 @@ from operation_lock import node_operation
 
 ROOT = Path(__file__).resolve().parents[1]
 # Only exact historical defaults qualify. Never infer ownership from a registry prefix.
+# Only the earliest pin lacks the probe. Later defaults can still start
+# while the operator prepares a store backup for the schema change.
+WOK_WITHOUT_PROBE = "ghcr.io/forgesworn/wok@sha256:ba6ac8f8999f963c6d9b85e300e66da129e3a9903f1bbb8c932dbbfb5574eb48"
 OLD_DEFAULTS = {
-    "WOK_IMAGE": {"ghcr.io/forgesworn/wok@sha256:ba6ac8f8999f963c6d9b85e300e66da129e3a9903f1bbb8c932dbbfb5574eb48"},
+    "WOK_IMAGE": {
+        WOK_WITHOUT_PROBE,
+        "ghcr.io/forgesworn/wok@sha256:524f7ec7f8dd30d5d508b747a75036f28a1f19deb22186a25821e477df1e220a",
+    },
     "SPRY_IMAGE": {"ghcr.io/forgesworn/spry-standalone@sha256:" + digest for digest in (
         "2fdf9faac59cb4fde7cc22952ff7568ba99bb7866bb53b8fe9fc74a91344a61c",
         "5e51b88000946555d659953803228f996b90c41de50648f2114383a99eff7eab",
@@ -55,7 +61,7 @@ def check_fallbacks(root, services):
 
 def check_up(root):
     values = read_env(root / ".env")
-    if not values.get("ROOM_BUNDLE_SHA256") and os.getenv("WOK_IMAGE", values.get("WOK_IMAGE")) in OLD_DEFAULTS["WOK_IMAGE"]:
+    if not values.get("ROOM_BUNDLE_SHA256") and os.getenv("WOK_IMAGE", values.get("WOK_IMAGE")) == WOK_WITHOUT_PROBE:
         raise ValueError("This Wok image predates the health probe. Review ./bin/forgesworn-node upgrade first.")
     git = values.get("GIT_NODE") == "true"
     if git or (values.get("FRAY_RELAY") or values.get("WINTER_GRID_RELAY")) == "true":
@@ -99,6 +105,9 @@ def upgrade(root, apply):
                 print(f"{key}: {values[key]} -> {changes[key]}")
             elif current[service]["image"] != defaults[key]:
                 print(f"{key}: keeping operator image")
+        if "WOK_IMAGE" in changes:
+            print("Wok 0.10.0 migrates the store to schema 6 on startup. Keep a checked offline "
+                  "backup of the complete volume and configuration for rollback.")
         candidate = update_lines(original, changes)
         services = layout(changes) if changes else current
         check_fallbacks(root, services)

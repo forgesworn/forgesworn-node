@@ -423,8 +423,17 @@ module and its image settings through your system configuration instead.
 The preview compares recognised earlier Spry, Wok and Wildbloom defaults
 in `.env` with this checkout. Custom pins stay in place. Managed nodes use
 their own bundle for Spry and Wok, so only Wildbloom qualifies there.
-Older standalone Wok images lack the required health probe. Resolve
-conflicting shell or Compose overrides before applying an update.
+The earliest standalone Wok pin lacks the required health probe. Later
+probe-capable versions can keep running while you prepare the upgrade.
+Resolve conflicting shell or Compose overrides before applying an update.
+
+Wok 0.10.0 upgrades the event store to schema 6 at first start. Before
+applying the upgrade, keep a checked offline backup of the whole Wok
+volume, including room authority, and the matching configuration and
+image digest. Older versions refuse the upgraded store. To roll back,
+stop Wok and restore the pre-upgrade volume and settings together.
+Restoring only the previous image or `.env` cannot recover the old store.
+Any subsequent writes need separate reconciliation.
 
 `--apply` checks Compose, fetches missing images, checks for local bundles
 and verifies that standalone Wok advertises the required probe. When pins
