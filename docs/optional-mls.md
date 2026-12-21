@@ -114,10 +114,24 @@ addresses, SSH sessions, clocks and witness availability. If fenced,
 preserve both stores for recovery. Never clear the volume, create a fresh
 witness with the old identity or retry initialisation to clear a refusal.
 
-After establishing a durable route, `mls pair-device` on the running
-witness issues a separate device-witness code in a private terminal.
-Grant mailbox access separately in the keeper. Use a new test group first
-and verify invitations, receipt, restart and revocation on real clients.
+## Pair a KithMoot device
+
+After establishing a durable route, repeat these steps for each device.
+Keep the single-use codes in a private terminal. Never send them through
+a room, paste them into reports or redirect the commands to a file.
+
+1. On the running witness, use `./bin/forgesworn-node mls pair-device`
+   for KithMoot’s restore witness setup. Verify the device’s enrolment
+   details and use `mls enrol` on the witness for its own writer.
+2. On the running home, use `./bin/forgesworn-node mls pair-mailbox`
+   for KithMoot’s Bothy connection settings. This checks the restore gate
+   before asking the daemon for a ten-minute event route code. Older
+   installations need the updated Compose file and `mls up` on the home
+   to enable its private operator socket. Keep the existing volume.
+3. Check the paired node and approve the intended storage permissions
+   separately. Pairing alone grants neither group membership nor storage.
+   Use a new test group first and verify invitations, receipt, restart
+   and revocation on real clients.
 A successful home check alone does not cover any of these steps.
 
 `./bin/forgesworn-node mls down` stops that role and preserves storage.

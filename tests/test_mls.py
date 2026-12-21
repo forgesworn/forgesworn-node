@@ -59,6 +59,7 @@ class MLS(unittest.TestCase):
         self.assertEqual(env["MLS_DESKTOP_SSH"], "1" if self.desktop else "0")
         self.assertNotIn("BOTHY_DATA_DIR", env)
         self.assertNotIn("COMPOSE_PROJECT_NAME", env)
+        self.service_env = env
         if args[7] == "ps":
             return "running" if self.running else ""
         if args[-3:] == ("vmls", "init", "--require-master-claim"):
@@ -147,6 +148,47 @@ class MLS(unittest.TestCase):
             self.assertEqual(self.calls[-1][-3:], ("vmls", "init", "--require-master-claim"))
             with self.assertRaises(ValueError):
                 self.run_action("pair")
+
+    def test_pair_mailbox_only_on_active_home_in_private_terminal(self):
+        self.provision("home")
+        self.run_action("init")
+        self.assertEqual(self.service_env["BOTHY_EVENTS_CONTROL_SOCKET"], "/run/bothy/events.sock")
+        with patch.object(sys.stdin, "isatty", return_value=True), patch.object(sys.stdout, "isatty", return_value=True):
+            with self.assertRaises(ValueError):
+                self.run_action("pair-mailbox")
+            self.running = True
+            with self.assertRaises(ValueError):
+                self.run_action("pair-device")
+            with patch.object(sys.stdout, "isatty", return_value=False), self.assertRaises(ValueError):
+                self.run_action("pair-mailbox")
+            with patch.object(mls, "compose", wraps=mls.compose) as compose:
+                self.run_action("pair-mailbox")
+                self.assertEqual(self.calls[-2][-2:], ("vmls", "check"))
+                self.assertEqual(self.calls[-1][-2:], ("events", "pair"))
+                self.assertNotIn("-T", self.calls[-1])
+                self.assertNotIn("capture", compose.call_args.kwargs)
+
+    def test_pair_mailbox_stops_before_mint_when_held(self):
+        self.provision("home")
+        self.run_action("init")
+        self.running = True
+        with patch.object(sys.stdin, "isatty", return_value=True), patch.object(sys.stdout, "isatty", return_value=True):
+            with patch.object(mls, "compose", side_effect=["running", ValueError("held")]) as compose:
+                with self.assertRaisesRegex(ValueError, "held"):
+                    self.run_action("pair-mailbox")
+                self.assertEqual(compose.call_count, 2)
+                self.assertEqual(compose.call_args.args[-2:], ("vmls", "check"))
+
+    def test_witness_pairing_stays_separate_from_mailbox(self):
+        self.provision()
+        self.run_action("init")
+        self.running = True
+        with patch.dict(os.environ, BOTHY_EVENTS_CONTROL_SOCKET="/untrusted"), patch.object(sys.stdin, "isatty", return_value=True), patch.object(sys.stdout, "isatty", return_value=True):
+            with self.assertRaises(ValueError):
+                self.run_action("pair-mailbox")
+            self.run_action("pair-device")
+            self.assertNotIn("BOTHY_EVENTS_CONTROL_SOCKET", self.service_env)
+            self.assertEqual(self.calls[-1][-2:], ("witness", "pair"))
 
     def test_witness_never_resets_or_enables_mailbox(self):
         self.provision()

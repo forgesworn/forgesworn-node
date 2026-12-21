@@ -129,6 +129,9 @@ def compose(profile, *args, capture=False):
         raise ValueError("Invalid Docker host type")
     env.update(MLS_VOLUME=volume, MLS_IMAGE=image, MLS_NETWORK="bridge" if desktop else "host",
                MLS_DESKTOP_SSH="1" if desktop else "0")
+    if profile["role"] == "home":
+        # Per-container tmpfs. Also available to events pair via compose exec.
+        env["BOTHY_EVENTS_CONTROL_SOCKET"] = "/run/bothy/events.sock"
     return docker("compose", "--env-file", "/dev/null", "-p", volume, "-f", "compose.mls.yaml",
                   *args, capture=capture, env=env)
 
@@ -202,13 +205,18 @@ def run(args):
         compose(profile, *(online if running else offline), "witness", "enrol",
                 "--subject", args.subject, "--installation", args.installation,
                 "--writer", args.writer, "--initial-digest", args.initial_digest)
-    elif args.action == "pair-device":
+    elif args.action in ("pair-device", "pair-mailbox"):
         if not sys.stdin.isatty() or not sys.stdout.isatty():
             raise ValueError("Pair in a private terminal")
-        if not running or home:
-            raise ValueError("Start the witness before pairing a device")
+        mailbox = args.action == "pair-mailbox"
+        if not running or home != mailbox:
+            raise ValueError("Start the home before pairing a mailbox" if mailbox
+                             else "Start the witness before pairing a device")
+        if mailbox:
+            # A held or fenced home must not start new device setup.
+            compose(profile, *online, "vmls", "check")
         compose(profile, "exec", SERVICE, "/usr/local/bin/bothyd", "--config",
-                "/etc/bothy-mls.toml", "witness", "pair")
+                "/etc/bothy-mls.toml", "events" if mailbox else "witness", "pair")
 
 
 def main():
@@ -220,9 +228,9 @@ def main():
     config.add_argument("--link-relay", required=True)
     config.add_argument("--nostr-relay", action="append", required=True)
     config.add_argument("--witness", help="independent witness node ID for the home")
-    for name in ("init", "pair", "pair-device", "up", "status", "check", "down"):
+    for name in ("init", "pair", "pair-device", "pair-mailbox", "up", "status", "check", "down"):
         commands.add_parser(name)
-    enrol = commands.add_parser("enrol", help="on the witness, enrol the home's initial state")
+    enrol = commands.add_parser("enrol", help="on the witness, enrol a home or device writer")
     for flag in ("subject", "installation", "writer", "initial-digest"):
         enrol.add_argument("--" + flag, required=True)
     args = parser.parse_args()
