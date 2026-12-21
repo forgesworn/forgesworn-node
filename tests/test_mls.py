@@ -26,6 +26,7 @@ class MLS(unittest.TestCase):
             substitute.start()
             self.addCleanup(substitute.stop)
         self.image = "sha256:" + "a" * 64
+        self.admission = "1"
         self.label = "master-1-claimed"
         self.desktop = False
         self.volume = None
@@ -41,6 +42,8 @@ class MLS(unittest.TestCase):
     def docker(self, *args, env=None, capture=False):
         self.calls.append(args)
         if args[:2] == ("image", "inspect"):
+            if "mls.admission" in args[3]:
+                return self.admission
             if "mls.desktop" in args[3]:
                 return "1"
             return self.image if args[3] == "{{.Id}}" else self.label
@@ -103,6 +106,36 @@ class MLS(unittest.TestCase):
             with self.assertRaises(ValueError):
                 self.provision(**options)
         self.assertFalse(mls.STATE.exists())
+
+    def test_grant_requires_wss_and_an_admission_image(self):
+        with self.assertRaises(ValueError):
+            self.provision(link_relay="ws://127.0.0.1:14433", require_link_grant=True)
+        self.admission = "0"
+        with self.assertRaises(ValueError):
+            self.provision(require_link_grant=True)
+        self.assertIsNone(self.volume)
+        self.provision()
+        with self.assertRaises(ValueError):
+            self.run_action("set-link-grant")
+        self.assertNotIn("BOTHY_LINK_ADMISSION_FILE", self.service_env)
+
+    def test_private_grant_on_stdin_only_and_never_while_running(self):
+        self.provision(require_link_grant=True)
+        key = "b1" * 32
+        with patch.object(mls.subprocess, "run") as run:
+            with patch.object(sys, "stdin", io.StringIO(key + " extra")), self.assertRaises(ValueError):
+                self.run_action("set-link-grant")
+            self.running = True
+            with patch.object(sys, "stdin", io.StringIO(key)), self.assertRaises(ValueError):
+                self.run_action("set-link-grant")
+            run.assert_not_called()
+            self.running = False
+            with patch.object(sys, "stdin", io.StringIO(key)):
+                self.run_action("set-link-grant")
+            self.assertEqual(run.call_args.kwargs["input"], "wss://private.example/link\n" + key + "\n")
+            self.assertNotIn(key, str(run.call_args.args) + str(self.service_env) + mls.PROFILE.read_text() + mls.CONFIG.read_text())
+            self.assertIn("--network", run.call_args.args[0])
+            self.assertEqual(self.service_env["BOTHY_LINK_ADMISSION_FILE"], "/var/lib/bothy/link.grant")
 
     def test_image_and_volume_are_pinned(self):
         self.label = "ordinary"

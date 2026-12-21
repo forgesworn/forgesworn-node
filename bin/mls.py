@@ -49,8 +49,12 @@ def render(settings):
             raise ValueError("A witness cannot take another witness ID")
         section = ('[witness]\ndir = "/var/lib/bothy/witness"\n'
                    'control_socket = "/run/bothy/witness.sock"')
+    grant = settings.get("require_link_grant", False)
+    if not isinstance(grant, bool) or (grant and not settings["link"].startswith("wss://")):
+        raise ValueError("A private Link grant requires wss")
+    notice = "# Requires device admission on this Link relay.\n" if grant else ""
     flag = "true" if home else "false"
-    return f"""data_dir = "/var/lib/bothy/node"
+    return f"""{notice}data_dir = "/var/lib/bothy/node"
 role = "shelter"
 [pool]
 bytes = 1073741824
@@ -88,6 +92,8 @@ def setup(args):
     if STATE.exists() or STATE.is_symlink():
         raise ValueError("Existing MLS profile. Setup never replaces a writer or witness.")
     profile = dict(role=args.role, witness=args.witness, link=args.link_relay, nostr=args.nostr_relay)
+    if getattr(args, "require_link_grant", False):
+        profile["require_link_grant"] = True
     config = render(profile)
     desktop = docker("info", "--format", "{{.OperatingSystem}}", capture=True).strip() == "Docker Desktop"
     if desktop:
@@ -106,6 +112,9 @@ def setup(args):
                           '{{index .Config.Labels "dev.forgesworn.mls.desktop"}}',
                           image, capture=True).strip() != "1":
         raise ValueError("Build the Docker Desktop compatible mls-runtime image")
+    if profile.get("require_link_grant") and docker("image", "inspect", "--format",
+            '{{index .Config.Labels "dev.forgesworn.mls.admission"}}', image, capture=True).strip() != "1":
+        raise ValueError("Build a Bothy MLS image with Link admission support")
     volume = "forgesworn-mls-" + secrets.token_hex(12)
     profile.update(image=image, volume=volume, desktop=desktop)
     docker("volume", "create", "--label", "dev.forgesworn.mls=" + volume, volume, capture=True)
@@ -129,11 +138,37 @@ def compose(profile, *args, capture=False):
         raise ValueError("Invalid Docker host type")
     env.update(MLS_VOLUME=volume, MLS_IMAGE=image, MLS_NETWORK="bridge" if desktop else "host",
                MLS_DESKTOP_SSH="1" if desktop else "0")
+    if profile.get("require_link_grant"):
+        env["BOTHY_LINK_ADMISSION_FILE"] = "/var/lib/bothy/link.grant"
     if profile["role"] == "home":
         # Per-container tmpfs. Also available to events pair via compose exec.
         env["BOTHY_EVENTS_CONTROL_SOCKET"] = "/run/bothy/events.sock"
     return docker("compose", "--env-file", "/dev/null", "-p", volume, "-f", "compose.mls.yaml",
                   *args, capture=capture, env=env)
+
+
+def install_link_grant(profile, stream):
+    # Use the pinned image with the dedicated volume and no network. The
+    # grant never appears in container metadata, arguments or Compose files.
+    if not profile.get("require_link_grant") or stream.isatty():
+        raise ValueError("Use a grant-enabled profile and pipe the private grant on standard input")
+    key = stream.read(66)
+    if not re.fullmatch(r"[0-9a-f]{64}\n?", key):
+        raise ValueError("Expected one private Link grant")
+    write = """set -eu
+umask 077
+cd /var/lib/bothy
+next=$(mktemp .link-grant.XXXXXXXX)
+trap 'rm -f "$next"' EXIT
+cat > "$next"
+mv -fT "$next" link.grant
+"""
+    subprocess.run(["docker", "run", "--rm", "-i", "--pull", "never", "--network", "none",
+                    "--read-only", "--cap-drop", "ALL", "--security-opt", "no-new-privileges:true",
+                    "--log-driver", "none", "--user", "10001:10001", "--entrypoint", "/bin/sh",
+                    "--mount", "type=volume,src=" + profile["volume"] + ",dst=/var/lib/bothy",
+                    profile["image"], "-c", write], cwd=ROOT, check=True, text=True,
+                   input=profile["link"] + "\n" + key.strip() + "\n")
 
 
 def run(args):
@@ -154,6 +189,10 @@ def run(args):
     if label != profile["volume"]:
         raise ValueError("Dedicated storage is missing or has the wrong owner")
     running = bool(compose(profile, "ps", "--status", "running", "-q", SERVICE, capture=True).strip())
+    if args.action == "set-link-grant":
+        if running:
+            raise ValueError("Stop the MLS service before replacing its Link grant")
+        return install_link_grant(profile, sys.stdin)
     offline = ("run", "--rm", "--no-deps", "-T", SERVICE)
     online = ("exec", "-T", SERVICE, "/usr/local/bin/bothyd", "--config", "/etc/bothy-mls.toml")
     ready = STATE / "initialised"
@@ -226,6 +265,8 @@ def main():
     config.add_argument("--role", required=True, choices=["home", "witness"])
     config.add_argument("--image", required=True, help="verified local bothyd image")
     config.add_argument("--link-relay", required=True)
+    config.add_argument("--require-link-grant", action="store_true", help="require a device grant for the wss relay")
+    commands.add_parser("set-link-grant", help="install this stopped node's Link grant from standard input")
     config.add_argument("--nostr-relay", action="append", required=True)
     config.add_argument("--witness", help="independent witness node ID for the home")
     for name in ("init", "pair", "pair-device", "pair-mailbox", "up", "status", "check", "down"):

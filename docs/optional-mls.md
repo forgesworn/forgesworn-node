@@ -62,6 +62,28 @@ the same ports on the Mac. These forwards listen on container loopback
 only. Keep the SSH sessions up throughout the trial. Do not enrol a live
 device against a temporary route.
 
+## Device admission from different networks
+
+For a Link relay with device admission, choose its exact canonical WSS
+URL on every device. Build the admission-capable MLS image and add
+`--require-link-grant` to both setup commands below. Before pairing
+or starting either role, install that role’s own grant on its host.
+
+```sh
+./bin/forgesworn-node mls set-link-grant < /private/path/to/this-node.key
+```
+
+Use a protected file containing a single 64-character lowercase hex
+grant. The command copies the grant into the stopped service’s private
+volume. Run it again while stopped to replace a grant. Revoke the old
+one at the relay. Use a different grant per installation. The signed
+relay URL, the profile and the process arguments contain no key.
+
+Check client support before creating a live profile. Each client needs
+an admission-capable Link transport. Keep the signed claim and status
+relay on a private path. The grant does not replace either the keeper
+claim or a mailbox grant.
+
 ## Initialise and enrol once
 
 1. On the independent witness, run the following. Keep the witness node ID

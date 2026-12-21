@@ -16,6 +16,7 @@ services:
     mem_limit: 512m
     environment:
       RUST_LOG: warn
+      BOTHY_LINK_ADMISSION_FILE:
       BOTHY_EVENTS_CONTROL_SOCKET:
       BOTHY_DESKTOP_SSH: "${MLS_DESKTOP_SSH:?Missing desktop setting}"
     logging:
