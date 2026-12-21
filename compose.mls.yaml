@@ -1,0 +1,33 @@
+# Managed by "forgesworn-node mls". Separate lifecycle and persistent state
+# keep ordinary node restores from replacing an enrolled writer or witness.
+services:
+  mls:
+    image: ${MLS_IMAGE:?Run mls setup first}
+    pull_policy: never
+    entrypoint: ["/usr/local/bin/bothyd", "--config", "/etc/bothy-mls.toml"]
+    command: []
+    user: "10001:10001"
+    restart: unless-stopped
+    network_mode: ${MLS_NETWORK:?Missing local network mode}
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    pids_limit: 128
+    mem_limit: 512m
+    environment:
+      RUST_LOG: warn
+      BOTHY_LINK_ADMISSION_FILE:
+      BOTHY_EVENTS_CONTROL_SOCKET:
+      BOTHY_DESKTOP_SSH: "${MLS_DESKTOP_SSH:?Missing desktop setting}"
+    logging:
+      driver: none
+    tmpfs:
+      - /tmp:size=32m,mode=1777
+      - /run/bothy:size=4m,uid=10001,gid=10001,mode=0700
+    volumes:
+      - mls-state:/var/lib/bothy
+      - ./.mls/node.toml:/etc/bothy-mls.toml:ro
+volumes:
+  mls-state:
+    external: true
+    name: ${MLS_VOLUME:?Missing dedicated MLS volume}

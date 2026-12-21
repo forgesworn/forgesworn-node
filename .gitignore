@@ -1,4 +1,5 @@
 .env
+/.mls/
 state/
 backup/
 /room-link/target/
