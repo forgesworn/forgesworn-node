@@ -17,6 +17,11 @@ if [ -d backup/.restore ] && [ "${1:-}" != status ] && [ "${1:-}" != verify ] &&
     exit 1
 fi
 
+if [ "${1:-}" = mls ]; then
+    shift
+    exec python3 -B "$ROOT/bin/mls.py" "$@"
+fi
+
 # Certbot and the independently scheduled Caddy sync acquire this same lock
 # in their own process (after sudo for Caddy). Setup invokes the locked CLI
 # steps individually; the dashboard takes the lock when an operator restarts.
@@ -236,7 +241,7 @@ case "${1:-}" in
         backup_restore "$@"
         ;;
     *)
-        echo "Usage: $0 {setup|verify|doctor|monitor|upgrade|capacity|init|up|down|status|admin|pair|restart|certify|sync-certs|renew|install-tls|backup|backup-check|restore}" >&2
+        echo "Usage: $0 {setup|verify|doctor|monitor|upgrade|capacity|init|up|down|status|admin|pair|mls|restart|certify|sync-certs|renew|install-tls|backup|backup-check|restore}" >&2
         exit 2
         ;;
 esac

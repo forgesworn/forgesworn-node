@@ -15,6 +15,10 @@ covers independently owned nodes, overlapping KithMoot rooms, browser guests,
 Wildbloom and Vennel, and the work toward encrypted rooms that can survive
 losing a host or provider.
 
+[Optional MLS home and restore witness](docs/optional-mls.md) documents
+the separate `mls` commands for a private Vennel trial on two nodes.
+The standard installation continues to run independently.
+
 ## Requirements
 
 - Linux x86-64 with Docker and the Compose plugin. For native ARM64 operation,
